@@ -128,6 +128,35 @@ const roomScreenSchema = strictObject({
   image: pipe(string(), nonEmpty(), maxLength(ROOM_SCREEN_MAX_LENGTH), regex(/^[\d+/a-z]+={0,2}$/i)),
 })
 
+/** The limits of one chat feed. The sidecar refuses a feed over them, so the renderer cuts its feed to them. */
+export const CHAT_FEED_LIMITS = {
+  /** The most lines. The panel of a window shows fewer, so a longer feed has no reader. */
+  entries: 8,
+  /** The longest name of a speaker, in UTF-16 code units. */
+  nameLength: 60,
+  /** The longest text of one line, in UTF-16 code units. The renderer keeps the end of a longer text. */
+  textLength: 800,
+} as const
+
+/**
+ * The newest lines of the chat, for a sidecar window that shows them. The sidecar only shows the lines, and the owner
+ * writes in the chat of AIRI. Each message holds the whole feed, so the sidecar keeps no chat state. The lines stay in
+ * memory, and the sidecar does not log them.
+ */
+const chatFeedSchema = strictObject({
+  /** The lines, the oldest first. An empty list clears the panel. */
+  entries: pipe(
+    array(strictObject({
+      /** `user`: the owner said it. `assistant`: the character said it. */
+      role: picklist(['user', 'assistant']),
+      /** The name that the chat shows for the speaker. */
+      name: pipe(textSchema, maxLength(CHAT_FEED_LIMITS.nameLength)),
+      text: pipe(textSchema, maxLength(CHAT_FEED_LIMITS.textLength)),
+    })),
+    maxLength(CHAT_FEED_LIMITS.entries),
+  ),
+})
+
 /** What Electron main sends to a display sidecar. A sidecar answers an invalid message with `character.error`. */
 export const HostMessageSchema = variant('type', [
   strictObject({
@@ -176,6 +205,10 @@ export const HostMessageSchema = variant('type', [
     payload: roomScreenSchema,
   }),
   strictObject({
+    type: literal('host.chat.feed'),
+    payload: chatFeedSchema,
+  }),
+  strictObject({
     type: literal('host.shutdown'),
   }),
 ])
@@ -220,6 +253,7 @@ export type CharacterGesture = InferOutput<typeof characterGestureSchema>
 export type CharacterFrame = InferOutput<typeof characterFrameSchema>
 export type CharacterAttentionTarget = InferOutput<typeof characterAttentionSchema>['target']
 export type CharacterActivity = InferOutput<typeof characterActivitySchema>['activity']
+export type ChatFeedEntry = InferOutput<typeof chatFeedSchema>['entries'][number]
 
 /**
  * Parses a message for a sidecar.

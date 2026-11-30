@@ -1,5 +1,5 @@
 import type { GestureClipSource } from '@proj-airi/stage-shared/body-motion'
-import type { CharacterActivity, CharacterAttentionTarget, CharacterFrame } from '@proj-airi/stage-shared/stage-sidecar'
+import type { CharacterActivity, CharacterAttentionTarget, CharacterFrame, ChatFeedEntry } from '@proj-airi/stage-shared/stage-sidecar'
 
 import { defineStore } from 'pinia'
 
@@ -21,6 +21,11 @@ export interface StageSidecarOutput {
   setActivity: (activity: CharacterActivity) => void
   /** Sends one frame of a commentary, a JPEG in base64, for the screen of the room. A late frame has no value. */
   sendScreen: (image: string) => void
+  /**
+   * Sends the newest lines of the chat, the oldest first, for a panel that shows them. Each call replaces the lines
+   * before it. A new sidecar has no lines, so the output sends the last ones again.
+   */
+  sendChat: (entries: ChatFeedEntry[]) => void
 }
 
 /**
@@ -42,5 +47,6 @@ export const useStageSidecarStore = defineStore('stage-sidecar', () => {
     setAttention: (target: CharacterAttentionTarget) => output?.setAttention(target),
     setActivity: (activity: CharacterActivity) => output?.setActivity(activity),
     sendScreen: (image: string) => output?.sendScreen(image),
+    sendChat: (entries: ChatFeedEntry[]) => output?.sendChat(entries),
   }
 })

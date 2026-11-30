@@ -101,6 +101,8 @@ namespace Airi.Stage.Core
                     return ParseActivity(payload);
                 case "host.room.screen":
                     return ParseRoomScreen(payload);
+                case "host.chat.feed":
+                    return ParseChatFeed(payload);
                 default:
                     throw new StageProtocolException($"Unknown host message type: {type}");
             }
@@ -300,6 +302,44 @@ namespace Airi.Stage.Core
             }
         }
 
+        /// <summary>The most lines of a chat feed, as the TypeScript schema allows.</summary>
+        public const int ChatFeedMaxEntries = 8;
+
+        /// <summary>The longest name of a chat feed, in UTF-16 code units, as the TypeScript schema counts them.</summary>
+        public const int ChatFeedMaxNameLength = 60;
+
+        /// <summary>The longest text of one line of a chat feed, in UTF-16 code units.</summary>
+        public const int ChatFeedMaxTextLength = 800;
+
+        private static ChatFeedMessage ParseChatFeed(JObject payload)
+        {
+            RequireOnlyFields(payload, "entries");
+            JArray entries = ReadArray(payload, "entries");
+            if (entries.Count > ChatFeedMaxEntries)
+            {
+                throw new StageProtocolException($"The chat feed has {entries.Count} lines, and the limit is {ChatFeedMaxEntries}.");
+            }
+
+            var lines = new List<ChatFeedEntry>(entries.Count);
+            foreach (JToken token in entries)
+            {
+                JObject entry = AsObject(token, "entries");
+                RequireOnlyFields(entry, "role", "name", "text");
+                string role = ReadText(entry, "role");
+                if (role != "assistant" && role != "user")
+                {
+                    throw new StageProtocolException($"Unknown chat role: {role}");
+                }
+
+                lines.Add(new ChatFeedEntry(
+                    role == "assistant",
+                    ReadTextUpTo(entry, "name", ChatFeedMaxNameLength),
+                    ReadTextUpTo(entry, "text", ChatFeedMaxTextLength)));
+            }
+
+            return new ChatFeedMessage(lines);
+        }
+
         private static CharacterActivityMessage ParseActivity(JObject payload)
         {
             RequireOnlyFields(payload, "activity");
@@ -406,6 +446,17 @@ namespace Airi.Stage.Core
             }
 
             return (string)token;
+        }
+
+        private static string ReadTextUpTo(JObject parent, string field, int maxLength)
+        {
+            string text = ReadText(parent, field);
+            if (text.Length > maxLength)
+            {
+                throw new StageProtocolException($"The field {field} has {text.Length} characters, and the limit is {maxLength}.");
+            }
+
+            return text;
         }
 
         private static JObject ReadObject(JObject parent, string field)

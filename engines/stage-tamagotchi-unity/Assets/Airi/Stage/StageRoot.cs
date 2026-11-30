@@ -32,6 +32,12 @@ namespace Airi.Stage
         /// <summary>The light that shows MToon materials of VRM models with no white areas.</summary>
         private const float VrmLightIntensity = 0.85f;
 
+        /// <summary>A window that moves to a display keeps this far from the edges of its work area, in pixels.</summary>
+        private const int WindowMargin = 40;
+
+        /// <summary>The space for the title bar and the borders of the window, in pixels. The picture is this much smaller.</summary>
+        private const int WindowFrame = 40;
+
         [SerializeField]
         private Camera _camera;
 
@@ -70,6 +76,9 @@ namespace Airi.Stage
 
         /// <summary>The game of a commentary on the first screen of the screen place, or null.</summary>
         private StageGameScreen _gameScreen;
+
+        /// <summary>The chat of AIRI over the picture of the window, or null when no argument asks for it.</summary>
+        private StageChatPanel _chatPanel;
 
         /// <summary>The last attention of the host: true for the viewer. Only a walking character acts on it.</summary>
         private bool _attention;
@@ -118,6 +127,7 @@ namespace Airi.Stage
             _mmd = new MmdAvatarHost(_avatarRoot, _stageLook);
             _character = new StageCharacter(transform, (message, type) => _socket?.Send(StageProtocol.CharacterError(message, type)));
             _walker = StageWalker.Create(arguments, _avatarRoot, _room, _character);
+            _chatPanel = StageChatPanel.Create(arguments, transform);
             if (_walker != null)
             {
                 string motions = Path.Combine(Application.streamingAssetsPath, "AiriMotions");
@@ -133,6 +143,9 @@ namespace Airi.Stage
         /// <summary>
         /// Moves the window to a display, for example a second monitor beside a game. The log lists the displays, so the
         /// owner can find the number. In the Editor, the Game view has no window of its own, so nothing moves.
+        ///
+        /// The player starts with the size of its last run. A size from a larger display does not fit a smaller one, and
+        /// the bottom of the window, with the chat panel, is then off the display. So such a window gets smaller first.
         /// </summary>
         private static void MoveToDisplay(int? number)
         {
@@ -150,8 +163,17 @@ namespace Airi.Stage
                 return;
             }
 
+            DisplayInfo display = displays[number.Value - 1];
+            int width = Mathf.Min(Screen.width, display.workArea.width - (2 * WindowMargin));
+            int height = Mathf.Min(Screen.height, display.workArea.height - (2 * WindowMargin) - WindowFrame);
+            if (width != Screen.width || height != Screen.height)
+            {
+                Debug.Log($"[Airi] The window of {Screen.width}x{Screen.height} does not fit display {number.Value}, so it gets {width}x{height}.");
+                Screen.SetResolution(width, height, FullScreenMode.Windowed);
+            }
+
             // The margin keeps the title bar on the display, so the owner can still drag the window.
-            Screen.MoveMainWindowTo(displays[number.Value - 1], new Vector2Int(40, 40));
+            Screen.MoveMainWindowTo(display, new Vector2Int(WindowMargin, WindowMargin));
         }
 
         /// <summary>
@@ -338,6 +360,10 @@ namespace Airi.Stage
                 case RoomScreenMessage screen:
                     // Electron sends frames only during a commentary. Without a screen place, they go nowhere.
                     _gameScreen?.Show(screen.Image);
+                    break;
+                case ChatFeedMessage feed:
+                    // Electron sends the feed to each sidecar. Without the panel, it goes nowhere.
+                    _chatPanel?.Show(feed.Entries);
                     break;
                 case CharacterActivityMessage activity:
                     Debug.Log($"[Airi] Activity: {(activity.WatchingScreen ? "watching-screen" : "none")}.");

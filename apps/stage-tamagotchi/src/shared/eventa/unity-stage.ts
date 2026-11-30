@@ -1,4 +1,4 @@
-import type { CharacterActivity, CharacterAttentionTarget, CharacterFrame } from '@proj-airi/stage-shared/stage-sidecar'
+import type { CharacterActivity, CharacterAttentionTarget, CharacterFrame, ChatFeedEntry } from '@proj-airi/stage-shared/stage-sidecar'
 
 import type { ElectronStageSidecarStatus } from '.'
 
@@ -48,6 +48,7 @@ export type UnityStageSignal
     | { type: 'host.character.attention', payload: { target: CharacterAttentionTarget } }
     | { type: 'host.character.activity', payload: { activity: CharacterActivity } }
     | { type: 'host.room.screen', payload: { image: string } }
+    | { type: 'host.chat.feed', payload: { entries: ChatFeedEntry[] } }
 
 export const unityStageStart = defineInvokeEventa<ElectronStageSidecarStatus>('eventa:invoke:unity-stage:start')
 export const unityStageStop = defineInvokeEventa<ElectronStageSidecarStatus>('eventa:invoke:unity-stage:stop')

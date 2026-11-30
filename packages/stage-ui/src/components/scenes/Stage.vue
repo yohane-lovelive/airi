@@ -34,6 +34,7 @@ import StageAvatarModelMissing from './stage-avatar-model-missing.vue'
 import StageRenderError from './stage-render-error.vue'
 
 import { useStageSidecarAttention } from '../../composables/stage-sidecar-attention'
+import { useStageSidecarChat } from '../../composables/stage-sidecar-chat'
 import { useStageSidecarFrames } from '../../composables/stage-sidecar-frames'
 import { useStageSidecarScreen } from '../../composables/stage-sidecar-screen'
 // import { useDuckDb } from '../../composables/use-duck-db'
@@ -48,6 +49,7 @@ import { useBackgroundStore } from '../../stores/background'
 import { useAvatarTouchStore } from '../../stores/character/avatar-touch'
 import { useChatStore } from '../../stores/chat'
 import { useChatSessionStore } from '../../stores/chat/session-store'
+import { useChatStreamStore } from '../../stores/chat/stream-store'
 import { useSharedLive2DExpressionPreview } from '../../stores/live2d'
 import { useMissionsStore } from '../../stores/missions'
 import { useAiriCardStore } from '../../stores/modules/airi-card'
@@ -504,6 +506,20 @@ useStageSidecarScreen({
   active: () => stageModelRenderer.value === 'unity' && isCommenting(),
   subscribe: listener => perceptionRunner.onScreenFrame(listener),
   send: image => stageSidecar.sendScreen(image),
+})
+// The window of a sidecar can show the chat. The names are the ones of the chat history.
+const { messages: chatMessages } = storeToRefs(chatSession)
+const { streamingMessage } = storeToRefs(useChatStreamStore())
+const chatNames = computed(() => ({
+  assistant: activeCard.value?.name?.trim() || t('stage.chat.message.character-name.airi'),
+  user: t('stage.chat.message.character-name.you'),
+}))
+useStageSidecarChat({
+  active: () => stageModelRenderer.value === 'unity',
+  messages: chatMessages,
+  streamingMessage,
+  names: chatNames,
+  send: entries => stageSidecar.sendChat(entries),
 })
 // setTargetAtTime smooths slider drags into the gain, so volume changes do not click.
 watch(speechVolume, (volume) => {

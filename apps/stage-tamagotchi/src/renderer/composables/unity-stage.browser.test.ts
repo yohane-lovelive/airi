@@ -272,6 +272,31 @@ describe('the Unity stage in the renderer', () => {
       expect(() => parseHostMessage(signals[0])).not.toThrow()
     })
 
+    it('sends the chat feed in a form that the protocol accepts', async () => {
+      const { sidecar } = await mount(useUnityStageBridge)
+
+      sidecar.sendChat([{ role: 'user', name: 'You', text: 'Hello' }])
+
+      await vi.waitFor(() => expect(signals).toHaveLength(1))
+      expect(signals[0]).toEqual({ type: 'host.chat.feed', payload: { entries: [{ role: 'user', name: 'You', text: 'Hello' }] } })
+      expect(() => parseHostMessage(signals[0])).not.toThrow()
+    })
+
+    it('sends the last chat feed again to a sidecar that comes back', async () => {
+      const { sidecar } = await mount(useUnityStageBridge)
+      emitStatus(statusOf('running'))
+      sidecar.sendChat([{ role: 'user', name: 'You', text: 'Hello' }])
+      sidecar.sendChat([{ role: 'user', name: 'You', text: 'Hello' }, { role: 'assistant', name: 'AIRI', text: 'Hi' }])
+      await vi.waitFor(() => expect(signals).toHaveLength(2))
+
+      emitStatus(statusOf('starting'))
+      await nextTick()
+      emitStatus(statusOf('running'))
+
+      await vi.waitFor(() => expect(signals).toHaveLength(3))
+      expect(signals[2]).toEqual(signals[1])
+    })
+
     it('does not send an ended activity to a sidecar that comes back', async () => {
       const { sidecar } = await mount(useUnityStageBridge)
       emitStatus(statusOf('running'))

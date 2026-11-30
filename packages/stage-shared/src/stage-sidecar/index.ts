@@ -1,4 +1,5 @@
 export {
+  CHAT_FEED_LIMITS,
   HostMessageSchema,
   parseHostMessage,
   parseSidecarMessage,
@@ -11,6 +12,7 @@ export type {
   CharacterAttentionTarget,
   CharacterFrame,
   CharacterGesture,
+  ChatFeedEntry,
   HostMessage,
   SidecarMessage,
 } from './protocol'

@@ -17,6 +17,7 @@ namespace Airi.Stage.Core
         private const string UrlArgument = "--airi-ws-url=";
         private const string DisplayArgument = "--airi-display=";
         private const string PlaceArgument = "--airi-place=";
+        private const string ChatArgument = "--airi-chat";
 
         /// <summary>
         /// Reads the place of the room where the character goes after her first rest, for example for a check of a
@@ -30,6 +31,31 @@ namespace Airi.Stage.Core
             string argument = arguments.LastOrDefault(value => value.StartsWith(PlaceArgument, StringComparison.Ordinal));
             string name = argument != null ? argument.Substring(PlaceArgument.Length) : environmentValue;
             return string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+        }
+
+        /// <summary>
+        /// Reads whether the window shows the chat panel, and at which edge. The argument <c>--airi-chat</c>,
+        /// <c>--airi-chat=left</c>, or <c>--airi-chat=right</c> wins over the environment variable AIRI_UNITY_STAGE_CHAT,
+        /// which takes <c>1</c>, <c>left</c>, or <c>right</c>.
+        ///
+        /// Returns:
+        /// - The edge, or null when neither asks for the panel. The argument with no value and <c>1</c> give the left
+        ///   edge. Another value gives no panel, so a wrong word does not show the chat by accident.
+        /// </summary>
+        public static ChatPanelSide? FindChatSide(string[] arguments, string environmentValue)
+        {
+            string argument = arguments.LastOrDefault(value => value == ChatArgument || value.StartsWith(ChatArgument + "=", StringComparison.Ordinal));
+            string text = argument == null ? environmentValue : argument == ChatArgument ? "1" : argument.Substring(ChatArgument.Length + 1);
+            switch (text)
+            {
+                case "1":
+                case "left":
+                    return ChatPanelSide.Left;
+                case "right":
+                    return ChatPanelSide.Right;
+                default:
+                    return null;
+            }
         }
 
         /// <summary>

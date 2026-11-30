@@ -50,6 +50,7 @@ public static partial class Program
         TestSitting();
         TestActivity();
         TestPlaceShot();
+        TestChatPanel();
         await TestSocketExchangesMessages();
         await TestSocketReportsHostClose();
         await TestSocketDropsSendsAfterDispose();
@@ -85,7 +86,7 @@ public static partial class Program
         }
 
         // The TypeScript test checks that the fixtures cover every type of the schema.
-        Check(seen.Count == 9, $"host message types in the fixtures: {seen.Count}");
+        Check(seen.Count == 10, $"host message types in the fixtures: {seen.Count}");
     }
 
     /// <summary>Compares each parsed field with the fixture, so no field gets lost on the way.</summary>
@@ -131,6 +132,9 @@ public static partial class Program
             case RoomScreenMessage screen:
                 Check(screen.Image.Length > 2 && screen.Image[0] == 0xFF && screen.Image[1] == 0xD8, "the screen image is a JPEG");
                 Check(Convert.ToBase64String(screen.Image) == (string)payload["image"], "the screen image keeps its bytes");
+                break;
+            case ChatFeedMessage feed:
+                CheckChatFeed(feed, (JArray)payload["entries"]);
                 break;
             case ShutdownMessage:
                 Check(payload == null, "shutdown has no payload");
@@ -339,6 +343,19 @@ public static partial class Program
         foreach (string text in new[] { "0", "-1", "x", string.Empty, "1.5", " 2" })
         {
             Check(StageLaunch.FindDisplay(new[] { $"--airi-display={text}" }, null) == null, $"no display from \"{text}\"");
+        }
+
+        Check(StageLaunch.FindChatSide(new[] { "stage.exe" }, null) == null, "no chat panel without a value");
+        Check(StageLaunch.FindChatSide(new[] { "stage.exe", "--airi-chat" }, null) == ChatPanelSide.Left, "the argument alone puts the chat panel at the left");
+        Check(StageLaunch.FindChatSide(new[] { "--airi-chat=right" }, null) == ChatPanelSide.Right, "reads the edge of the argument");
+        Check(StageLaunch.FindChatSide(new[] { "stage.exe" }, "1") == ChatPanelSide.Left, "1 in the environment puts the chat panel at the left");
+        Check(StageLaunch.FindChatSide(new[] { "stage.exe" }, "right") == ChatPanelSide.Right, "reads the edge of the environment");
+        Check(StageLaunch.FindChatSide(new[] { "--airi-chat=left" }, "right") == ChatPanelSide.Left, "the chat argument wins over the environment");
+        Check(StageLaunch.FindChatSide(new[] { "--airi-chat=off" }, "1") == null, "an unknown word of the argument shows no chat panel");
+        Check(StageLaunch.FindChatSide(new[] { "--airi-chatter" }, null) == null, "another argument is no chat argument");
+        foreach (string text in new[] { "0", "on", "Left", " right", string.Empty })
+        {
+            Check(StageLaunch.FindChatSide(new[] { "stage.exe" }, text) == null, $"no chat panel from \"{text}\"");
         }
     }
 

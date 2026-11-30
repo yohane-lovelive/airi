@@ -232,6 +232,40 @@ namespace Airi.Stage.Core
         }
     }
 
+    /// <summary>One line of the chat: who said it, and the text. The sidecar shows the text as it is.</summary>
+    public sealed class ChatFeedEntry
+    {
+        /// <summary>True for a line of the character, and false for a line of the owner.</summary>
+        public readonly bool FromCharacter;
+
+        /// <summary>The name that the chat of AIRI shows for the speaker.</summary>
+        public readonly string Name;
+
+        public readonly string Text;
+
+        public ChatFeedEntry(bool fromCharacter, string name, string text)
+        {
+            FromCharacter = fromCharacter;
+            Name = name;
+            Text = text;
+        }
+    }
+
+    /// <summary>
+    /// The newest lines of the chat, for a panel that only shows them. Each message holds the whole feed, so it replaces
+    /// the feed before it. The sidecar keeps the lines in memory only, and it does not log them.
+    /// </summary>
+    public sealed class ChatFeedMessage : HostMessage
+    {
+        /// <summary>The lines, the oldest first. An empty list clears the panel.</summary>
+        public readonly IReadOnlyList<ChatFeedEntry> Entries;
+
+        public ChatFeedMessage(IReadOnlyList<ChatFeedEntry> entries)
+        {
+            Entries = entries;
+        }
+    }
+
     /// <summary>Electron main stops the sidecar. The sidecar exits by itself.</summary>
     public sealed class ShutdownMessage : HostMessage
     {

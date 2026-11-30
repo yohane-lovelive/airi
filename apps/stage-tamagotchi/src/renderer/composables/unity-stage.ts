@@ -1,5 +1,5 @@
 import type { GestureClipSource } from '@proj-airi/stage-shared/body-motion'
-import type { CharacterActivity, CharacterAttentionTarget } from '@proj-airi/stage-shared/stage-sidecar'
+import type { CharacterActivity, CharacterAttentionTarget, ChatFeedEntry } from '@proj-airi/stage-shared/stage-sidecar'
 import type { DisplayModel } from '@proj-airi/stage-ui/stores/display-models'
 
 import type { ElectronStageSidecarStatus } from '../../shared/eventa'
@@ -56,8 +56,9 @@ export function syncUnityStageRenderer(
  * Settings is closed.
  *
  * Owned state: the output of `useStageSidecarStore`, the last known status of the sidecar, the last attention target,
- * and the last activity. All end with the scope of the page. A new `running` status sends the idle, the model, a
- * `viewer` attention, and a `watching-screen` activity again, because a new sidecar has none of them.
+ * the last activity, and the last chat feed. All end with the scope of the page. A new `running` status sends the idle,
+ * the model, a `viewer` attention, a `watching-screen` activity, and the chat feed again, because a new sidecar has
+ * none of them.
  */
 export function useUnityStageBridge() {
   const { t } = useI18n()
@@ -88,6 +89,14 @@ export function useUnityStageBridge() {
 
   function sendActivity() {
     context.value.emit(unityStageSignal, { type: 'host.character.activity', payload: { activity } })
+  }
+
+  /** The same for the lines of the chat. Before the first feed, no lines exist. */
+  let chatFeed: ChatFeedEntry[] | undefined
+
+  function sendChatFeed() {
+    if (chatFeed)
+      context.value.emit(unityStageSignal, { type: 'host.chat.feed', payload: { entries: chatFeed } })
   }
 
   async function playGesture(source: GestureClipSource) {
@@ -136,6 +145,10 @@ export function useUnityStageBridge() {
     },
     sendScreen(image) {
       context.value.emit(unityStageSignal, { type: 'host.room.screen', payload: { image } })
+    },
+    sendChat(entries) {
+      chatFeed = entries
+      sendChatFeed()
     },
   })
 
@@ -231,6 +244,8 @@ export function useUnityStageBridge() {
       sendAttention()
     if (started && activity === 'watching-screen')
       sendActivity()
+    if (started)
+      sendChatFeed()
   }
 
   const disposeStatusListener = context.value.on(unityStageStatusChanged, (event) => {

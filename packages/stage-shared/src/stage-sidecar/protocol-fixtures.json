@@ -145,6 +145,29 @@
       }
     },
     {
+      "type": "host.chat.feed",
+      "payload": {
+        "entries": [
+          {
+            "role": "user",
+            "name": "You",
+            "text": "こんにちは。2026-11-20 の予定は？"
+          },
+          {
+            "role": "assistant",
+            "name": "AIRI",
+            "text": "こんにちは。\n今日は実況の日です。"
+          }
+        ]
+      }
+    },
+    {
+      "type": "host.chat.feed",
+      "payload": {
+        "entries": []
+      }
+    },
+    {
       "type": "host.shutdown"
     }
   ],
@@ -543,6 +566,182 @@
         "payload": {
           "image": "/9j/",
           "width": 960
+        }
+      }
+    },
+    {
+      "reason": "unknown chat role",
+      "message": {
+        "type": "host.chat.feed",
+        "payload": {
+          "entries": [
+            {
+              "role": "system",
+              "name": "AIRI",
+              "text": "a"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "reason": "empty chat text",
+      "message": {
+        "type": "host.chat.feed",
+        "payload": {
+          "entries": [
+            {
+              "role": "assistant",
+              "name": "AIRI",
+              "text": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "reason": "empty chat name",
+      "message": {
+        "type": "host.chat.feed",
+        "payload": {
+          "entries": [
+            {
+              "role": "user",
+              "name": "",
+              "text": "a"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "reason": "extra field in a chat line",
+      "message": {
+        "type": "host.chat.feed",
+        "payload": {
+          "entries": [
+            {
+              "role": "user",
+              "name": "You",
+              "text": "a",
+              "id": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "reason": "extra field in a chat feed",
+      "message": {
+        "type": "host.chat.feed",
+        "payload": {
+          "entries": [],
+          "session": "a"
+        }
+      }
+    },
+    {
+      "reason": "chat feed with no list",
+      "message": {
+        "type": "host.chat.feed",
+        "payload": {
+          "entries": "a"
+        }
+      }
+    },
+    {
+      "reason": "chat line that is no object",
+      "message": {
+        "type": "host.chat.feed",
+        "payload": {
+          "entries": [
+            "a"
+          ]
+        }
+      }
+    },
+    {
+      "reason": "nine chat lines",
+      "message": {
+        "type": "host.chat.feed",
+        "payload": {
+          "entries": [
+            {
+              "role": "user",
+              "name": "You",
+              "text": "a"
+            },
+            {
+              "role": "user",
+              "name": "You",
+              "text": "a"
+            },
+            {
+              "role": "user",
+              "name": "You",
+              "text": "a"
+            },
+            {
+              "role": "user",
+              "name": "You",
+              "text": "a"
+            },
+            {
+              "role": "user",
+              "name": "You",
+              "text": "a"
+            },
+            {
+              "role": "user",
+              "name": "You",
+              "text": "a"
+            },
+            {
+              "role": "user",
+              "name": "You",
+              "text": "a"
+            },
+            {
+              "role": "user",
+              "name": "You",
+              "text": "a"
+            },
+            {
+              "role": "user",
+              "name": "You",
+              "text": "a"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "reason": "chat name of 61 characters",
+      "message": {
+        "type": "host.chat.feed",
+        "payload": {
+          "entries": [
+            {
+              "role": "user",
+              "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "text": "a"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "reason": "chat text of 801 characters",
+      "message": {
+        "type": "host.chat.feed",
+        "payload": {
+          "entries": [
+            {
+              "role": "assistant",
+              "name": "AIRI",
+              "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          ]
         }
       }
     }

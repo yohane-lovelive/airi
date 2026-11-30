@@ -127,6 +127,7 @@ Host to sidecar:
 | `host.character.attention` | `target`: `viewer` or `none` | On a change, and again on a new `running` status. The [walking ADR](2026-11-10-unity-stage-room-walking.md) adds it. |
 | `host.character.activity` | `activity`: `watching-screen` or `none` | On a change, and again on a new `running` status. The [ADR of the places](2026-11-11-unity-stage-room-places-commentary.md) adds it. |
 | `host.room.screen` | `image`: a JPEG in base64 | 8 each second during a commentary, while the watched window is in view. The [ADR of the places](2026-11-11-unity-stage-room-places-commentary.md) adds it. |
+| `host.chat.feed` | `entries`: at most 8 lines of `role`, `name`, and `text` | On a change of the chat, at most 5 each second, and again on a new `running` status. The section [Chat panel](#chat-panel) adds it. |
 | `host.shutdown` | None | On a stop |
 
 Sidecar to host:
@@ -281,11 +282,41 @@ A small interface, `IStageOutput`, has two implementations:
 - `WindowOutput`: one normal camera in a normal window. This is the output for steps U2 to U4. The camera frames the avatar from its bounds. The owner can move it with the mouse in the window: a left drag goes around the character, a right drag moves across the view, and the wheel comes closer. The keys 1, 2, and 3 frame the full body, the upper body, and the face, and a double click returns to the full body. `PlayerPrefs` keeps the last camera. The argument `--airi-camera=full|upper|face|custom:...` fixes the camera and ignores the input.
 - `SrDisplayOutput`: places `PortraitSRDisplayManager` in the scene and removes the normal camera.
 
-`--airi-display=<number>` or `AIRI_UNITY_STAGE_DISPLAY` moves the window of the player to a display at its start, for example a second monitor beside a game. The number counts from 1 in the display layout of Unity, and the player log lists the displays.
+`--airi-display=<number>` or `AIRI_UNITY_STAGE_DISPLAY` moves the window of the player to a display at its start, for example a second monitor beside a game. The number counts from 1 in the display layout of Unity, and the player log lists the displays. The player starts with the window size of its last run. When this size does not fit the work area of the display, the window gets smaller before the move.
 
 `Assets/Airi/SrDisplay/` has its own assembly definition and a define constraint, so the project compiles without the Sony plugin.
 
 The scale comes from the avatar bounds, not from a fixed number. Step U5 sets `SRD View Space Scale` so that the full character, with a margin for arms and hair, stays in the view space. Spatial Clipping stays on. The earlier note of "a desk corner of 2 m at 1/10 scale" is only a calculation, and the vertical axis of the view space is unknown.
+
+### Chat panel
+
+This is a prototype too. On 2026-11-20 the owner asked for the chat of AIRI in the Unity window. The window only shows the chat, and the owner still writes in the chat of AIRI.
+
+`--airi-chat`, `--airi-chat=left`, or `--airi-chat=right` turns the panel on. The variable `AIRI_UNITY_STAGE_CHAT` does the same with `1`, `left`, or `right`. The argument alone and `1` give the left edge.
+
+- The renderer sends the host message `host.chat.feed`. Its payload is `{ "entries": [{ "role", "name", "text" }] }`, with the oldest line first. The role is `user` or `assistant`.
+- Each message holds the whole feed: at most 8 lines, a name of at most 60 UTF-16 code units, and a text of at most 800. So the sidecar keeps no chat state, and one message is sufficient for a new sidecar.
+- `useStageSidecarChat` of `stage-ui` makes the feed from the session that the chat shows. It takes the messages of the owner and the replies, also the reply that AIRI writes at that moment. It leaves out notices, tool calls, and images.
+- A long text keeps its end, because a reply grows at its end.
+- The renderer sends a changed feed at most 5 times each second. `useUnityStageBridge` sends the last feed again on a new `running` status.
+- `StageChatPanel` draws the lines with IMGUI at the bottom of the window, at the left or the right edge. The newest line is at the bottom. `ChatPanelLayout` of `Core` leaves out an older line that does not fit as a whole.
+- The letters come from the fonts of Windows, with `Yu Gothic UI` first. So the repository and the build hold no font file.
+- IMGUI draws an empty box for a character outside the Basic Multilingual Plane, for example for most emoji. So the panel leaves these characters out.
+- The panel is at most 30 letters wide, so it does not cover the room in a wide window.
+- The key C hides the panel and shows it again, for example before the owner shares the window.
+- The lines stay in memory. The sidecar writes no text of them to its log or to a disk.
+
+A live check on 2026-11-20 ran the dev app with the built player, a room, and a second display of 1920x1080:
+
+- The panel showed the last lines of the session at the start of the player.
+- A message from the input window of AIRI reached the panel at once. Its reply came in 3 feeds, 200 ms apart.
+- A line with a tag showed the tag as text. A reply that was higher than the panel showed its end.
+- The key C was not part of this check.
+
+Two other designs were rejected:
+
+- UI Toolkit can also use the fonts of Windows. But a build keeps only the shaders and the settings that its assets use, so a panel made at run time is a risk. Each try needs a build. IMGUI needs one script and no asset.
+- Electron can send an image of a hidden chat window. But this design needs a second window and an image for each change. The text also blurs when the Unity window has another size.
 
 ### Room state
 
