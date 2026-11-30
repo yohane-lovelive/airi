@@ -212,7 +212,7 @@ On 2026-11-19 the owner put handling that fits one game on hold. On hold are a w
 - The cast holds the player names of other people. It stays on the device, and it goes to the chat model as text.
 - A roster that the model copies as one group tells no sides. The cast then lists the others without a side.
 - A scoreboard that shows the characters by icons gives no cast, also in a game where it is the only roster screen.
-- A window that only the window sources list has no app name. A commentary finds it by its title only, so a short app name can also find a browser tab.
+- A window that only the window sources list has no app name. A commentary finds it by its title only, so a short app name can also find a browser tab. Since 2026-11-21, a browser tab counts only while no window of the app is open, as ADR 2026-10-28 tells.
 - The notice of a turn about the screen is about 30 tokens longer, and about 40 more while the cast is not known.
 - Without the key of the decision model, the cast comes only from a turn that sees a roster screen by chance.
 - A commentary turn sends two images. With the default of 360 images each hour and a line each 22 seconds, the budget does not run out. It falls below its half after about 30 minutes, and a turn then sends one image.

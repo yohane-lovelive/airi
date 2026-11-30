@@ -2,7 +2,7 @@ import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { ForegroundWindow } from '../libs/perception/exclusion'
 import type { PerceptionRecorderSink, RecorderEvent, RecorderFrame, RecorderRequestStart } from '../libs/perception/recorder'
-import type { ScreenSource } from '../libs/perception/screen-source'
+import type { AppWindowMatch, ScreenSource } from '../libs/perception/screen-source'
 
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { createSyncedPiniaPlugin } from 'pinia-plugin-synced'
@@ -19,9 +19,10 @@ const timers: ReturnType<typeof setInterval>[] = []
 
 /**
  * A screen that is a canvas. Its stream is live, so the runner takes real frames from it. A capture of an app takes the
- * window that the runner names, or else the window in front, as the desktop does.
+ * window that the runner names, or else the window in front, as the desktop does. `matchOf` tells how the captured
+ * window matches the app.
  */
-function canvasSource(options: { foreground?: () => ForegroundWindow, needsGesture?: boolean, steady?: boolean, windowOpen?: () => boolean, canCaptureApp?: () => boolean } = {}) {
+function canvasSource(options: { foreground?: () => ForegroundWindow, needsGesture?: boolean, steady?: boolean, windowOpen?: () => boolean, canCaptureApp?: () => boolean, matchOf?: (windowId: number | undefined) => AppWindowMatch } = {}) {
   const canvas = document.createElement('canvas')
   canvas.width = 320
   canvas.height = 180
@@ -39,7 +40,8 @@ function canvasSource(options: { foreground?: () => ForegroundWindow, needsGestu
       const stream = canvas.captureStream(10)
       streams.push(stream)
       const windowId = start?.app ? start.windowId ?? options.foreground?.().id : undefined
-      return { stream, ...(windowId !== undefined ? { windowId } : {}) }
+      const match = start?.app ? options.matchOf?.(windowId) : undefined
+      return { stream, ...(windowId !== undefined ? { windowId } : {}), ...(match ? { match } : {}) }
     }),
     ...(options.foreground ? { foreground: async () => options.foreground!() } : {}),
     ...(options.windowOpen ? { windowOpen: async () => options.windowOpen!() } : {}),
@@ -241,6 +243,50 @@ describe('usePerceptionRunnerStore', { timeout: 60_000 }, () => {
     await expect.poll(() => runner.frames().length, { timeout: 15_000 }).toBeGreaterThan(0)
     expect(screen.source.start).toHaveBeenCalledTimes(3)
     expect(closed).toEqual([])
+  })
+
+  it('keeps the capture of a window of the app while a browser tab with the name in its title is in front', async () => {
+    // ROOT CAUSE:
+    //
+    // If a browser tab with the name of the app stayed in front, the capture moved to it.
+    // This happens because the front check counted a title like an app name.
+    //
+    // We fixed this by keeping the capture of a window of the app.
+    const game: ForegroundWindow = { id: 1, title: 'Match', app: 'Game' }
+    let window = game
+    const screen = canvasSource({ foreground: () => window, windowOpen: () => true, matchOf: () => 'app' })
+    const { runner, perception, status } = await createLeader(screen.source)
+    perception.enabled = true
+    await expect.poll(() => status.status.state, { timeout: 15_000 }).toBe('running')
+    runner.setTarget('Game')
+    await expect.poll(() => runner.targetInView(), { timeout: 15_000 }).toBe(true)
+    const starts = vi.mocked(screen.source.start).mock.calls.length
+
+    window = { id: 9, title: 'Game guide - Browser', app: 'Browser' }
+    await expect.poll(() => runner.targetInView(), { timeout: 15_000 }).toBe(false)
+    // The hold time of a move is 2 seconds.
+    await new Promise(resolve => setTimeout(resolve, 3_500))
+    expect(screen.source.start).toHaveBeenCalledTimes(starts)
+    expect(runner.targetInView()).toBe(false)
+
+    window = game
+    await expect.poll(() => runner.targetInView(), { timeout: 15_000 }).toBe(true)
+    expect(screen.source.start).toHaveBeenCalledTimes(starts)
+  })
+
+  it('moves the capture from a browser tab to a window of the app that stays in front', async () => {
+    let window: ForegroundWindow = { id: 9, title: 'Game guide - Browser', app: 'Browser' }
+    const screen = canvasSource({ foreground: () => window, windowOpen: () => true, matchOf: windowId => windowId === 9 ? 'title' : 'app' })
+    const { runner, perception, status } = await createLeader(screen.source)
+    perception.enabled = true
+    await expect.poll(() => status.status.state, { timeout: 15_000 }).toBe('running')
+    runner.setTarget('Game')
+    await expect.poll(() => runner.targetInView(), { timeout: 15_000 }).toBe(true)
+
+    window = { id: 1, title: 'Match', app: 'Game' }
+
+    await expect.poll(() => screen.source.start, { timeout: 15_000 }).toHaveBeenLastCalledWith({ app: 'Game', windowId: 1 })
+    await expect.poll(() => runner.targetInView(), { timeout: 15_000 }).toBe(true)
   })
 
   it('looks for another window of the target app after its window closes, and captures it', async () => {

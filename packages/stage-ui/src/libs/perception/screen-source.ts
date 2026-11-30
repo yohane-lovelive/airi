@@ -1,8 +1,39 @@
 import type { ForegroundWindow } from './exclusion'
 
 /**
- * Whether a window belongs to the app that the owner named for a commentary. Case does not count, and a part of the
- * app name or of the title counts, so "League" finds "League of Legends" and a title finds a window of a browser.
+ * How a window matches the app that the owner named for a commentary.
+ *
+ * - `app`: the window is a window of the app.
+ * - `title`: the window of another app holds the name in its title, for example a tab of a browser.
+ */
+export type AppWindowMatch = 'app' | 'title'
+
+/**
+ * Tells how a window matches the app of a commentary. Case does not count, and a part of the app name or of the title
+ * counts, so "League" finds "League of Legends" and a title finds a window of a browser.
+ *
+ * A window with no app name has only its title, so its title counts as the app name. On Windows, the window list
+ * cannot name the app of some windows, for example the launcher of a game.
+ *
+ * @example
+ * appWindowMatch({ app: 'Browser', title: 'Demo Arena guide - Browser' }, 'demo arena')
+ * // => 'title'
+ * appWindowMatch({ app: '', title: 'Demo Arena' }, 'demo arena')
+ * // => 'app'
+ */
+export function appWindowMatch(window: Pick<ForegroundWindow, 'app' | 'title'>, app: string): AppWindowMatch | undefined {
+  const wanted = app.trim().toLowerCase()
+  if (!wanted)
+    return undefined
+  if (window.app.toLowerCase().includes(wanted))
+    return 'app'
+  if (!window.title.toLowerCase().includes(wanted))
+    return undefined
+  return window.app.trim() ? 'title' : 'app'
+}
+
+/**
+ * Whether a window belongs to the app that the owner named for a commentary, by its app name or by its title.
  *
  * The capture finds the window and the runner checks the window in front with this one rule. A live check on
  * 2026-11-04 found that the front check read only the app name, so a commentary of a title never took a frame.
@@ -12,10 +43,29 @@ import type { ForegroundWindow } from './exclusion'
  * // => true
  */
 export function windowOfApp(window: Pick<ForegroundWindow, 'app' | 'title'>, app: string): boolean {
-  const wanted = app.trim().toLowerCase()
-  if (!wanted)
-    return false
-  return window.app.toLowerCase().includes(wanted) || window.title.toLowerCase().includes(wanted)
+  return appWindowMatch(window, app) !== undefined
+}
+
+/**
+ * Picks the window that a commentary of an app captures. While a window of the app is open, a window of another app
+ * does not count by its title. A live check on 2026-11-21 captured a browser tab about a game instead of its launcher.
+ *
+ * @param open The open windows, front to back.
+ * @param app The name that the owner gave for the commentary.
+ * @param windowId The window to keep while it is open and counts. Without it, the front window that counts wins.
+ *
+ * @example
+ * pickWindowOfApp([{ id: 1, app: 'Browser', title: 'Game guide' }, { id: 2, app: '', title: 'Game' }], 'game')
+ * // => { window: { id: 2, app: '', title: 'Game' }, match: 'app' }
+ */
+export function pickWindowOfApp<W extends Pick<ForegroundWindow, 'app' | 'title'> & { readonly id: number }>(open: readonly W[], app: string, windowId?: number): { window: W, match: AppWindowMatch } | undefined {
+  const matches = open.flatMap((window) => {
+    const match = appWindowMatch(window, app)
+    return match ? [{ window, match }] : []
+  })
+  const ofApp = matches.filter(candidate => candidate.match === 'app')
+  const candidates = ofApp.length ? ofApp : matches
+  return candidates.find(candidate => candidate.window.id === windowId) ?? candidates[0]
 }
 
 /** A capture that a screen source started. */
@@ -24,6 +74,8 @@ export interface ScreenCapture {
   readonly stream: MediaStream
   /** The handle of the captured window, where the device tells it. A display and a share of the web have none. */
   readonly windowId?: number
+  /** How the captured window matches the app, where the device tells it. */
+  readonly match?: AppWindowMatch
 }
 
 /**
@@ -39,8 +91,9 @@ export interface ScreenSource {
   readonly needsGesture: boolean
   /**
    * Starts a capture. With `app`, the desktop captures one window of that app only, for example the game of a
-   * commentary: the window that `windowId` names while it is open, or else the front window of the app. The web
-   * captures the share that the owner chooses.
+   * commentary: the window that `windowId` names while it is open, or else the front window of the app. A window of
+   * another app counts by its title only while no window of the app is open. The web captures the share that the
+   * owner chooses.
    */
   start: (options?: { app?: string, windowId?: number }) => Promise<ScreenCapture>
   /** Whether a window of the app is still open. Undefined where the device cannot tell it. */

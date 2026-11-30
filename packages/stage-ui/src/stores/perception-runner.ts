@@ -2,7 +2,7 @@ import type { ScreenEvent } from '@proj-airi/stage-shared/perception'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { PerceptionRecorderSink, RecorderEvent, RecorderRequestStart } from '../libs/perception/recorder'
-import type { ScreenSource } from '../libs/perception/screen-source'
+import type { AppWindowMatch, ScreenSource } from '../libs/perception/screen-source'
 import type { PerceptionState } from './perception-status'
 
 import { errorMessageFrom } from '@moeru/std'
@@ -13,7 +13,7 @@ import { onScopeDispose, watch } from 'vue'
 
 import { exclusionMatch } from '../libs/perception/exclusion'
 import { FRAME_LIMITS, FrameRing, SCREEN_FRAME_LIMITS } from '../libs/perception/frame-ring'
-import { windowOfApp } from '../libs/perception/screen-source'
+import { appWindowMatch } from '../libs/perception/screen-source'
 import { FrameEncoder } from '../workers/frame-encoder'
 import { Ticker } from '../workers/ticker'
 import { usePerceptionStore } from './perception'
@@ -106,6 +106,8 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
   let lastTargetCheckAt = 0
   /** The handle of the captured window of the target, where the source tells it. */
   let capturedWindowId: number | undefined
+  /** How the captured window matches the target, where the source tells it. */
+  let capturedMatch: AppWindowMatch | undefined
   /** Another window of the target app in front, and since when. The capture moves to it after the hold time. */
   let otherInFront: { id: number, since: number } | undefined
   /** Since when no window of the target is captured, after its window closed. Undefined while one is captured. */
@@ -238,6 +240,7 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
     foregroundApp = undefined
     targetInFront = false
     capturedWindowId = undefined
+    capturedMatch = undefined
     otherInFront = undefined
   }
 
@@ -293,6 +296,7 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
       stream = next.stream
       video = element
       capturedWindowId = next.windowId
+      capturedMatch = next.match
       excluded = 0
       ticker.start()
       syncScreenTicker()
@@ -421,9 +425,13 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
         }
         // A commentary sees its window only while the owner has it in front, as the ADR asks. Another window of the app,
         // for example the next match of a game, is not the captured window. Until the capture moves, frames show the old one.
-        const appInFront = Boolean(target && window && windowOfApp(window, target))
-        const otherId = appInFront && window?.id !== undefined && capturedWindowId !== undefined && window.id !== capturedWindowId ? window.id : undefined
-        targetInFront = appInFront && otherId === undefined
+        const frontMatch = target && window ? appWindowMatch(window, target) : undefined
+        const other = frontMatch !== undefined && window?.id !== undefined && capturedWindowId !== undefined && window.id !== capturedWindowId
+        // A window of another app with the name in its title, for example a browser tab, does not take the capture
+        // from a window of the app.
+        const titleOverApp = frontMatch === 'title' && capturedMatch === 'app'
+        const otherId = other && !titleOverApp ? window?.id : undefined
+        targetInFront = frontMatch !== undefined && !other
         if (otherId === undefined) {
           otherInFront = undefined
         }

@@ -322,7 +322,7 @@ A new event can interrupt the current speech. These rules keep the speech cohere
 Step 3-5a built commentary and interruptions as follows.
 
 - **Start.** The model starts the `commentary` template with `builtIn_startMission`: the app of the window to watch, empty for the app in front, and 5 to 180 minutes, 60 by default. Code refuses it while autonomous speech or screen perception is off, and while another foreground mission runs.
-- **Target window.** The desktop captures one window of the app only. `get-windows` lists the open windows, and their Windows handle names the window source of `desktopCapturer`. Since step 8 of ADR 2026-11-14, the window sources add the windows that `get-windows` skips on Windows. Frames pause while the captured window is not in front. On the web, the shared window is the target.
+- **Target window.** The desktop captures one window of the app only. `get-windows` lists the open windows, and their Windows handle names the window source of `desktopCapturer`. Since step 8 of ADR 2026-11-14, the window sources add the windows that `get-windows` skips on Windows. Since 2026-11-21, a window of another app counts by its title only while no window of the app is open. Frames pause while the captured window is not in front. On the web, the shared window is the target.
 - **End.** The commentary ends with the reason `target-closed` when no window of its app is open. The capture follows the windows of the app, as the change of 2026-11-12 below tells. It also ends when the owner says stop, on a request for quiet, and at its time limit. The time limit is a guard that the ADR did not name. Time away does not end it, because the owner can watch a video without input.
 - **Pace.** The policy switches to its commentary mode. Its interval follows the screen activity: 2 times on a still screen down to 0.5 times on a moving one, from the 45 seconds of the mode.
 - **Images.** While a commentary runs, its own budget replaces the normal one. Its default was 120 images each hour, and it is 360 since step 8 of ADR 2026-11-14. A commentary turn sends two frames at most. The usage purpose is `commentary`.
@@ -342,6 +342,22 @@ A second live check on 2026-11-13 ran one commentary through the end of a match.
 - At the end of the match, the runner started to look for another window, as planned. But 2 minutes later, no lobby window of the game was open. An earlier match showed the lobby 78 seconds after its end. The first grace time of 60 seconds was too short, so it is now 5 minutes.
 - Twice, the owner asked for commentary after an earlier one ended, and the model did not start one. It answered that it did not see the screen. The template now says that the character sees the screen only while a commentary runs. It also tells the model to start a new commentary when none runs.
 - The commentary spoke 5 lines in about 6 minutes. A turn took 20 to 77 seconds before the voice, and running turns took half of the time. Each call to `mimo-v2.6-pro` sent about 25,600 input tokens with 2 images. It returned 441 to 3,756 output tokens for a line of one or two sentences, so the model spent the time on reasoning.
+
+On 2026-11-20, the terminal of the app showed `Failed to start capture: -2147024809` three times at each start of a window capture. This changes how the capture reads its sources.
+
+- The capture read the sources with the default options of Electron. Electron then took a thumbnail of each open window, and the capture uses only the ID of a source.
+- On Windows, each window that Windows Graphics Capture cannot capture logged this line and cost about 1.3 seconds. Three windows of this kind were open.
+- One read of the window sources took 3.1 seconds. A read with a thumbnail of no size took 0.2 seconds and logged nothing.
+- A capture start reads the sources two times: in the renderer, and in the main process when it answers `getDisplayMedia`. One start took 12.6 seconds.
+- The screen source now asks for a thumbnail of no size, for a window and for the display. The screen ambient light already did the same.
+- A check in the app on 2026-11-21 started a window capture in 0.46 seconds, two times, and a display capture in 0.42 seconds. No start logged the line. A read with the default options still took 3.1 seconds and logged the line three times.
+- In the same check, the capture took a browser window, because the title of its tab held the name of the game. The lobby client has no app name, so it comes after the browser in the list.
+- This changes the rule of the target window. A match now has two kinds: a window of the app, and a window of another app with the name in its title. A window with no app name has only its title, so it counts as a window of the app.
+- While a window of the app is open, the capture does not take a window of the other kind, and it does not move to one in front. Without a window of the app, a title still finds a window, for example a browser tab.
+- A second check on 2026-11-21 opened a window of another app with the name of the game in its title. The list held it before the lobby client. The capture took the lobby client, two times. With a name that only the title of that window held, the capture took that window.
+- The check did not cover the move rule of the runner in the app. Tests cover it.
+- Known limit: after the last window of a game closes, an open browser tab with its name keeps the commentary until the time limit.
+- The checks did not find which three windows failed. They also did not find why the capture started 4 times in 16 seconds on 2026-11-20.
 
 ### Timeline and scene state
 
