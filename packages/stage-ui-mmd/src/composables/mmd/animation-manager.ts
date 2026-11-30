@@ -6,6 +6,7 @@ import { AnimationMixer, AnimationClip as Clip, LoopOnce, LoopRepeat, Vector3 } 
 
 import { ensureAmmo } from '../../utils/ammo'
 import { mmdGestureGroupOfTrack } from '../../utils/mmd-gestures'
+import { fitRigidBodyMasses } from '../../utils/mmd-physics'
 
 const DEFAULT_CROSSFADE = 0.4
 
@@ -121,6 +122,15 @@ export function createMMDAnimationManager(mmd: MMD, options: MMDAnimationManager
       const createPhysics = await ensureAmmo()
       if (disposed)
         return
+
+      // NOTICE:
+      // Bullet in Ammo uses 32-bit floats and drops the joints of a body above about 8e6.
+      // Some models give hair masses up to 8e21, so the hair falls away.
+      // Source: `fsum > SIMD_EPSILON` in `btSequentialImpulseConstraintSolver.cpp` of Bullet.
+      // Removal condition: `@moeru/three-mmd-physics-ammo` scales the masses itself.
+      const rigidBodies = fitRigidBodyMasses(mmd.pmx.rigidBodies)
+      if (rigidBodies !== mmd.pmx.rigidBodies)
+        mmd.pmx = { ...mmd.pmx, rigidBodies }
 
       mmd.setPhysics(createPhysics)
       if (gravity !== undefined)

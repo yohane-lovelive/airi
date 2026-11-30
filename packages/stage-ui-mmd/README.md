@@ -53,7 +53,9 @@ reaching feature parity with the Live2D and VRM renderers:
   loader. The model selector uses it for folder import and for folders that
   hold several models, for example the outfits of one character.
 - **Physics** for hair, skirts, and custom rigs via Bullet (Ammo.js) — rigid
-  bodies and 6-DOF spring joints, toggleable at runtime.
+  bodies and 6-DOF spring joints, toggleable at runtime. Some models give
+  their rigid bodies masses above 2^20, and Bullet then drops their joints.
+  `utils/mmd-physics` scales every mass of such a model by one power of two.
 - **IK** (CCD solver) and **append-bone ("grant")** propagation for standard
   and custom rigs.
 - **Importable, mappable motions**: import VMD clips (persisted to IndexedDB,

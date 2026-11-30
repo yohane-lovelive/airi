@@ -92,6 +92,66 @@ class RecordingMMD extends MMD {
   }
 }
 
+/**
+ * A model with one hair bone under a head bone. A static body holds the head, and a locked joint holds the body of the
+ * hair on it. The physics of Ammo runs for real, so the test sees what the solver does with the mass.
+ */
+function hangingBodyMMD(hairMass: number): MMD {
+  const mesh = new SkinnedMesh(new BufferGeometry(), new MeshBasicMaterial())
+  const head = new Bone()
+  head.name = 'head'
+  head.position.set(0, 10, 0)
+  const hair = new Bone()
+  hair.name = 'hair'
+  hair.position.set(0, -1, 0)
+  head.add(hair)
+  mesh.add(head)
+  mesh.updateMatrixWorld(true)
+  mesh.bind(new Skeleton([head, hair]))
+
+  const body = (name: string, boneIndex: number, y: number, mass: number, physicsMode: PmxObject.RigidBody.PhysicsMode): PmxObject.RigidBody => ({
+    name,
+    englishName: name,
+    boneIndex,
+    collisionGroup: 0,
+    collisionMask: 0,
+    shapeType: PmxObject.RigidBody.ShapeType.Sphere,
+    shapeSize: [0.25, 0, 0],
+    shapePosition: [0, y, 0],
+    shapeRotation: [0, 0, 0],
+    mass,
+    linearDamping: 0.5,
+    angularDamping: 0.5,
+    repulsion: 0,
+    friction: 0.5,
+    physicsMode,
+  })
+  const joint: PmxObject.Joint = {
+    name: 'head-hair',
+    englishName: 'head-hair',
+    type: PmxObject.Joint.Type.Spring6dof,
+    rigidbodyIndexA: 0,
+    rigidbodyIndexB: 1,
+    position: [0, 9, 0],
+    rotation: [0, 0, 0],
+    positionMin: [0, 0, 0],
+    positionMax: [0, 0, 0],
+    rotationMin: [0, 0, 0],
+    rotationMax: [0, 0, 0],
+    springPosition: [0, 0, 0],
+    springRotation: [0, 0, 0],
+  }
+
+  return new MMD({
+    ...createPmx(),
+    rigidBodies: [
+      body('head', 0, 10, 1, PmxObject.RigidBody.PhysicsMode.FollowBone),
+      body('hair', 1, 9, hairMass, PmxObject.RigidBody.PhysicsMode.Physics),
+    ],
+    joints: [joint],
+  }, mesh)
+}
+
 describe('createMMDAnimationManager', () => {
   it('forwards runtime feature gates, gravity, and disposal to MMD', async () => {
     const mmd = new RecordingMMD()
@@ -175,5 +235,27 @@ describe('createMMDAnimationManager', () => {
     manager.playAction('dance', { crossfade: 0 })
 
     expect(manager.playGesture(new AnimationClip('nod', 0.5, [new QuaternionKeyframeTrack('.bones[頭].quaternion', [0], [0, 0, 0, 1])]))).toBe(false)
+  })
+
+  it('keeps a body of a very large mass on its joint', async () => {
+    // ROOT CAUSE:
+    //
+    // If a model gave a hair body a mass of 8e21, the hair fell away from the head.
+    // This happens because Bullet drops a joint row of such a mass.
+    //
+    // We fixed this by scaling every mass of the model before the physics starts.
+    for (const mass of [1, 2 ** 40]) {
+      const mmd = hangingBodyMMD(mass)
+      const manager = createMMDAnimationManager(mmd)
+      manager.setGravity(98)
+      await manager.init()
+      const hair = mmd.mesh.skeleton.bones[1]
+
+      for (let step = 0; step < 120; step++)
+        manager.update(1 / 60)
+
+      expect(hair.getWorldPosition(new Vector3()).y, `mass ${mass}`).toBeCloseTo(9, 1)
+      manager.dispose()
+    }
   })
 })
