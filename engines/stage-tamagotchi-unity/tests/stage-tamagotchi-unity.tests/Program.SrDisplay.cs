@@ -28,5 +28,26 @@ public static partial class Program
         CheckNear(SrDisplayFit.Scale(0, 0, 0, MiniBoxWidth, MiniBoxHeight, MiniBoxDepth, SrDisplayFit.Margin), 1, 0, "a character with no size keeps the scale of 1");
         CheckNear(SrDisplayFit.Scale(0.6, 1.6, 0.3, 0, 0, 0, SrDisplayFit.Margin), 1, 0, "a box with no size keeps the scale of 1");
         CheckNear(SrDisplayFit.Scale(double.NaN, 1.6, 0.3, MiniBoxWidth, MiniBoxHeight, MiniBoxDepth, SrDisplayFit.Margin), 1.6 / MiniBoxHeight * SrDisplayFit.Margin, 1e-9, "a size that is not a number does not count");
+
+        TestSrDisplayViewYaw();
+    }
+
+    private static void TestSrDisplayViewYaw()
+    {
+        // The window camera of the full view stands in front of her, so the viewer looks at her face, along -Z.
+        var rig = new StageCameraRig(StageCameraLimits.Free);
+        CheckNear(SrDisplayFit.ViewYawDegrees(rig, 0), 180, 1e-9, "the full view looks at her front");
+
+        // A room turns the stage, and the view turns with it.
+        CheckNear(SrDisplayFit.ViewYawDegrees(rig, 90), 270, 1e-9, "the facing of a room turns the view");
+
+        // The owner turned the window camera to her left side: the view turns with the saved camera.
+        Check(rig.TryLoad("custom:90,0,1.5,0,0.25,0"), "a saved camera to the side loads");
+        CheckNear(SrDisplayFit.ViewYawDegrees(rig, 0), 270, 1e-9, "a saved camera to the side turns the view");
+
+        // The upper body and the face views keep the front, as the window does.
+        var face = new StageCameraRig(StageCameraLimits.Free);
+        Check(face.TryLoad("face"), "the face view loads");
+        CheckNear(SrDisplayFit.ViewYawDegrees(face, 0), 180, 1e-6, "the face view looks at her front");
     }
 }

@@ -12,7 +12,8 @@ namespace Airi.Stage.SrDisplay
     /// Shows the stage on a Sony spatial reality display, for example the ELF-MN1, through the Sony plugin.
     ///
     /// The plugin renders one camera for each eye of the viewer and follows the head of the viewer. This output puts the
-    /// view space of the display around the character: the box stands on her feet, and its front faces her front.
+    /// view space of the display around the character: the box stands on her feet, near its front. The box looks into
+    /// the scene from the side of the window camera of the owner, so a walk or a turn of her does not turn the room.
     ///
     /// Lifecycle:
     /// - <see cref="CreateAsync"/> connects at the start of the stage. A display that does not answer gives no output,
@@ -34,8 +35,10 @@ namespace Airi.Stage.SrDisplay
 
         private readonly PortraitSRDManager _manager;
         private readonly SRDCameras _cameras;
-        private readonly Transform _avatarRoot;
         private readonly StageCameraFollow _follow = new StageCameraFollow();
+
+        /// <summary>The turn of the box. The viewer looks along its forward.</summary>
+        private readonly Quaternion _view;
 
         /// <summary>The width, the height, and the depth of the box at a scale of 1, in meters.</summary>
         private readonly Vector3 _box;
@@ -45,11 +48,11 @@ namespace Airi.Stage.SrDisplay
 
         private bool _faceTracked;
 
-        private SrDisplayOutput(PortraitSRDManager manager, Transform avatarRoot)
+        private SrDisplayOutput(PortraitSRDManager manager, Quaternion view)
         {
             _manager = manager;
             _cameras = new SRDCameras(manager);
-            _avatarRoot = avatarRoot;
+            _view = view;
             _box = MeasureBox(manager);
             _manager.OnFaceTrackStateEvent ??= new SRDManagerBase.SRDFaceTrackStateEvent();
             _manager.OnFaceTrackStateEvent.AddListener(tracked => _faceTracked = tracked);
@@ -100,7 +103,7 @@ namespace Airi.Stage.SrDisplay
             // display, because a wait for VSync delays the picture after a move of the head.
             context.Camera.enabled = false;
             QualitySettings.vSyncCount = 0;
-            return new SrDisplayOutput(manager, context.AvatarRoot);
+            return new SrDisplayOutput(manager, ViewOf(context));
         }
 
         /// <summary>
@@ -126,6 +129,20 @@ namespace Airi.Stage.SrDisplay
             target.renderShadows = source.renderShadows;
             target.volumeLayerMask = source.volumeLayerMask;
             target.volumeTrigger = null;
+        }
+
+        /// <summary>Gives the turn of the box from the saved view of the owner. A broken text gives the full view.</summary>
+        private static Quaternion ViewOf(StageOutputContext context)
+        {
+            var rig = new StageCameraRig(StageCameraLimits.Free);
+            if (!string.IsNullOrEmpty(context.CameraText) && !rig.TryLoad(context.CameraText))
+            {
+                Debug.LogWarning($"[Airi] The saved camera {context.CameraText} is broken, so the display uses the full view.");
+            }
+
+            float yaw = (float)SrDisplayFit.ViewYawDegrees(rig, context.FacingDegrees);
+            Debug.Log($"[Airi] The display looks into the stage at {yaw:F0} degrees, from the view {rig.Save()}.");
+            return Quaternion.Euler(0f, yaw, 0f);
         }
 
         private static Transform Child(Transform parent, string name)
@@ -166,11 +183,10 @@ namespace Airi.Stage.SrDisplay
                 SrDisplayFit.Margin);
             _manager.SRDViewSpaceScale = scale;
 
-            // The viewer of the display stands at the back side of the box, so the box turns to face her front.
-            Quaternion facing = Quaternion.Euler(0f, _avatarRoot.eulerAngles.y + 180f, 0f);
+            // The front of the box is on the side of the viewer, and she stands near it.
             var feet = new Vector3(avatarBounds.center.x, avatarBounds.min.y, avatarBounds.center.z);
-            _framedPosition = feet - (facing * new Vector3(0f, 0f, _box.z * scale / 2f));
-            _manager.transform.SetPositionAndRotation(_framedPosition, facing);
+            _framedPosition = feet - (_view * new Vector3(0f, 0f, _box.z * scale * (float)SrDisplayFit.FeetDepthShare));
+            _manager.transform.SetPositionAndRotation(_framedPosition, _view);
             _follow.Reset(0, 0, 0);
             Debug.Log($"[Airi] The view space holds a character of {avatarBounds.size.y:F2} m at a scale of {scale:F2}.");
         }

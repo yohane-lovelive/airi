@@ -30,7 +30,7 @@ namespace Airi.Stage
         /// <summary>The free border around the avatar, because arms and hair move past the bounds.</summary>
         private const double FitMargin = 1.1;
 
-        private const string SavedCameraKey = "airi.stage.camera";
+        internal const string SavedCameraKey = "airi.stage.camera";
         private const float DoubleClickSeconds = 0.3f;
         private const float DoubleClickPixels = 6f;
         private const float SaveDelaySeconds = 0.5f;

@@ -50,21 +50,28 @@ namespace Airi.Stage
     /// <summary>What the stage gives an output when it creates it.</summary>
     public readonly struct StageOutputContext
     {
-        public StageOutputContext(Camera camera, Transform avatarRoot, Transform parent)
+        public StageOutputContext(Camera camera, Transform parent, double facingDegrees, string cameraText)
         {
             Camera = camera;
-            AvatarRoot = avatarRoot;
             Parent = parent;
+            FacingDegrees = facingDegrees;
+            CameraText = cameraText;
         }
 
         /// <summary>The camera of the scene. It holds the settings of the look, for example the background and the effects.</summary>
         public Camera Camera { get; }
 
-        /// <summary>The parent of the avatars. Its rotation is the facing of her body.</summary>
-        public Transform AvatarRoot { get; }
-
         /// <summary>The object of the stage. The output puts its own objects under it.</summary>
         public Transform Parent { get; }
+
+        /// <summary>The facing of the stage about the vertical axis: the facing of a room, or 0 without a room.</summary>
+        public double FacingDegrees { get; }
+
+        /// <summary>
+        /// The view of the owner for the window: the argument <c>--airi-camera</c>, or the saved camera, or an empty text.
+        /// An output that cannot move its view, such as a spatial reality display, still takes its direction from it.
+        /// </summary>
+        public string CameraText { get; }
     }
 
     /// <summary>

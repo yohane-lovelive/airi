@@ -194,7 +194,15 @@ namespace Airi.Stage
                 return null;
             }
 
-            IStageOutput output = await StageOutputs.SpatialRealityDisplay(new StageOutputContext(_camera, _avatarRoot, transform), _lifetime.Token);
+            // The display shows the room from the side that the owner chose for the window. This only reads the saved camera.
+            string cameraText = StageCameraRig.FindInArguments(Environment.GetCommandLineArgs())
+                ?? PlayerPrefs.GetString(WindowOutput.SavedCameraKey, string.Empty);
+            var context = new StageOutputContext(
+                _camera,
+                transform,
+                _room != null ? _room.Manifest.FacingDegrees : 0,
+                cameraText);
+            IStageOutput output = await StageOutputs.SpatialRealityDisplay(context, _lifetime.Token);
             if (output == null)
             {
                 _usedOutput = StageOutput.Window;
