@@ -4,7 +4,9 @@ import type {
   StageViewPatch,
   StageViewSnapshotPayload,
 } from '@proj-airi/stage-shared/godot-stage'
+import type { StageOutput } from '@proj-airi/stage-shared/stage-sidecar'
 import type { DisplayModel } from '@proj-airi/stage-ui/stores/display-models'
+import type { SelectOptionItem } from '@proj-airi/ui'
 
 import type {
   ElectronGodotStageSceneInputPayload,
@@ -16,7 +18,7 @@ import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/el
 import { ModelSettingsPanel } from '@proj-airi/stage-ui/components/scenarios/settings/model-settings'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
-import { Alert, GhostButton } from '@proj-airi/ui'
+import { Alert, GhostButton, Select } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -257,6 +259,18 @@ const unityStage = useUnityStageSwitch(async () => {
   if (usesGodotStage.value)
     applyGodotStageStatus(await stopGodotStage())
 })
+const unityOutputOptions = computed<SelectOptionItem<StageOutput>[]>(() => [
+  {
+    label: t('tamagotchi.settings.pages.models.unity-stage.output.window'),
+    value: 'window',
+    description: t('tamagotchi.settings.pages.models.unity-stage.output.window-description'),
+  },
+  {
+    label: t('tamagotchi.settings.pages.models.unity-stage.output.spatial-reality-display'),
+    value: 'spatial-reality-display',
+    description: t('tamagotchi.settings.pages.models.unity-stage.output.spatial-reality-display-description'),
+  },
+])
 const unityToggleLabel = computed(() => {
   if (unityStage.waiting.value)
     return t('tamagotchi.settings.pages.models.unity-stage.cancel-waiting')
@@ -371,6 +385,15 @@ onUnmounted(() => {
       {{ unityStage.errorMessage.value }}
     </Alert>
 
+    <Alert
+      v-if="unityStage.outputFallback.value"
+      :class="['w-full max-w-6xl']"
+      tone="warning"
+      :title="t('tamagotchi.settings.pages.models.unity-stage.output.fallback-title')"
+    >
+      {{ t('tamagotchi.settings.pages.models.unity-stage.output.fallback-description') }}
+    </Alert>
+
     <div :class="['relative', 'h-full', 'flex justify-center', 'w-full']">
       <ModelSettingsPanel
         :allow-extract-colors="false"
@@ -406,6 +429,15 @@ onUnmounted(() => {
           >
             {{ unityToggleLabel }}
           </GhostButton>
+          <!-- The output applies when the Unity stage starts, so the choice waits while the stage is active. -->
+          <div :class="['w-80 max-w-full']">
+            <Select
+              v-model="unityStage.output.value"
+              :options="unityOutputOptions"
+              :disabled="unityStage.active.value || unityStage.switching.value"
+              :content-min-width="420"
+            />
+          </div>
         </template>
       </ModelSettingsPanel>
     </div>

@@ -115,6 +115,13 @@ namespace Airi.Stage
             }
         }
 
+        public Vector3 ViewerPosition => _camera.transform.position;
+
+        public Vector3 ViewDirection => _camera.transform.forward;
+
+        /// <summary>A window has no real viewer that it sees.</summary>
+        public Vector3? TrackedViewer => null;
+
         public void Frame(Bounds avatarBounds)
         {
             _avatarBounds = avatarBounds;

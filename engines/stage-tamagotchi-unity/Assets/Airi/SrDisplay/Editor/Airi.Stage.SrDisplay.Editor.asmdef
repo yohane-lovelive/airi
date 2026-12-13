@@ -1,0 +1,20 @@
+{
+  "name": "Airi.Stage.SrDisplay.Editor",
+  "rootNamespace": "Airi.Stage.SrDisplay.Editor",
+  "references": [
+    "Unity.jp.co.sony.srd"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "AIRI_SRDISPLAY"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

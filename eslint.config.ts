@@ -32,6 +32,7 @@ export default defineConfig({
     'engines/stage-tamagotchi-unity/{Library,Temp,Logs,Builds,UserSettings,ProjectSettings}/**',
     'engines/stage-tamagotchi-unity/Packages/packages-lock.json',
     'engines/stage-tamagotchi-unity/Packages/com.yohawing.mmd-loader/**', // A vendored package.
+    'engines/stage-tamagotchi-unity/Assets/SRDisplayUnityPlugin/**', // The Sony plugin that a developer imports. Git ignores it.
     'apps/stage-tamagotchi/src/bindings/**',
     'apps/stage-tamagotchi-electron/out/**',
     'apps/stage-tamagotchi-electron/src/renderer/bindings/**',

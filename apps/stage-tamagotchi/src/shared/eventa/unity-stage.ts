@@ -1,4 +1,4 @@
-import type { CharacterActivity, CharacterAttentionTarget, CharacterFrame, ChatFeedEntry } from '@proj-airi/stage-shared/stage-sidecar'
+import type { CharacterActivity, CharacterAttentionTarget, CharacterFrame, ChatFeedEntry, StageOutput } from '@proj-airi/stage-shared/stage-sidecar'
 
 import type { ElectronStageSidecarStatus } from '.'
 
@@ -50,7 +50,13 @@ export type UnityStageSignal
     | { type: 'host.room.screen', payload: { image: string } }
     | { type: 'host.chat.feed', payload: { entries: ChatFeedEntry[] } }
 
-export const unityStageStart = defineInvokeEventa<ElectronStageSidecarStatus>('eventa:invoke:unity-stage:start')
+/** How the Unity stage starts. */
+export interface UnityStageStartInput {
+  /** Where the stage shows the character. A sidecar that runs already keeps its output until it starts again. */
+  output: StageOutput
+}
+
+export const unityStageStart = defineInvokeEventa<ElectronStageSidecarStatus, UnityStageStartInput>('eventa:invoke:unity-stage:start')
 export const unityStageStop = defineInvokeEventa<ElectronStageSidecarStatus>('eventa:invoke:unity-stage:stop')
 export const unityStageGetStatus = defineInvokeEventa<ElectronStageSidecarStatus>('eventa:invoke:unity-stage:get-status')
 export const unityStageApplySceneInput = defineInvokeEventa<void, UnityStageSceneInput>('eventa:invoke:unity-stage:apply-scene-input')

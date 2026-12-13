@@ -1,0 +1,22 @@
+{
+  "name": "Airi.Stage.SrDisplay",
+  "rootNamespace": "Airi.Stage.SrDisplay",
+  "references": [
+    "Airi.Stage",
+    "Airi.Stage.Core",
+    "Unity.jp.co.sony.srd",
+    "Unity.RenderPipelines.Core.Runtime",
+    "Unity.RenderPipelines.Universal.Runtime"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "AIRI_SRDISPLAY"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

@@ -17,6 +17,7 @@ import type {
   StageViewSnapshotPayload,
 } from '@proj-airi/stage-shared/godot-stage'
 import type { ServerChannelQrPayload } from '@proj-airi/stage-shared/server-channel-qr'
+import type { StageOutputReport } from '@proj-airi/stage-shared/stage-sidecar'
 import type { IOTraceHubState, IOTraceRecordingState } from '@proj-airi/stage-shared/types/io-trace'
 import type {
   ThreeHitTestReadTracePayload,
@@ -771,6 +772,7 @@ export type ElectronStageSidecarState = 'stopped' | 'starting' | 'running' | 'st
  * Expects:
  * - `pid` is only set while the child process exists. An attached sidecar has no child process.
  * - `lastError` is present for the most recent lifecycle or scene-apply failure
+ * - `output` is present only while the state is `running`, and only for a sidecar that reports its outputs
  *
  * Returns:
  * - N/A
@@ -779,6 +781,8 @@ export interface ElectronStageSidecarStatus {
   state: ElectronStageSidecarState
   pid: number | null
   lastError?: string
+  /** The output that the host asked for and the output that the running sidecar shows. */
+  output?: StageOutputReport
   updatedAt: number
 }
 

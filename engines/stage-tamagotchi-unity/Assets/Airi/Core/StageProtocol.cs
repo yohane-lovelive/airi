@@ -108,9 +108,14 @@ namespace Airi.Stage.Core
             }
         }
 
-        public static string StageReady()
+        /// <summary>Tells AIRI that the stage is ready, with the output that AIRI asked for and the output in use.</summary>
+        public static string StageReady(StageOutput requested, StageOutput output)
         {
-            return Serialize(new JObject { ["type"] = "stage.ready" });
+            return Envelope("stage.ready", new JObject
+            {
+                ["output"] = StageOutputNames.ToName(output),
+                ["requestedOutput"] = StageOutputNames.ToName(requested),
+            });
         }
 
         public static string StageFatal(string message)

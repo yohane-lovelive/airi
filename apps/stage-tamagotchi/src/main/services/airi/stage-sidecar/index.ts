@@ -13,6 +13,7 @@ import { basename, dirname, join } from 'node:path'
 
 import { useLogg } from '@guiiai/logg'
 import { errorMessageFrom } from '@moeru/std'
+import { StageOutputReportSchema } from '@proj-airi/stage-shared/stage-sidecar'
 import { Mutex } from 'async-mutex'
 import { plugin as ws } from 'crossws/server'
 import { safeDestr } from 'destr'
@@ -162,6 +163,8 @@ export function createStageSidecarHost(options: StageSidecarHostOptions): StageS
     currentStatus = {
       ...currentStatus,
       ...next,
+      // The outputs belong to the sidecar that reported them, so they leave with the `running` state.
+      output: next.state === 'running' ? ('output' in next ? next.output : currentStatus.output) : undefined,
       updatedAt: Date.now(),
     }
     statusListeners.publish(currentStatus)
@@ -251,6 +254,7 @@ export function createStageSidecarHost(options: StageSidecarHostOptions): StageS
       case 'stage.ready': {
         setStatus({
           lastError: undefined,
+          output: getOutputReport(message.payload),
           pid: currentProcess?.pid ?? null,
           state: 'running',
         })
@@ -733,6 +737,12 @@ function createInitialStatus(): ElectronStageSidecarStatus {
 
 function createSocketEnvelope(type: string, payload?: unknown) {
   return JSON.stringify({ payload, type })
+}
+
+/** Reads the outputs of `stage.ready`. A sidecar with one output sends none, and then the status has none. */
+function getOutputReport(payload: unknown) {
+  const result = safeParse(StageOutputReportSchema, payload)
+  return result.success ? result.output : undefined
 }
 
 function getPayloadMessage(payload: unknown) {

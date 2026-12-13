@@ -5,6 +5,8 @@ export {
   parseSidecarMessage,
   ROOM_SCREEN_MAX_LENGTH,
   SidecarMessageSchema,
+  STAGE_OUTPUTS,
+  StageOutputReportSchema,
 } from './protocol'
 
 export type {
@@ -15,4 +17,6 @@ export type {
   ChatFeedEntry,
   HostMessage,
   SidecarMessage,
+  StageOutput,
+  StageOutputReport,
 } from './protocol'

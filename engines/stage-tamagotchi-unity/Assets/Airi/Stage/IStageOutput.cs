@@ -1,3 +1,6 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Airi.Stage.Core;
 using UnityEngine;
 
@@ -9,6 +12,21 @@ namespace Airi.Stage
     /// </summary>
     public interface IStageOutput
     {
+        /// <summary>
+        /// The eyes of the viewer: the camera of a window, or the head of the person in front of a spatial reality
+        /// display. The character turns to it during an attention, and the light comes from its side.
+        /// </summary>
+        Vector3 ViewerPosition { get; }
+
+        /// <summary>The direction in which the viewer looks into the scene.</summary>
+        Vector3 ViewDirection { get; }
+
+        /// <summary>
+        /// The head of a real viewer that the output sees now, or null. Without a walk, the character looks at it, so
+        /// her eyes follow the owner in front of the display.
+        /// </summary>
+        Vector3? TrackedViewer { get; }
+
         /// <summary>Fits the output to a new avatar. It runs when a model loads.</summary>
         void Frame(Bounds avatarBounds);
 
@@ -27,5 +45,38 @@ namespace Airi.Stage
         /// calls it once in each frame, before <see cref="Follow"/>.
         /// </summary>
         void ShowPlace(StagePlaceSubject? subject);
+    }
+
+    /// <summary>What the stage gives an output when it creates it.</summary>
+    public readonly struct StageOutputContext
+    {
+        public StageOutputContext(Camera camera, Transform avatarRoot, Transform parent)
+        {
+            Camera = camera;
+            AvatarRoot = avatarRoot;
+            Parent = parent;
+        }
+
+        /// <summary>The camera of the scene. It holds the settings of the look, for example the background and the effects.</summary>
+        public Camera Camera { get; }
+
+        /// <summary>The parent of the avatars. Its rotation is the facing of her body.</summary>
+        public Transform AvatarRoot { get; }
+
+        /// <summary>The object of the stage. The output puts its own objects under it.</summary>
+        public Transform Parent { get; }
+    }
+
+    /// <summary>
+    /// The outputs that live in an assembly of their own. <c>Airi.Stage.SrDisplay</c> compiles only with the Sony plugin,
+    /// so it sets <see cref="SpatialRealityDisplay"/> when it loads, and this assembly needs no reference to it.
+    /// </summary>
+    public static class StageOutputs
+    {
+        /// <summary>
+        /// Connects to a spatial reality display and gives its output, or null when the display does not answer. It is
+        /// null in a build without the Sony plugin.
+        /// </summary>
+        public static Func<StageOutputContext, CancellationToken, Task<IStageOutput>> SpatialRealityDisplay { get; set; }
     }
 }

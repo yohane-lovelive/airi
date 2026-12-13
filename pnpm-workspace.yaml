@@ -48,6 +48,8 @@ packages:
   - server/**
   - '!**/dist/**'
   # Unity keeps UPM packages here, each with a package.json that pnpm must not read as a workspace package.
+  # Assets holds plugins that a developer imports, for example the Sony plugin, and some have a package.json too.
+  - '!engines/stage-tamagotchi-unity/Assets/**'
   - '!engines/stage-tamagotchi-unity/Library/**'
   - '!engines/stage-tamagotchi-unity/Packages/**'
   - '!engines/stage-tamagotchi-unity/Temp/**'

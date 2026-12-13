@@ -5,19 +5,88 @@ using Newtonsoft.Json.Linq;
 
 namespace Airi.Stage.Core
 {
+    /// <summary>Where the stage shows the character.</summary>
+    public enum StageOutput
+    {
+        /// <summary>One normal camera in a normal window.</summary>
+        Window,
+
+        /// <summary>A Sony spatial reality display, for example the ELF-MN1. It needs the Sony plugin in the build.</summary>
+        SpatialRealityDisplay,
+    }
+
+    /// <summary>The names of <see cref="StageOutput"/> in the protocol and in the launch of the stage.</summary>
+    public static class StageOutputNames
+    {
+        public const string Window = "window";
+        public const string SpatialRealityDisplay = "spatial-reality-display";
+
+        public static string ToName(StageOutput output)
+        {
+            return output == StageOutput.SpatialRealityDisplay ? SpatialRealityDisplay : Window;
+        }
+
+        /// <summary>
+        /// Reads a name of an output.
+        ///
+        /// Returns:
+        /// - The output, or null for a name that is not an output.
+        /// </summary>
+        public static StageOutput? Parse(string name)
+        {
+            switch (name)
+            {
+                case Window:
+                    return StageOutput.Window;
+                case SpatialRealityDisplay:
+                    return StageOutput.SpatialRealityDisplay;
+                default:
+                    return null;
+            }
+        }
+    }
+
     /// <summary>
-    /// Finds the socket of Electron main, in the two ways that a sidecar can start, the display of the window, and a
-    /// place for a check.
+    /// Finds the socket of Electron main, in the two ways that a sidecar can start, the output and the display of the
+    /// window, and a place for a check.
     ///
-    /// - Player mode: Electron main starts the player with <c>--airi-ws-url=&lt;url&gt;</c>.
-    /// - Attach mode: Electron main writes <c>attach.json</c>, and Play mode in the Editor reads it.
+    /// - Player mode: Electron main starts the player with <c>--airi-ws-url=&lt;url&gt;</c> and
+    ///   <c>--airi-output=&lt;name&gt;</c>.
+    /// - Attach mode: Electron main writes <c>attach.json</c> with the URL and the output, and Play mode in the Editor
+    ///   reads it.
     /// </summary>
     public static class StageLaunch
     {
         private const string UrlArgument = "--airi-ws-url=";
+        private const string OutputArgument = "--airi-output=";
         private const string DisplayArgument = "--airi-display=";
         private const string PlaceArgument = "--airi-place=";
         private const string ChatArgument = "--airi-chat";
+
+        /// <summary>
+        /// Reads the output that AIRI asks for. The argument <c>--airi-output=&lt;name&gt;</c> wins over the environment
+        /// variable AIRI_UNITY_STAGE_OUTPUT.
+        ///
+        /// Returns:
+        /// - The output, or <see cref="StageOutput.Window"/> when neither gives a known name.
+        /// </summary>
+        public static StageOutput FindOutput(string[] arguments, string environmentValue)
+        {
+            string argument = arguments.LastOrDefault(value => value.StartsWith(OutputArgument, StringComparison.Ordinal));
+            string name = argument != null ? argument.Substring(OutputArgument.Length) : environmentValue;
+            return StageOutputNames.Parse(name) ?? StageOutput.Window;
+        }
+
+        /// <summary>
+        /// Chooses the output that the stage uses. A build without the Sony plugin cannot show the spatial reality
+        /// display, so it uses the window. The ready message tells AIRI both outputs, and AIRI tells the owner.
+        /// </summary>
+        public static StageOutput ResolveOutput(StageOutput requested, bool spatialRealityDisplayAvailable)
+        {
+            return requested == StageOutput.SpatialRealityDisplay && !spatialRealityDisplayAvailable
+                ? StageOutput.Window
+                : requested;
+        }
 
         /// <summary>
         /// Reads the place of the room where the character goes after her first rest, for example for a check of a
@@ -94,24 +163,47 @@ namespace Airi.Stage.Core
         }
 
         /// <summary>
-        /// Reads the socket URL from the text of <c>attach.json</c>.
+        /// Reads the socket URL and the output from the text of <c>attach.json</c>.
         ///
         /// Returns:
-        /// - The URL, or null when the text has none. Electron main can write the file at the same
-        ///   moment, so the caller reads it again later.
+        /// - The URL and the output, or null when the text has no URL. Electron main can write the file at the same
+        ///   moment, so the caller reads it again later. A file without a known output gives
+        ///   <see cref="StageOutput.Window"/>.
         /// </summary>
-        public static string ReadUrlFromAttachFile(string text)
+        public static AttachTarget? ReadAttachFile(string text)
         {
             try
             {
-                JToken url = JObject.Parse(text)["url"];
-                return url?.Type == JTokenType.String ? (string)url : null;
+                JObject file = JObject.Parse(text);
+                JToken url = file["url"];
+                if (url?.Type != JTokenType.String)
+                {
+                    return null;
+                }
+
+                JToken output = file["output"];
+                string name = output?.Type == JTokenType.String ? (string)output : null;
+                return new AttachTarget((string)url, StageOutputNames.Parse(name) ?? StageOutput.Window);
             }
             catch (JsonException)
             {
                 return null;
             }
         }
+    }
+
+    /// <summary>The socket and the output that Electron main writes to <c>attach.json</c>.</summary>
+    public readonly struct AttachTarget
+    {
+        public AttachTarget(string url, StageOutput output)
+        {
+            Url = url;
+            Output = output;
+        }
+
+        public string Url { get; }
+
+        public StageOutput Output { get; }
     }
 
     /// <summary>Places a camera so that an avatar fits a window.</summary>

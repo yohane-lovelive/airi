@@ -12,6 +12,11 @@
  * - `FAKE_SIDECAR_LOG`: a file. Each received message gets one JSON line. Without it, this script prints to stdout.
  * - `FAKE_SIDECAR_EXIT_DELAY_MS`: in `slow-exit` mode, the time from `host.shutdown` to the exit. Just before the exit,
  *   the log gets the line `{"type":"fake.exit"}`, so a test can tell an exit from a kill.
+ *
+ * Output:
+ * - A launch with an output, from `--airi-output` or the attach file, gets the answer of a Unity build without the Sony
+ *   plugin: `stage.ready` tells the requested output and the window. A launch without one, as for Godot, gets no
+ *   payload.
  */
 import { appendFileSync, readFileSync } from 'node:fs'
 import { argv, env, exit } from 'node:process'
@@ -23,15 +28,17 @@ function argumentValue(name) {
   return argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3)
 }
 
-function resolveUrl() {
+function resolveTarget() {
   const attachPath = argumentValue('attach')
-  if (attachPath)
-    return JSON.parse(readFileSync(attachPath, 'utf8')).url
+  if (attachPath) {
+    const file = JSON.parse(readFileSync(attachPath, 'utf8'))
+    return { url: file.url, output: file.output }
+  }
 
-  return argumentValue('airi-ws-url')
+  return { url: argumentValue('airi-ws-url'), output: argumentValue('airi-output') }
 }
 
-const url = resolveUrl()
+const { url, output } = resolveTarget()
 if (!url) {
   console.error('fake-stage-sidecar: pass --airi-ws-url=<url> or --attach=<file>')
   exit(2)
@@ -115,7 +122,7 @@ socket.addEventListener('open', () => {
   if (mode === 'fatal')
     send('stage.fatal', { message: 'The fake sidecar failed by request.' })
   else if (mode !== 'no-ready')
-    send('stage.ready')
+    send('stage.ready', output ? { output: 'window', requestedOutput: output } : undefined)
 })
 
 socket.addEventListener('message', (event) => {

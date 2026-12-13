@@ -1,5 +1,5 @@
 import type { GestureClipSource } from '@proj-airi/stage-shared/body-motion'
-import type { CharacterActivity, CharacterAttentionTarget, ChatFeedEntry } from '@proj-airi/stage-shared/stage-sidecar'
+import type { CharacterActivity, CharacterAttentionTarget, ChatFeedEntry, StageOutput } from '@proj-airi/stage-shared/stage-sidecar'
 import type { DisplayModel } from '@proj-airi/stage-ui/stores/display-models'
 
 import type { ElectronStageSidecarStatus } from '../../shared/eventa'
@@ -11,6 +11,7 @@ import { animations } from '@proj-airi/stage-ui-three/assets/vrm'
 import { DisplayModelFormat } from '@proj-airi/stage-ui/stores/display-models'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useStageSidecarStore } from '@proj-airi/stage-ui/stores/stage-sidecar'
+import { useLocalStorage } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -265,8 +266,14 @@ export function useUnityStageBridge() {
   })
 }
 
+/** Where the Unity stage shows the character. This device keeps the choice, because only it has the display. */
+export const UNITY_STAGE_OUTPUT_STORAGE_KEY = 'settings/unity-stage/output'
+
 /**
  * The switch of the Unity stage, for Settings.
+ *
+ * The output applies at a start, so Settings locks its choice while the stage is active. `outputFallback` is true while
+ * the running sidecar shows another output than the request, for example a build without the Sony plugin.
  *
  * @param stopOtherStage Runs before a start, because one sidecar draws at a time.
  */
@@ -279,11 +286,16 @@ export function useUnityStageSwitch(stopOtherStage: () => Promise<unknown>) {
   const status = ref<ElectronStageSidecarStatus>({ state: 'stopped', pid: null, updatedAt: 0 })
   const switching = ref(false)
   const switchError = ref<string>()
+  const output = useLocalStorage<StageOutput>(UNITY_STAGE_OUTPUT_STORAGE_KEY, 'window')
 
   /** True also while an attached sidecar has not connected, so the owner can cancel the wait. */
   const active = computed(() => status.value.state === 'starting' || status.value.state === 'running')
   const waiting = computed(() => status.value.state === 'starting')
   const errorMessage = computed(() => switchError.value ?? status.value.lastError)
+  const outputFallback = computed(() => {
+    const report = status.value.output
+    return report !== undefined && report.output !== report.requestedOutput
+  })
 
   function applyStatus(next: ElectronStageSidecarStatus) {
     status.value = next
@@ -306,7 +318,7 @@ export function useUnityStageSwitch(stopOtherStage: () => Promise<unknown>) {
       }
 
       await stopOtherStage()
-      applyStatus(await start())
+      applyStatus(await start({ output: output.value }))
     }
     catch (error) {
       switchError.value = errorMessageFrom(error) ?? 'Failed to switch the Unity stage.'
@@ -330,5 +342,5 @@ export function useUnityStageSwitch(stopOtherStage: () => Promise<unknown>) {
 
   onScopeDispose(() => disposeStatusListener?.())
 
-  return { active, errorMessage, stopIfActive, switching, toggle, waiting }
+  return { active, errorMessage, output, outputFallback, stopIfActive, switching, toggle, waiting }
 }

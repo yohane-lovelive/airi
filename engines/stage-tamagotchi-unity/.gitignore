@@ -19,6 +19,10 @@ obj/
 /Assets/SRDisplayUnityPlugin/
 /Assets/SRDisplayUnityPlugin.meta
 
+# StageSrDisplaySwitch writes this file when the Sony plugin is present. It turns on the output for the display.
+/Assets/csc.rsp
+/Assets/csc.rsp.meta
+
 # Developer-provided local models.
 /Assets/Airi/Fixtures/
 /Assets/Airi/Fixtures.meta

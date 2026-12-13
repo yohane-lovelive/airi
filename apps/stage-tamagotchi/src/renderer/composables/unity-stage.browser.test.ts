@@ -2,7 +2,7 @@ import type { createContext } from '@moeru/eventa'
 import type { DisplayModel } from '@proj-airi/stage-ui/stores/display-models'
 
 import type { ElectronStageSidecarStatus } from '../../shared/eventa'
-import type { UnityStageClipInput, UnityStagePmxPackageInput, UnityStageSceneInput, UnityStageSignal, UnityStageVrmaGestureInput } from '../../shared/eventa/unity-stage'
+import type { UnityStageClipInput, UnityStagePmxPackageInput, UnityStageSceneInput, UnityStageSignal, UnityStageStartInput, UnityStageVrmaGestureInput } from '../../shared/eventa/unity-stage'
 
 import JSZip from 'jszip'
 
@@ -30,7 +30,7 @@ import {
   unityStageStatusChanged,
   unityStageStop,
 } from '../../shared/eventa/unity-stage'
-import { useUnityStageBridge, useUnityStageSwitch } from './unity-stage'
+import { UNITY_STAGE_OUTPUT_STORAGE_KEY, useUnityStageBridge, useUnityStageSwitch } from './unity-stage'
 
 /** The type arguments make the context invocable, so `defineInvokeHandler` accepts it. */
 type MemoryContext = ReturnType<typeof createContext<unknown, { raw?: unknown }>>
@@ -97,7 +97,7 @@ describe('the Unity stage in the renderer', () => {
   let errors: string[] = []
   let order: string[] = []
   let initialStatus = statusOf('stopped')
-  const start = vi.fn<() => ElectronStageSidecarStatus>()
+  const start = vi.fn<(input: UnityStageStartInput) => ElectronStageSidecarStatus>()
   const stop = vi.fn<() => ElectronStageSidecarStatus>()
   const playVrma = vi.fn<(payload: UnityStageVrmaGestureInput) => void>()
   let cleanups: (() => void)[] = []
@@ -111,6 +111,7 @@ describe('the Unity stage in the renderer', () => {
     errors = []
     order = []
     initialStatus = statusOf('stopped')
+    localStorage.removeItem(UNITY_STAGE_OUTPUT_STORAGE_KEY)
     start.mockReset().mockReturnValue(statusOf('running'))
     stop.mockReset().mockReturnValue(statusOf('stopped'))
     playVrma.mockReset().mockImplementation(payload => void gestures.push(payload))
@@ -138,7 +139,7 @@ describe('the Unity stage in the renderer', () => {
       defineInvokeHandler(context, unityStageReportError, (message) => {
         errors.push(message)
       }),
-      defineInvokeHandler(context, unityStageStart, () => start()),
+      defineInvokeHandler(context, unityStageStart, input => start(input!)),
       defineInvokeHandler(context, unityStageStop, () => stop()),
     ]
   })
@@ -590,6 +591,35 @@ describe('the Unity stage in the renderer', () => {
       emitStatus(statusOf('running', 'The file is broken.'))
 
       await vi.waitFor(() => expect(exposed.errorMessage.value).toBe('The file is broken.'))
+    })
+
+    it('starts the window when the owner chose nothing', async () => {
+      const { exposed } = await mount(() => useUnityStageSwitch(async () => {}))
+
+      await exposed.toggle()
+
+      expect(start).toHaveBeenCalledWith({ output: 'window' })
+    })
+
+    it('starts with the output that this device keeps', async () => {
+      localStorage.setItem(UNITY_STAGE_OUTPUT_STORAGE_KEY, 'spatial-reality-display')
+      const { exposed } = await mount(() => useUnityStageSwitch(async () => {}))
+
+      await exposed.toggle()
+
+      expect(exposed.output.value).toBe('spatial-reality-display')
+      expect(start).toHaveBeenCalledWith({ output: 'spatial-reality-display' })
+    })
+
+    it('tells when the sidecar shows another output than the request', async () => {
+      const { exposed } = await mount(() => useUnityStageSwitch(async () => {}))
+      expect(exposed.outputFallback.value).toBe(false)
+
+      emitStatus({ ...statusOf('running'), output: { output: 'window', requestedOutput: 'spatial-reality-display' } })
+      await vi.waitFor(() => expect(exposed.outputFallback.value).toBe(true))
+
+      emitStatus({ ...statusOf('running'), output: { output: 'window', requestedOutput: 'window' } })
+      await vi.waitFor(() => expect(exposed.outputFallback.value).toBe(false))
     })
   })
 })

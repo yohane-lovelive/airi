@@ -173,7 +173,11 @@
   ],
   "sidecarMessages": [
     {
-      "type": "stage.ready"
+      "type": "stage.ready",
+      "payload": {
+        "output": "window",
+        "requestedOutput": "spatial-reality-display"
+      }
     },
     {
       "type": "stage.fatal",
@@ -751,6 +755,16 @@
       "reason": "unknown type",
       "message": {
         "type": "stage.unknown"
+      }
+    },
+    {
+      "reason": "unknown output",
+      "message": {
+        "type": "stage.ready",
+        "payload": {
+          "output": "hologram",
+          "requestedOutput": "window"
+        }
       }
     },
     {

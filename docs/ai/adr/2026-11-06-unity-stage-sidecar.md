@@ -42,6 +42,14 @@ These facts about the prefab change the design:
 - Sony tells developers to keep objects in the view space. Spatial Clipping handles objects that extend out of it.
 - The pages do not state whether the app can run without focus or must be fullscreen.
 
+On 2026-12-13, the plugin 3.0.0 (`srdisplay-unity-plugin_v3.0.0.11040.unitypackage`) and the display gave these facts:
+
+- The plugin supports Unity 6.0 and 6.3, and it needs the built-in module `com.unity.modules.physics2d`.
+- At a scale of 1, the view space of the ELF-MN1 is 6.8 x 12.3 x 5.8 cm: a panel of 6.804 x 13.608 cm that leans back by 25 degrees. The y axis is vertical, and the viewer is on the side of negative z.
+- A `PortraitSRDManager` on an empty object creates its presence, its watcher, and its eye cameras. Each eye camera is a copy of the watcher camera, with its URP data.
+- The plugin puts the window of the player on the display. Windows lists the ELF-MN1 as a display of 3840 x 2160, and the plugin draws the portrait picture of 1080 x 2160 in its middle.
+- Without a display, the plugin shows an error box and ends the player by default.
+
 ### This PC
 
 Neither Unity Hub nor a Unity Editor is installed. The .NET SDK 10.0.401 is installed. No ELF-MN1 is available until the sale date.
@@ -98,8 +106,8 @@ These files stay out of Git: the Sony plugin package, model files, imported room
 
 | Mode | Use | How it starts |
 | --- | --- | --- |
-| Player | Normal use | Electron main starts the built `.exe` with `--airi-ws-url=<url>`. The path comes from `AIRI_UNITY_STAGE_EXECUTABLE` in development. |
-| Attach | Work in the Editor | Electron main does not start a process. It writes the URL and token to `<userData>/unity-stage/attach.json`. Play mode in the Editor reads this file and connects. |
+| Player | Normal use | Electron main starts the built `.exe` with `--airi-ws-url=<url>` and `--airi-output=<output>`. The path comes from `AIRI_UNITY_STAGE_EXECUTABLE` in development. |
+| Attach | Work in the Editor | Electron main does not start a process. It writes the URL with its token and the output to `<userData>/unity-stage/attach.json`. Play mode in the Editor reads this file and connects. |
 
 Godot can start its Editor with a project path, but a Unity Editor start takes too long for this use. Sony also requires the Settings app for Play mode on the display, so the attach mode is the normal development path.
 
@@ -134,7 +142,7 @@ Sidecar to host:
 
 | Type | Payload |
 | --- | --- |
-| `stage.ready` | None |
+| `stage.ready` | `output` and `requestedOutput`, each `window` or `spatial-reality-display`. A sidecar with one output, for example Godot, sends no payload. |
 | `stage.fatal` | `message` |
 | `scene.applied` | `modelId`, `avatarBounds` |
 | `scene.error` | `message` |
@@ -286,7 +294,31 @@ A small interface, `IStageOutput`, has two implementations:
 
 `Assets/Airi/SrDisplay/` has its own assembly definition and a define constraint, so the project compiles without the Sony plugin.
 
-The scale comes from the avatar bounds, not from a fixed number. Step U5 sets `SRD View Space Scale` so that the full character, with a margin for arms and hair, stays in the view space. Spatial Clipping stays on. The earlier note of "a desk corner of 2 m at 1/10 scale" is only a calculation, and the vertical axis of the view space is unknown.
+#### Output choice
+
+Step U5a adds the choice of the output in AIRI. It came before the display, because the owner had no cable for the display on 2026-12-11.
+
+- The models page of Settings has a choice next to the Unity Stage button: `window` or `spatial-reality-display`. The device keeps it in `settings/unity-stage/output`, because only this device has the display. The choice applies at a start, so it is locked while the Unity Stage is active.
+- `unityStageStart` takes `{ output }`. Electron main checks the value and gives it to the sidecar: `--airi-output=<output>` for a player, and the field `output` of `attach.json` for the Editor. A start while a sidecar runs keeps the output of that sidecar.
+- The sidecar reads the output before it builds the scene, because the output decides the cameras. An unknown value gives the window. `AIRI_UNITY_STAGE_OUTPUT` gives the output to a player with no argument.
+- A build without the Sony plugin cannot show the display, so it uses the window. `stage.ready` tells both outputs, and the status of the sidecar keeps them while it runs. Settings shows a warning when they differ.
+
+#### Spatial reality display output
+
+Step U5b adds the output for the display in `Assets/Airi/SrDisplay/`.
+
+- `Airi.Stage.SrDisplay` has the define constraint `AIRI_SRDISPLAY`. `StageSrDisplaySwitch` of the Editor writes this define to `Assets/csc.rsp` when `Assets/SRDisplayUnityPlugin` exists, and removes it when the folder is gone. Git ignores the file, so the settings of the project in Git do not change. `StageBuild` stops when the compiled scripts do not match the plugin, and a second run builds.
+- The assembly sets `StageOutputs.SpatialRealityDisplay` when it loads, so `Airi.Stage` needs no reference to it. Without the plugin, the value stays null, and the stage uses the window.
+- `SrDisplayOutput` creates the manager with no automatic connection, gives the watcher camera the settings of the scene camera, and connects. A display that does not answer in 15 seconds gives the window.
+- While the output runs, the scene camera is off, and VSync is off, as Sony recommends.
+- The scale comes from the avatar bounds: `SrDisplayFit` in `Core` gives the scale that holds the character with a border of 10%. The box stands on her feet, and its front faces her front. The box follows a walk, and the place shots of a room do not move it.
+- Without a walk, the eyes of the character follow the head of the viewer while the plugin tracks a face. `IStageOutput` gives the place of the viewer, so the walk and the light also use the head of the viewer.
+- The chat panel stays off on the display, because a panel over the picture breaks the 3D picture.
+- `Airi.Stage.SrDisplay.Editor` sets the plugin to run with the manager off when no display is connected. Then the stage uses the window and tells AIRI in `stage.ready`.
+- The build of the player includes the plugin. The owner allowed such a build only in `Builds/` on the PC of the owner, because the plugin is not under the license of this repository.
+- `pnpm-workspace.yaml` leaves out `engines/stage-tamagotchi-unity/Assets/**`, because the plugin has a `package.json`.
+
+Spatial Clipping stays on.
 
 ### Chat panel
 
@@ -349,9 +381,10 @@ A prototype shows the Unity character in a room, with no such state. The room is
 | U2 | Unity project, VRM load, window output, attach and player modes | Yes | A VRM model selected in AIRI shows in a Unity window. |
 | U3 | Expressions, idle, gestures, mouth, procedural offsets, for VRM and PMX models | Yes | A chat reply with TTS moves the character. The 8 gestures match the three.js stage on PMX and VRM models. |
 | U4 | MMD prototype, the choice of a library, and the model path from AIRI. The owner chose this step before U3. | Yes | A PMX model of the owner shows from the button of AIRI. The prototype moved its morphs by name. |
-| U5 | `SrDisplayOutput`, scale from bounds, gaze at the viewer, packaging | Yes, plus the plugin and the display | The character shows on a real ELF-MN1 in the view space. |
+| U5a | The output choice in Settings, `--airi-output`, the output in `attach.json`, and the outputs in `stage.ready` | Yes, for the ready message. No plugin and no display. | A start with the spatial reality display gives the window and a warning in Settings. |
+| U5b | `SrDisplayOutput`, scale from bounds, gaze at the viewer, packaging | Yes, plus the plugin and the display | The character shows on a real ELF-MN1 in the view space. |
 
-Step U5 cannot start before 2026-12-11. Its message for the viewer position is not in this ADR, because the plugin is not available to read.
+The ELF-MN1 went on sale on 2026-12-11, and step U5a ended on that day. Step U5b ended on 2026-12-13, except the packaging: the owner saw the character in 3D on the ELF-MN1. The release packaging stays out of scope, because a build with the plugin stays on the PC of the owner.
 
 ## What this design does not do
 
@@ -370,7 +403,7 @@ These are differences from the three.js stage. Each one is a choice, not a defec
 | Risk | Result | Action |
 | --- | --- | --- |
 | The ELF-MN1 plugin has requirements that are not public yet. | Project settings change. | Read the plugin notes on release. All Sony use is in `SrDisplay/`. |
-| The plugin needs window focus or fullscreen. | The owner cannot use the chat window at the same time. | Test on the real display in step U5. Sony does not state this. |
+| The plugin needs window focus or fullscreen. | The owner cannot use the chat window at the same time. | The player window covers the display, and the window of AIRI stays on the main monitor. A chat during the output is not checked yet. |
 | UniVRM does not work on Mono. | Step U2 stops. | Test it first in step U2. If it fails, check the IL2CPP support of the Windows plugin. |
 | A new version of unity-mmd-loader changes its API. The project is before version 1.0. | An update of the package fails. | The repository keeps a copy of v0.5.1, and it updates only by a decision. |
 | `AiriMmdHostPose` uses internal API of the loader. | An update of the package can break it. | The file is in the copy of the package, and `vendor-patches.md` names it in the update steps. |

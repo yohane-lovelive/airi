@@ -51,6 +51,7 @@ public static partial class Program
         TestActivity();
         TestPlaceShot();
         TestChatPanel();
+        TestSrDisplayFit();
         await TestSocketExchangesMessages();
         await TestSocketReportsHostClose();
         await TestSocketDropsSendsAfterDispose();
@@ -229,7 +230,9 @@ public static partial class Program
         JToken bounds = fixtureByType["scene.applied"]["payload"]["avatarBounds"];
         var written = new Dictionary<string, string>
         {
-            ["stage.ready"] = StageProtocol.StageReady(),
+            ["stage.ready"] = StageProtocol.StageReady(
+                StageOutputNames.Parse((string)fixtureByType["stage.ready"]["payload"]["requestedOutput"]).Value,
+                StageOutputNames.Parse((string)fixtureByType["stage.ready"]["payload"]["output"]).Value),
             ["stage.fatal"] = StageProtocol.StageFatal(
                 (string)fixtureByType["stage.fatal"]["payload"]["message"]),
             ["scene.applied"] = StageProtocol.SceneApplied(
@@ -328,13 +331,36 @@ public static partial class Program
             StageLaunch.FindUrlInArguments(new[] { "--airi-ws-url=" }) == null,
             "no URL from an empty argument");
 
-        Check(StageLaunch.ReadUrlFromAttachFile($"{{\"url\":\"{url}\"}}") == url, "reads the attach file");
-        Check(StageLaunch.ReadUrlFromAttachFile("{\"url\":1}") == null, "no URL from a number");
-        Check(StageLaunch.ReadUrlFromAttachFile("{}") == null, "no URL from an empty file");
+        AttachTarget? attached = StageLaunch.ReadAttachFile($"{{\"url\":\"{url}\",\"output\":\"spatial-reality-display\"}}");
+        Check(attached?.Url == url, "reads the URL of the attach file");
+        Check(attached?.Output == StageOutput.SpatialRealityDisplay, "reads the output of the attach file");
+        Check(StageLaunch.ReadAttachFile($"{{\"url\":\"{url}\"}}")?.Output == StageOutput.Window, "an attach file without an output gives the window");
+        Check(StageLaunch.ReadAttachFile($"{{\"url\":\"{url}\",\"output\":\"hologram\"}}")?.Output == StageOutput.Window, "an unknown output of the attach file gives the window");
+        Check(StageLaunch.ReadAttachFile("{\"url\":1}") == null, "no URL from a number");
+        Check(StageLaunch.ReadAttachFile("{}") == null, "no URL from an empty file");
 
         // Electron main can write the file at the same moment, so a partial file is a normal state.
-        Check(StageLaunch.ReadUrlFromAttachFile("{\"url\":\"ws") == null, "no error from a partial file");
-        Check(StageLaunch.ReadUrlFromAttachFile(string.Empty) == null, "no error from no text");
+        Check(StageLaunch.ReadAttachFile("{\"url\":\"ws") == null, "no error from a partial file");
+        Check(StageLaunch.ReadAttachFile(string.Empty) == null, "no error from no text");
+
+        Check(StageLaunch.FindOutput(new[] { "stage.exe" }, null) == StageOutput.Window, "the window without a value");
+        Check(StageLaunch.FindOutput(new[] { "--airi-output=spatial-reality-display" }, null) == StageOutput.SpatialRealityDisplay, "reads the output of the argument");
+        Check(StageLaunch.FindOutput(new[] { "stage.exe" }, "spatial-reality-display") == StageOutput.SpatialRealityDisplay, "reads the output of the environment");
+        Check(StageLaunch.FindOutput(new[] { "--airi-output=window" }, "spatial-reality-display") == StageOutput.Window, "the output argument wins over the environment");
+        foreach (string text in new[] { "hologram", "Window", " window", string.Empty })
+        {
+            Check(StageLaunch.FindOutput(new[] { $"--airi-output={text}" }, null) == StageOutput.Window, $"the window from \"{text}\"");
+        }
+
+        Check(
+            StageLaunch.ResolveOutput(StageOutput.SpatialRealityDisplay, spatialRealityDisplayAvailable: false) == StageOutput.Window,
+            "a build without the Sony plugin uses the window");
+        Check(
+            StageLaunch.ResolveOutput(StageOutput.SpatialRealityDisplay, spatialRealityDisplayAvailable: true) == StageOutput.SpatialRealityDisplay,
+            "a build with the Sony plugin uses the display");
+        Check(
+            StageLaunch.ResolveOutput(StageOutput.Window, spatialRealityDisplayAvailable: true) == StageOutput.Window,
+            "the window stays the window");
 
         Check(StageLaunch.FindDisplay(new[] { "stage.exe", "--airi-display=2" }, null) == 2, "reads the display of the argument");
         Check(StageLaunch.FindDisplay(new[] { "stage.exe" }, "3") == 3, "reads the display of the environment");

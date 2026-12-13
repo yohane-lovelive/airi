@@ -213,10 +213,26 @@ export const HostMessageSchema = variant('type', [
   }),
 ])
 
+/** Where a sidecar can show the character. `spatial-reality-display` is a Sony display, for example the ELF-MN1. */
+export const STAGE_OUTPUTS = ['window', 'spatial-reality-display'] as const
+
+const stageOutputSchema = picklist(STAGE_OUTPUTS)
+
+/**
+ * The output that the host asked for and the output that the sidecar shows. They differ when the build of the sidecar
+ * cannot show the request, for example a Unity build without the Sony plugin.
+ */
+export const StageOutputReportSchema = strictObject({
+  output: stageOutputSchema,
+  requestedOutput: stageOutputSchema,
+})
+
 /** What a display sidecar sends to Electron main. */
 export const SidecarMessageSchema = variant('type', [
   strictObject({
     type: literal('stage.ready'),
+    /** A sidecar with one output, for example the Godot stage, sends no payload. */
+    payload: optional(StageOutputReportSchema),
   }),
   strictObject({
     type: literal('stage.fatal'),
@@ -254,6 +270,8 @@ export type CharacterFrame = InferOutput<typeof characterFrameSchema>
 export type CharacterAttentionTarget = InferOutput<typeof characterAttentionSchema>['target']
 export type CharacterActivity = InferOutput<typeof characterActivitySchema>['activity']
 export type ChatFeedEntry = InferOutput<typeof chatFeedSchema>['entries'][number]
+export type StageOutput = InferOutput<typeof stageOutputSchema>
+export type StageOutputReport = InferOutput<typeof StageOutputReportSchema>
 
 /**
  * Parses a message for a sidecar.

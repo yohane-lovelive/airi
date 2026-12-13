@@ -84,7 +84,7 @@ describe.skipIf(!process.env.AIRI_UNITY_STAGE_PLAYER)('the Unity player', () => 
   })
 
   it('starts, reports ready, and exits when the host stops it', async () => {
-    const status = await manager.start()
+    const status = await manager.start({ output: 'window' })
 
     expect(status.state).toBe('running')
     expect(status.lastError).toBeUndefined()
@@ -95,8 +95,15 @@ describe.skipIf(!process.env.AIRI_UNITY_STAGE_PLAYER)('the Unity player', () => 
     expect(() => process.kill(pid, 0)).toThrow()
   }, LOAD_TIMEOUT_MS)
 
+  it('asks for the spatial reality display, and a build without the Sony plugin tells that it uses the window', async () => {
+    const status = await manager.start({ output: 'spatial-reality-display' })
+
+    expect(status.state).toBe('running')
+    expect(status.output).toEqual({ output: 'window', requestedOutput: 'spatial-reality-display' })
+  })
+
   it('reports a broken file, and a later good model clears the error', async () => {
-    await manager.start()
+    await manager.start({ output: 'window' })
 
     await manager.applySceneInput(sceneInput('broken', new Uint8Array([1, 2, 3])))
     await waitForLastError(lastError => lastError?.includes('Could not load the model broken') ?? false)
@@ -109,7 +116,7 @@ describe.skipIf(!process.env.AIRI_UNITY_STAGE_PLAYER)('the Unity player', () => 
   }, LOAD_TIMEOUT_MS * 2)
 
   it('keeps its memory flat while models replace each other', async () => {
-    const status = await manager.start()
+    const status = await manager.start({ output: 'window' })
     const models = [SAMPLE_MODEL, SAMPLE_MODEL_B].map(path => new Uint8Array(readFileSync(path)))
 
     function memoryInMegabytes() {
@@ -136,8 +143,7 @@ describe.skipIf(!process.env.AIRI_UNITY_STAGE_PLAYER)('the Unity player', () => 
       samples.push(memoryInMegabytes())
     }
 
-    // The Mono heap also adds blocks of 25 to 80 MB at random times, up to about 100 loads, and a block does not come back.
-    // A measured run of 200 loads gave 615, 622, 675, 678, 681, 682, 683, 682, 683, and 682 MB. A leak grows at each
+    // The Mono heap also adds blocks of 25 to 80 MB at random times, up to about 100 loads. A leak grows at each
     // checkpoint and a block does not, so the median rise tells them apart. The limit finds a leak of 2 MB for each load.
     const rises = samples.slice(1).map((sample, index) => sample - samples[index])
     expect(median(rises), `samples in MB: ${samples.map(sample => sample.toFixed(0)).join(', ')}`).toBeLessThan(20)
@@ -177,7 +183,7 @@ describe.skipIf(!process.env.AIRI_UNITY_STAGE_PLAYER)('the Unity player', () => 
         },
       })
     }
-    await manager.start()
+    await manager.start({ output: 'window' })
     await manager.applyIdle({ id: 'idle-loop', data: new Uint8Array(readFileSync(IDLE_CLIP)) })
 
     async function loaded(load: () => Promise<void>) {
@@ -197,7 +203,7 @@ describe.skipIf(!process.env.AIRI_UNITY_STAGE_PLAYER)('the Unity player', () => 
   }, LOAD_TIMEOUT_MS * 3)
 
   it('reports a PMX file that is not a model, and stays running', async () => {
-    await manager.start()
+    await manager.start({ output: 'window' })
 
     await manager.applyPmxPackage({
       files: [{ path: 'broken.pmx', data: new Uint8Array([1, 2, 3]) }],
@@ -221,7 +227,7 @@ describe.skipIf(!process.env.AIRI_UNITY_STAGE_PLAYER)('the Unity player', () => 
         eyes: { yaw: 0.1, pitch: 0 },
       },
     }
-    await manager.start()
+    await manager.start({ output: 'window' })
 
     // The host sends the idle before the model, so a signal also comes before a model.
     await manager.applyIdle({ id: 'idle-loop', data: idle })

@@ -16,6 +16,9 @@ import { createUnityStageManager } from '.'
 
 const FAKE_SIDECAR = resolve(import.meta.dirname, '../../../../../scripts/fake-stage-sidecar.mjs')
 
+const WINDOW = { output: 'window' } as const
+const SPATIAL_REALITY_DISPLAY = { output: 'spatial-reality-display' } as const
+
 const state = vi.hoisted(() => ({
   isPackaged: false,
   spawned: [] as { executable: string, args: string[] }[],
@@ -89,12 +92,51 @@ describe('createUnityStageManager', () => {
     it('starts the player with the socket URL', async () => {
       const manager = createManager()
 
-      const status = await manager.start()
+      const status = await manager.start(WINDOW)
 
       expect(status.state).toBe('running')
       expect(state.spawned[0].executable).toBe(process.execPath)
-      expect(state.spawned[0].args).toHaveLength(2)
+      expect(state.spawned[0].args).toHaveLength(3)
       expect(state.spawned[0].args[0]).toMatch(/^--airi-ws-url=ws:\/\/127\.0\.0\.1:\d+\/ws\?token=/)
+      expect(state.spawned[0].args[1]).toBe('--airi-output=window')
+    })
+
+    it('asks the player for the spatial reality display, and keeps the outputs of its answer', async () => {
+      const manager = createManager()
+
+      const status = await manager.start(SPATIAL_REALITY_DISPLAY)
+
+      expect(state.spawned[0].args).toContain('--airi-output=spatial-reality-display')
+      // The fake sidecar answers as a build without the Sony plugin.
+      expect(status.output).toEqual({ output: 'window', requestedOutput: 'spatial-reality-display' })
+    })
+
+    it('drops the outputs when the sidecar stops', async () => {
+      const manager = createManager()
+      await manager.start(SPATIAL_REALITY_DISPLAY)
+
+      const status = await manager.stop()
+
+      expect(status.output).toBeUndefined()
+    })
+
+    it('keeps the output of a running sidecar when it starts again', async () => {
+      const manager = createManager()
+      await manager.start(WINDOW)
+
+      const status = await manager.start(SPATIAL_REALITY_DISPLAY)
+
+      expect(state.spawned).toHaveLength(1)
+      expect(status.output).toEqual({ output: 'window', requestedOutput: 'window' })
+    })
+
+    it('refuses an unknown output and starts nothing', async () => {
+      const manager = createManager()
+
+      // @ts-expect-error The renderer can send any value, so main checks it.
+      await expect(manager.start({ output: 'hologram' })).rejects.toThrow('Invalid Unity stage start input.')
+
+      expect(state.spawned).toHaveLength(0)
     })
 
     // ROOT CAUSE:
@@ -107,7 +149,7 @@ describe('createUnityStageManager', () => {
     it('starts the player without the pipeline library of Unity', async () => {
       const manager = createManager()
 
-      await manager.start()
+      await manager.start(WINDOW)
 
       expect(state.spawned[0].args).toContain('-force-d3d12-single-pso-disk-cache')
     })
@@ -116,7 +158,7 @@ describe('createUnityStageManager', () => {
       vi.stubEnv('AIRI_UNITY_STAGE_EXECUTABLE', '')
       const manager = createManager()
 
-      await expect(manager.start()).rejects.toThrow('Unity Stage needs one of two environment variables.')
+      await expect(manager.start(WINDOW)).rejects.toThrow('Unity Stage needs one of two environment variables.')
 
       expect(manager.getStatus().state).toBe('error')
       expect(state.spawned).toHaveLength(0)
@@ -126,39 +168,40 @@ describe('createUnityStageManager', () => {
       vi.stubEnv('AIRI_UNITY_STAGE_EXECUTABLE', join(state.userData, 'missing.exe'))
       const manager = createManager()
 
-      await expect(manager.start()).rejects.toThrow('AIRI_UNITY_STAGE_EXECUTABLE points to a missing file')
+      await expect(manager.start(WINDOW)).rejects.toThrow('AIRI_UNITY_STAGE_EXECUTABLE points to a missing file')
     })
 
     it('refuses a directory as the executable', async () => {
       vi.stubEnv('AIRI_UNITY_STAGE_EXECUTABLE', state.userData)
       const manager = createManager()
 
-      await expect(manager.start()).rejects.toThrow('AIRI_UNITY_STAGE_EXECUTABLE must point to a file')
+      await expect(manager.start(WINDOW)).rejects.toThrow('AIRI_UNITY_STAGE_EXECUTABLE must point to a file')
     })
 
     it('refuses to start in a packaged app', async () => {
       state.isPackaged = true
       const manager = createManager()
 
-      await expect(manager.start()).rejects.toThrow('Unity Stage is available only in development at this time.')
+      await expect(manager.start(WINDOW)).rejects.toThrow('Unity Stage is available only in development at this time.')
     })
 
     it('attaches in preference to the player, through a file for the Editor', async () => {
       vi.stubEnv('AIRI_UNITY_STAGE_ATTACH', '1')
       const manager = createManager()
 
-      const status = await manager.start()
+      const status = await manager.start(SPATIAL_REALITY_DISPLAY)
 
       expect(status.state).toBe('starting')
       expect(state.spawned).toHaveLength(0)
       const attach = JSON.parse(readFileSync(join(state.userData, 'unity-stage', 'attach.json'), 'utf8'))
       expect(attach.url).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/ws\?token=/)
+      expect(attach.output).toBe('spatial-reality-display')
     })
 
     it('deletes the attach file when it stops, because its socket is gone', async () => {
       vi.stubEnv('AIRI_UNITY_STAGE_ATTACH', '1')
       const manager = createManager()
-      await manager.start()
+      await manager.start(WINDOW)
 
       await manager.stop()
 
@@ -169,7 +212,7 @@ describe('createUnityStageManager', () => {
   describe('files', () => {
     it('writes the model to disk and sends its path', async () => {
       const manager = createManager()
-      await manager.start()
+      await manager.start(WINDOW)
 
       await manager.applySceneInput({
         data: new Uint8Array([1, 2, 3]),
@@ -190,7 +233,7 @@ describe('createUnityStageManager', () => {
 
     it('removes the model copies when it stops, and keeps the clips', async () => {
       const manager = createManager()
-      await manager.start()
+      await manager.start(WINDOW)
       await manager.applySceneInput({
         data: new Uint8Array([1, 2, 3]),
         fileName: 'model.vrm',
@@ -215,14 +258,14 @@ describe('createUnityStageManager', () => {
       writeFileSync(join(old, 'model.vrm'), new Uint8Array([1]))
 
       const manager = createManager()
-      await manager.start()
+      await manager.start(WINDOW)
 
       expect(existsSync(old)).toBe(false)
     })
 
     it('keeps the copies of a running session when it starts again', async () => {
       const manager = createManager()
-      await manager.start()
+      await manager.start(WINDOW)
       await manager.applySceneInput({
         data: new Uint8Array([1]),
         fileName: 'model.vrm',
@@ -232,7 +275,7 @@ describe('createUnityStageManager', () => {
       })
       const path = join(state.userData, 'unity-stage', 'models', 'model-1', 'model.vrm')
 
-      const status = await manager.start()
+      const status = await manager.start(WINDOW)
 
       expect(status.state).toBe('running')
       expect(existsSync(path)).toBe(true)
@@ -240,7 +283,7 @@ describe('createUnityStageManager', () => {
 
     it('keeps a model ID from a renderer inside the storage directory', async () => {
       const manager = createManager()
-      await manager.start()
+      await manager.start(WINDOW)
 
       await manager.applySceneInput({
         data: new Uint8Array([1]),
@@ -256,7 +299,7 @@ describe('createUnityStageManager', () => {
 
     it('writes a PMX package with its folders and sends the path of its model', async () => {
       const manager = createManager()
-      await manager.start()
+      await manager.start(WINDOW)
 
       await manager.applyPmxPackage({
         files: [
@@ -279,7 +322,7 @@ describe('createUnityStageManager', () => {
 
     it('refuses a package with a path that leaves its folder, and sends nothing', async () => {
       const manager = createManager()
-      await manager.start()
+      await manager.start(WINDOW)
 
       await expect(manager.applyPmxPackage({
         files: [
@@ -297,7 +340,7 @@ describe('createUnityStageManager', () => {
 
     it('refuses a package whose model is a PMD file, because the sidecar has no loader for it', async () => {
       const manager = createManager()
-      await manager.start()
+      await manager.start(WINDOW)
 
       await expect(manager.applyPmxPackage({
         files: [{ path: 'a.pmd', data: new Uint8Array([1]) }],
@@ -309,7 +352,7 @@ describe('createUnityStageManager', () => {
 
     it('writes the idle clip and sends its path', async () => {
       const manager = createManager()
-      await manager.start()
+      await manager.start(WINDOW)
 
       await manager.applyIdle({ id: 'idle', data: new Uint8Array([4]) })
 
@@ -320,7 +363,7 @@ describe('createUnityStageManager', () => {
 
     it('writes a gesture clip and sends its path and part', async () => {
       const manager = createManager()
-      await manager.start()
+      await manager.start(WINDOW)
 
       await manager.playVrmaGesture({ id: 'dance', part: 'full', data: new Uint8Array([5]) })
 
@@ -363,7 +406,7 @@ describe('createUnityStageManager', () => {
 
     it('forwards each signal of the protocol fixtures as it is', async () => {
       const manager = createManager()
-      await manager.start()
+      await manager.start(WINDOW)
 
       for (const signal of signals)
         manager.sendSignal(signal)
@@ -378,7 +421,7 @@ describe('createUnityStageManager', () => {
 
     it('drops an invalid signal and keeps the connection', async () => {
       const manager = createManager()
-      await manager.start()
+      await manager.start(WINDOW)
 
       manager.sendSignal({ type: 'host.character.expression', payload: { name: 'happy', intensity: 5 } })
       manager.sendSignal({ type: 'host.character.expression', payload: { name: 'happy', intensity: 1 } })
@@ -397,7 +440,7 @@ describe('createUnityStageManager', () => {
 
   it('shows a refusal of the renderer in the status', async () => {
     const manager = createManager()
-    await manager.start()
+    await manager.start(WINDOW)
 
     manager.reportError('Unity Stage supports only VRM models.')
 

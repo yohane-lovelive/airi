@@ -10,7 +10,16 @@ Unity display sidecar for `stage-tamagotchi`. The target is the Sony ELF-MN1 spa
 
 ## Current State
 
-Steps U0 to U4 are done. A VRM model or a PMX model that you select in AIRI shows in a Unity window. It plays the idle, the gestures, the expressions, the mouth, the blink, and the procedural layer, and a chat reply with TTS moves it. Step U5 adds the ELF-MN1 output.
+Steps U0 to U4 are done. A VRM model or a PMX model that you select in AIRI shows in a Unity window. It plays the idle, the gestures, the expressions, the mouth, the blink, and the procedural layer, and a chat reply with TTS moves it.
+
+Step U5a is done: the models page of Settings has a choice of the output, the window or the spatial reality display (ELF-MN1). AIRI gives it to the player as `--airi-output`, and to the Editor in `attach.json`. A build without the Sony plugin uses the window, and Settings shows a warning.
+
+Step U5b is done, except the packaging: a build with the Sony plugin shows the character in 3D on the ELF-MN1.
+
+1. Download the plugin from Sony and accept its terms. Install Spatial Reality Display Settings, which has the runtime.
+2. Import `srdisplay-unity-plugin_*.unitypackage` into this project. It goes to `Assets/SRDisplayUnityPlugin`, which Git ignores.
+3. Open the project once. `StageSrDisplaySwitch` then writes `Assets/csc.rsp`, and `Assets/Airi/SrDisplay` compiles.
+4. Build the player. Keep this build on your PC, because the Sony plugin is in it.
 
 The stage cannot show a PMD model, because the MMD loader reads only PMX files. AIRI shows an error for such a model, and the old model stays.
 

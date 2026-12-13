@@ -15,6 +15,20 @@ namespace Airi.Stage.Editor
 
         public static void BuildPlayer()
         {
+            // A batch run can start with the assemblies of the last plugin state. Such a build would leave the output for
+            // the display out, or need a plugin that is gone.
+            StageSrDisplaySwitch.Sync();
+            if (StageSrDisplaySwitch.CompiledWithPlugin != StageSrDisplaySwitch.PluginPresent)
+            {
+                Debug.LogError("[Airi] The scripts do not match the Sony plugin yet. Run the build again after Unity compiles them.");
+                EditorApplication.Exit(1);
+                return;
+            }
+
+            Debug.Log(StageSrDisplaySwitch.PluginPresent
+                ? "[Airi] The build has the output for the spatial reality display. Keep it on this PC, because the Sony plugin is in it."
+                : "[Airi] The build has no output for the spatial reality display.");
+
             BuildReport report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
                 scenes = new[] { "Assets/Airi/Scenes/Stage.unity" },

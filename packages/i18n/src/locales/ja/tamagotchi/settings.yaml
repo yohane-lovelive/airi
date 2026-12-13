@@ -27,6 +27,13 @@ pages:
       back: 標準のステージに戻す
       cancel-waiting: Unity Editor を待っています。選択するとキャンセルします。
       error-title: Unity ステージのエラー
+      output:
+        fallback-description: この Unity ステージのビルドは空間再現ディスプレイに表示できないため、ウィンドウに表示しています。Sony のプラグインを入れたビルドで表示できます。
+        fallback-title: Unity ステージをウィンドウに表示しています
+        spatial-reality-display: 'Unity の出力先: ELF-MN1'
+        spatial-reality-display-description: Sony の空間再現ディスプレイ ELF-MN1 に、キャラクターを立体で表示します。Sony のプラグインを入れた Unity ステージのビルドが必要です。
+        window: 'Unity の出力先: ウィンドウ'
+        window-description: モニター上の普通のウィンドウです。
       switch: Unity ステージに切り替える（実験的）
       unsupported-model: Unity ステージは VRM と PMX のモデルのみ表示できます。別のモデルを選択してください。
   modules:

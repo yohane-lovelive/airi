@@ -6,6 +6,7 @@ import type {
   UnityStageClipInput,
   UnityStagePmxPackageInput,
   UnityStageSceneInput,
+  UnityStageStartInput,
   UnityStageVrmaGestureInput,
 } from '../../../../shared/eventa/unity-stage'
 import type { StageSidecarLaunch } from '../stage-sidecar'
@@ -18,9 +19,9 @@ import { join } from 'node:path'
 import { useLogg } from '@guiiai/logg'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { errorMessageFrom } from '@moeru/std'
-import { parseHostMessage } from '@proj-airi/stage-shared/stage-sidecar'
+import { parseHostMessage, STAGE_OUTPUTS } from '@proj-airi/stage-shared/stage-sidecar'
 import { app } from 'electron'
-import { array, instance, nonEmpty, object, pipe, regex, safeParse, string } from 'valibot'
+import { array, instance, nonEmpty, object, picklist, pipe, regex, safeParse, string } from 'valibot'
 
 import {
   unityStageApplyIdle,
@@ -46,6 +47,10 @@ const pmxPackageSchema = object({
   name: pipe(string(), nonEmpty()),
 })
 
+const startInputSchema = object({
+  output: picklist(STAGE_OUTPUTS),
+})
+
 /**
  * The Unity display sidecar, owned by Electron main.
  *
@@ -60,7 +65,8 @@ export interface UnityStageManager {
   playVrmaGesture: (payload: UnityStageVrmaGestureInput) => Promise<void>
   reportError: (message: string) => void
   sendSignal: (signal: unknown) => void
-  start: () => Promise<ElectronStageSidecarStatus>
+  /** A sidecar that runs already keeps its output. The output of `input` applies at the next start. */
+  start: (input: UnityStageStartInput) => Promise<ElectronStageSidecarStatus>
   stop: () => Promise<ElectronStageSidecarStatus>
   subscribe: (callback: (status: ElectronStageSidecarStatus) => void) => () => void
 }
@@ -77,6 +83,8 @@ export interface UnityStageManager {
  */
 export function createUnityStageManager(): UnityStageManager {
   const log = useLogg('main/unity-stage').useGlobalConfig()
+  /** The output of the last start. The launch of the sidecar reads it. */
+  let requestedOutput: UnityStageStartInput['output'] = 'window'
 
   const host = createStageSidecarHost({
     label: 'Unity stage',
@@ -89,7 +97,7 @@ export function createUnityStageManager(): UnityStageManager {
 
       return message.type === 'scene.applied'
     },
-    resolveLaunch: resolveUnityStageLaunch,
+    resolveLaunch: websocketUrl => resolveUnityStageLaunch(websocketUrl, requestedOutput),
     // A player with a room writes a larger shader cache at its exit. It took 2.1 seconds on an RTX 5080, and the
     // default of 2 seconds ended it with no exit code.
     exitTimeoutMs: 5_000,
@@ -195,10 +203,16 @@ export function createUnityStageManager(): UnityStageManager {
         log.withFields({ error: errorMessageFrom(error) }).warn('dropped an invalid Unity stage signal')
       }
     },
-    async start() {
+    async start(input) {
+      const result = safeParse(startInputSchema, input)
+      if (!result.success)
+        throw new Error('Invalid Unity stage start input.')
+
       // A quit or a crash skips `stop`. A running sidecar can still read its files, so its copies stay.
-      if (host.getStatus().state !== 'running' && host.getStatus().state !== 'starting')
+      if (host.getStatus().state !== 'running' && host.getStatus().state !== 'starting') {
         await removeModelCopies()
+        requestedOutput = result.output.output
+      }
 
       return host.start()
     },
@@ -232,7 +246,7 @@ export function createUnityStageService(params: {
       if (!params.window.isDestroyed())
         params.context.emit(unityStageStatusChanged, status)
     }),
-    defineInvokeHandler(params.context, unityStageStart, () => params.manager.start()),
+    defineInvokeHandler(params.context, unityStageStart, input => params.manager.start(input)),
     defineInvokeHandler(params.context, unityStageStop, () => params.manager.stop()),
     defineInvokeHandler(params.context, unityStageGetStatus, () => params.manager.getStatus()),
     defineInvokeHandler(params.context, unityStageApplySceneInput, payload => params.manager.applySceneInput(payload)),
@@ -299,14 +313,16 @@ function modelsDirectory() {
  * 2. `AIRI_UNITY_STAGE_EXECUTABLE`: a built player.
  *
  * A packaged app has neither at this time. Step U5 of the ADR adds the packaging.
+ *
+ * Both modes give the sidecar the output: the attach file holds it, and the player gets `--airi-output`.
  */
-async function resolveUnityStageLaunch(websocketUrl: string): Promise<StageSidecarLaunch> {
+async function resolveUnityStageLaunch(websocketUrl: string, output: UnityStageStartInput['output']): Promise<StageSidecarLaunch> {
   if (app.isPackaged)
     throw new Error('Unity Stage is available only in development at this time.')
 
   if (['1', 'on', 'true', 'yes'].includes((process.env.AIRI_UNITY_STAGE_ATTACH ?? '').trim().toLowerCase())) {
     await mkdir(resolveUnityStageStorageRoot(), { recursive: true })
-    await writeFile(attachFilePath(), JSON.stringify({ url: websocketUrl }))
+    await writeFile(attachFilePath(), JSON.stringify({ output, url: websocketUrl }))
     return { kind: 'attach' }
   }
 
@@ -324,6 +340,7 @@ async function resolveUnityStageLaunch(websocketUrl: string): Promise<StageSidec
   return {
     args: [
       `--airi-ws-url=${websocketUrl}`,
+      `--airi-output=${output}`,
       // NOTICE:
       // Without this flag, the player can exit with 0xC0000005 after `host.shutdown`.
       // Unity 6000.3.28f1 releases pipeline states, and then ID3D12PipelineLibrary::Serialize reads their freed shaders.

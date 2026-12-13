@@ -56,6 +56,12 @@ namespace Airi.Stage
         private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
         private StageSocketClient _socket;
         private IStageOutput _output;
+
+        /// <summary>The output that AIRI asked for.</summary>
+        private StageOutput _requestedOutput;
+
+        /// <summary>The output that this build shows. It differs from the request when the build cannot show the request.</summary>
+        private StageOutput _usedOutput;
         private StageLook _stageLook;
         private StageGrade _grade;
         private StageRoom _room;
@@ -93,7 +99,22 @@ namespace Airi.Stage
         {
             Application.runInBackground = true;
             string[] arguments = Environment.GetCommandLineArgs();
-            MoveToDisplay(StageLaunch.FindDisplay(arguments, Environment.GetEnvironmentVariable("AIRI_UNITY_STAGE_DISPLAY")));
+
+            // The output decides the cameras, so the stage reads where AIRI wants it before it builds the scene. In the
+            // Editor, this waits for the attach file.
+            AttachTarget? target = await FindTargetAsync(arguments);
+            if (target == null)
+            {
+                if (!_lifetime.IsCancellationRequested)
+                {
+                    Debug.LogError("[Airi] Start this player from AIRI: the argument --airi-ws-url is missing.");
+                    Exit(2);
+                }
+
+                return;
+            }
+
+            _requestedOutput = target.Value.Output;
             _grade = StageGrade.FromArguments(arguments);
             try
             {
@@ -107,12 +128,6 @@ namespace Airi.Stage
 
             _avatarRoot = new GameObject("Avatar Root").transform;
             _avatarRoot.SetParent(transform, false);
-            _output = new WindowOutput(
-                _camera,
-                _room?.CameraLimits ?? StageCameraLimits.Free,
-                StageCameraRig.FindInArguments(arguments),
-                _room != null ? (float)_room.Manifest.FacingDegrees : 0f,
-                _avatarRoot);
             _stageLook = StageLook.FromArguments(arguments, _grade);
             if (_room != null)
             {
@@ -123,11 +138,30 @@ namespace Airi.Stage
                 _grade.PrepareStage(_light);
             }
 
+            // The output copies the settings of the camera, so it comes after the room and the grade set them.
+            _output = await CreateOutputAsync();
+            if (_lifetime.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (_output == null)
+            {
+                MoveToDisplay(StageLaunch.FindDisplay(arguments, Environment.GetEnvironmentVariable("AIRI_UNITY_STAGE_DISPLAY")));
+                _output = new WindowOutput(
+                    _camera,
+                    _room?.CameraLimits ?? StageCameraLimits.Free,
+                    StageCameraRig.FindInArguments(arguments),
+                    _room != null ? (float)_room.Manifest.FacingDegrees : 0f,
+                    _avatarRoot);
+            }
+
             _vrm = new VrmAvatarHost(_avatarRoot, _stageLook);
             _mmd = new MmdAvatarHost(_avatarRoot, _stageLook);
             _character = new StageCharacter(transform, (message, type) => _socket?.Send(StageProtocol.CharacterError(message, type)));
             _walker = StageWalker.Create(arguments, _avatarRoot, _room, _character);
-            _chatPanel = StageChatPanel.Create(arguments, transform);
+            // The display shows the picture of the plugin, and a panel over it would break the 3D picture.
+            _chatPanel = _usedOutput == StageOutput.Window ? StageChatPanel.Create(arguments, transform) : null;
             if (_walker != null)
             {
                 string motions = Path.Combine(Application.streamingAssetsPath, "AiriMotions");
@@ -137,7 +171,37 @@ namespace Airi.Stage
                 _gameScreen = StageGameScreen.Create(_walker.ScreenPlace, transform);
             }
 
-            await ConnectAsync();
+            await ConnectAsync(target.Value.Url);
+        }
+
+        /// <summary>
+        /// Connects to the spatial reality display when AIRI asks for it.
+        ///
+        /// Returns:
+        /// - The output of the display, or null for the window. A build without the Sony plugin and a display that does
+        ///   not answer both give the window, and the ready message tells AIRI which output the stage uses.
+        /// </summary>
+        private async Task<IStageOutput> CreateOutputAsync()
+        {
+            _usedOutput = StageLaunch.ResolveOutput(_requestedOutput, StageOutputs.SpatialRealityDisplay != null);
+            if (_usedOutput != _requestedOutput)
+            {
+                Debug.LogWarning($"[Airi] This build has no output {StageOutputNames.ToName(_requestedOutput)}, so the stage uses {StageOutputNames.ToName(_usedOutput)}.");
+            }
+
+            if (_usedOutput != StageOutput.SpatialRealityDisplay)
+            {
+                return null;
+            }
+
+            IStageOutput output = await StageOutputs.SpatialRealityDisplay(new StageOutputContext(_camera, _avatarRoot, transform), _lifetime.Token);
+            if (output == null)
+            {
+                _usedOutput = StageOutput.Window;
+                Debug.LogWarning("[Airi] The spatial reality display did not answer, so the stage uses the window.");
+            }
+
+            return output;
         }
 
         /// <summary>
@@ -217,25 +281,31 @@ namespace Airi.Stage
             _socket?.Dispose();
         }
 
-        private async Task ConnectAsync()
+        /// <summary>
+        /// Finds the socket and the output. A player reads its arguments. Play mode in the Editor has no such arguments,
+        /// so it waits for the attach file of Electron main.
+        ///
+        /// Returns:
+        /// - The socket and the output, or null when nothing gives a socket.
+        /// </summary>
+        private async Task<AttachTarget?> FindTargetAsync(string[] arguments)
         {
-            string url = StageLaunch.FindUrlInArguments(Environment.GetCommandLineArgs());
-
-#if UNITY_EDITOR
-            url ??= await WaitForAttachFileAsync();
-#endif
-
-            if (url == null)
+            string url = StageLaunch.FindUrlInArguments(arguments);
+            if (url != null)
             {
-                if (!_lifetime.IsCancellationRequested)
-                {
-                    Debug.LogError("[Airi] Start this player from AIRI: the argument --airi-ws-url is missing.");
-                    Exit(2);
-                }
-
-                return;
+                return new AttachTarget(url, StageLaunch.FindOutput(arguments, Environment.GetEnvironmentVariable("AIRI_UNITY_STAGE_OUTPUT")));
             }
 
+#if UNITY_EDITOR
+            return await WaitForAttachFileAsync();
+#else
+            await Task.CompletedTask;
+            return null;
+#endif
+        }
+
+        private async Task ConnectAsync(string url)
+        {
             var socket = new StageSocketClient();
             try
             {
@@ -259,7 +329,7 @@ namespace Airi.Stage
                 return;
             }
 
-            _socket.Send(StageProtocol.StageReady());
+            _socket.Send(StageProtocol.StageReady(_requestedOutput, _usedOutput));
         }
 
 #if UNITY_EDITOR
@@ -267,7 +337,7 @@ namespace Airi.Stage
         /// Waits for the file of Electron main. Play mode can start first, so the file can come later.
         /// AIRI_UNITY_STAGE_ATTACH_FILE has priority, for a host with another data folder.
         /// </summary>
-        private async Task<string> WaitForAttachFileAsync()
+        private async Task<AttachTarget?> WaitForAttachFileAsync()
         {
             string path = Environment.GetEnvironmentVariable("AIRI_UNITY_STAGE_ATTACH_FILE");
             if (string.IsNullOrEmpty(path))
@@ -286,10 +356,10 @@ namespace Airi.Stage
             {
                 if (File.Exists(path))
                 {
-                    string url = StageLaunch.ReadUrlFromAttachFile(File.ReadAllText(path));
-                    if (url != null)
+                    AttachTarget? target = StageLaunch.ReadAttachFile(File.ReadAllText(path));
+                    if (target != null)
                     {
-                        return url;
+                        return target;
                     }
                 }
 
@@ -403,7 +473,7 @@ namespace Airi.Stage
             }
 
             bool attending = _attention && _walker != null;
-            Vector3 camera = _camera.transform.position;
+            Vector3 camera = _output.ViewerPosition;
             _walker?.Tick(Time.deltaTime, attending, camera);
 
             _gameScreen?.Tick();
@@ -414,8 +484,9 @@ namespace Airi.Stage
             _webcam?.Tick(Time.deltaTime, atWebcam ? subject.Value.Head : (StagePoint?)null);
 
             // During a commentary at the desk, she speaks to the webcam, as a streamer does.
+            // Without a walk, her eyes follow the owner in front of a spatial reality display.
             Vector3 viewer = atWebcam && _walker.WatchingScreen ? _webcam.Position : camera;
-            _character.LookAt(_walker?.GazeTarget(attending, viewer), _avatarRoot);
+            _character.LookAt(_walker != null ? _walker.GazeTarget(attending, viewer) : _output.TrackedViewer, _avatarRoot);
             _character.Tick(Time.deltaTime);
 
             // At a place with a screen, the camera shows her and the screen, also the second one. Elsewhere, it follows her.
@@ -426,7 +497,7 @@ namespace Airi.Stage
 
             // The camera moved in the line above, so the light comes from its side of this frame. At the desk, the light
             // moves to the side of the webcam, as the light of a monitor.
-            Vector3 view = _camera.transform.forward;
+            Vector3 view = _output.ViewDirection;
             if (_webcam != null)
             {
                 view = Vector3.Slerp(view, _webcam.Forward, _webcam.Weight);

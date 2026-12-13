@@ -32,6 +32,10 @@ describe('stage sidecar protocol', () => {
     expect(parseSidecarMessage(message)).toEqual(message)
   })
 
+  it('accepts stage.ready without outputs from a sidecar with one output', () => {
+    expect(parseSidecarMessage({ type: 'stage.ready' })).toEqual({ type: 'stage.ready' })
+  })
+
   it.each(fixtures.invalidHostMessages.map(entry => [entry.reason, entry.message] as const))('rejects a host message: %s', (_reason, message) => {
     expect(() => parseHostMessage(message)).toThrow('Invalid stage sidecar host message.')
   })

@@ -32,6 +32,13 @@ pages:
       back: Back to Built-in Stage
       cancel-waiting: Waiting for the Unity Editor. Select to cancel.
       error-title: Unity Stage error
+      output:
+        fallback-description: This build of the Unity Stage cannot show the spatial reality display, so it shows a window. A build with the Sony plugin can show it.
+        fallback-title: Unity Stage shows a window
+        spatial-reality-display: 'Unity output: ELF-MN1'
+        spatial-reality-display-description: Shows the character in 3D on the Sony ELF-MN1 spatial reality display. The Unity Stage needs a build with the Sony plugin.
+        window: 'Unity output: window'
+        window-description: A normal window on a monitor.
       switch: Switch to Unity Stage (Experimental)
       unsupported-model: Unity Stage shows only VRM and PMX models. Select another model.
   modules:
