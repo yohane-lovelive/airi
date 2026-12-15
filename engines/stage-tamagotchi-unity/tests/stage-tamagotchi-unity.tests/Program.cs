@@ -233,6 +233,7 @@ public static partial class Program
             ["stage.ready"] = StageProtocol.StageReady(
                 StageOutputNames.Parse((string)fixtureByType["stage.ready"]["payload"]["requestedOutput"]).Value,
                 StageOutputNames.Parse((string)fixtureByType["stage.ready"]["payload"]["output"]).Value),
+            ["stage.alive"] = StageProtocol.StageAlive(),
             ["stage.fatal"] = StageProtocol.StageFatal(
                 (string)fixtureByType["stage.fatal"]["payload"]["message"]),
             ["scene.applied"] = StageProtocol.SceneApplied(

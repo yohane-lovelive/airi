@@ -96,9 +96,18 @@ describe('createUnityStageManager', () => {
 
       expect(status.state).toBe('running')
       expect(state.spawned[0].executable).toBe(process.execPath)
-      expect(state.spawned[0].args).toHaveLength(3)
+      expect(state.spawned[0].args).toHaveLength(5)
       expect(state.spawned[0].args[0]).toMatch(/^--airi-ws-url=ws:\/\/127\.0\.0\.1:\d+\/ws\?token=/)
       expect(state.spawned[0].args[1]).toBe('--airi-output=window')
+    })
+
+    it('writes the log of the player next to the files of the stage', async () => {
+      const manager = createManager()
+
+      await manager.start(WINDOW)
+
+      const args = state.spawned[0].args
+      expect(args[args.indexOf('-logFile') + 1]).toBe(join(state.userData, 'unity-stage', 'player.log'))
     })
 
     it('asks the player for the spatial reality display, and keeps the outputs of its answer', async () => {

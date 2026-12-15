@@ -20,6 +20,11 @@ namespace Airi.Stage.SrDisplay
     ///   and the stage uses the window.
     /// - The normal camera of the scene stays off while this output runs. The plugin draws the picture of the display.
     ///
+    /// Checks of the picture (the owner saw double pictures on 2026-12-13): each 10 seconds, the log tells the frame rate,
+    /// the slowest frame, and the share of frames with a tracked face. With the window of the player in front, the key E
+    /// turns the Easy Fusion Mask on or off, and the key P turns the effects of the look on or off. The variable
+    /// AIRI_UNITY_STAGE_SRD_QUALITY=0 turns the High Image Quality Mode of the plugin off at the start.
+    ///
     /// This assembly compiles only with the Sony plugin, because <c>Assets/csc.rsp</c> defines AIRI_SRDISPLAY then.
     /// </summary>
     internal sealed class SrDisplayOutput : IStageOutput
@@ -33,9 +38,14 @@ namespace Airi.Stage.SrDisplay
         /// </summary>
         private const float NearClipAtScaleOne = 0.01f;
 
+        /// <summary>The log tells the frame rate and the tracking once in this many seconds.</summary>
+        private const float ReportSeconds = 10f;
+
+        /// <summary>The output asks the plugin once in this many seconds whether the head tracking runs.</summary>
+        private const float TrackingCheckSeconds = 2f;
+
         private readonly PortraitSRDManager _manager;
         private readonly SRDCameras _cameras;
-        private readonly StageCameraFollow _follow = new StageCameraFollow();
 
         /// <summary>The turn of the box. The viewer looks along its forward.</summary>
         private readonly Quaternion _view;
@@ -46,7 +56,26 @@ namespace Airi.Stage.SrDisplay
         /// <summary>The place of the manager at the last <see cref="Frame"/>.</summary>
         private Vector3 _framedPosition;
 
+        /// <summary>The scale at the last <see cref="Frame"/>, for her usual view.</summary>
+        private float _framedScale = 1f;
+
+        /// <summary>The view of the current place with a screen, and the name of that place, or null away from it.</summary>
+        private SrDisplayView? _placeView;
+        private string _placeName;
+
+        /// <summary>How far the box moved from her usual view to the view of the place, from 0 to 1.</summary>
+        private float _placeWeight;
+
+        private float _trackingCheckSeconds;
+        private int _focusedFrames;
+        private int _trackingRestarts;
+
         private bool _faceTracked;
+
+        private float _reportSeconds;
+        private int _reportFrames;
+        private int _trackedFrames;
+        private float _slowestFrame;
 
         private SrDisplayOutput(PortraitSRDManager manager, Quaternion view)
         {
@@ -85,6 +114,9 @@ namespace Airi.Stage.SrDisplay
             root.transform.SetParent(context.Parent, false);
             PortraitSRDManager manager = root.AddComponent<PortraitSRDManager>();
             manager.IsAutoConnectEnabled = false;
+            string quality = Environment.GetEnvironmentVariable("AIRI_UNITY_STAGE_SRD_QUALITY");
+            manager.IsHighImageQualityMode = quality != "0" && quality != "off";
+            Debug.Log($"[Airi] The High Image Quality Mode of the Sony plugin is {(manager.IsHighImageQualityMode ? "on" : "off")}.");
             PrepareWatcherCamera(root.transform, context.Camera);
             root.SetActive(true);
 
@@ -182,28 +214,138 @@ namespace Airi.Stage.SrDisplay
                 _box.z,
                 SrDisplayFit.Margin);
             _manager.SRDViewSpaceScale = scale;
+            _framedScale = scale;
 
             // The front of the box is on the side of the viewer, and she stands near it.
             var feet = new Vector3(avatarBounds.center.x, avatarBounds.min.y, avatarBounds.center.z);
-            _framedPosition = feet - (_view * new Vector3(0f, 0f, _box.z * scale * (float)SrDisplayFit.FeetDepthShare));
+            float feetDepth = (float)SrDisplayFit.FeetDepth(avatarBounds.size.x, avatarBounds.size.z, _box.z * scale);
+            _framedPosition = feet - (_view * new Vector3(0f, 0f, feetDepth));
             _manager.transform.SetPositionAndRotation(_framedPosition, _view);
-            _follow.Reset(0, 0, 0);
             Debug.Log($"[Airi] The view space holds a character of {avatarBounds.size.y:F2} m at a scale of {scale:F2}.");
         }
 
+        /// <summary>
+        /// Moves the box with her, with no delay. A delay lets her walk toward the front of the box, and Spatial Clipping
+        /// would cut her there. At a place with a screen, the box turns to the view of the place over
+        /// <see cref="StagePlaceShot.BlendSeconds"/>, and back when she leaves.
+        /// </summary>
         public void Follow(Vector3 offset)
         {
-            _follow.FollowTarget(Time.deltaTime, offset.x, offset.y, offset.z);
-            _manager.transform.position = _framedPosition + new Vector3((float)_follow.TargetX, (float)_follow.TargetY, (float)_follow.TargetZ);
+            Vector3 usual = _framedPosition + offset;
+            float goal = _placeView != null ? 1f : 0f;
+            _placeWeight = Mathf.MoveTowards(_placeWeight, goal, Time.deltaTime / (float)StagePlaceShot.BlendSeconds);
+            if (_placeWeight <= 0f || _placeView == null)
+            {
+                _manager.SRDViewSpaceScale = _framedScale;
+                _manager.transform.SetPositionAndRotation(usual, _view);
+                return;
+            }
+
+            SrDisplayView place = _placeView.Value;
+            float weight = Mathf.SmoothStep(0f, 1f, _placeWeight);
+            var placePosition = new Vector3((float)place.X, (float)place.Y, (float)place.Z);
+            Quaternion placeRotation = Quaternion.Euler(0f, (float)place.YawDegrees, 0f);
+            _manager.SRDViewSpaceScale = Mathf.Lerp(_framedScale, (float)place.Scale, weight);
+            _manager.transform.SetPositionAndRotation(
+                Vector3.Lerp(usual, placePosition, weight),
+                Quaternion.Slerp(_view, placeRotation, weight));
         }
 
         public void Tick()
         {
+            ReadCheckKeys();
+            KeepTracking();
+            Report();
         }
 
-        /// <summary>The box stays on the character, because a screen beside her would leave the view space.</summary>
+        /// <summary>
+        /// Starts the head tracking again when it stopped. Without it, the picture changes only in large steps when the
+        /// viewer moves, as the owner saw after some time on 2026-12-15.
+        /// </summary>
+        private void KeepTracking()
+        {
+            _trackingCheckSeconds += Time.unscaledDeltaTime;
+            if (_trackingCheckSeconds < TrackingCheckSeconds)
+            {
+                return;
+            }
+
+            _trackingCheckSeconds = 0f;
+            if (_manager.IsHeadTrackingActive(out bool active) && !active)
+            {
+                bool restarted = _manager.RestartHeadTracking();
+                _trackingRestarts++;
+                Debug.LogWarning($"[Airi] The head tracking stopped, so the display starts it again: {(restarted ? "done" : "failed")}.");
+            }
+        }
+
+        private void ReadCheckKeys()
+        {
+            if (Input.GetKeyDown(KeyCode.E))
+            {
+                _manager.EFMSettings.Enabled = !_manager.EFMSettings.Enabled;
+                Debug.Log($"[Airi] The Easy Fusion Mask is {(_manager.EFMSettings.Enabled ? "on" : "off")}.");
+            }
+
+            if (Input.GetKeyDown(KeyCode.P))
+            {
+                UniversalAdditionalCameraData left = _cameras.LeftEyeCamera.GetUniversalAdditionalCameraData();
+                UniversalAdditionalCameraData right = _cameras.RightEyeCamera.GetUniversalAdditionalCameraData();
+                left.renderPostProcessing = !left.renderPostProcessing;
+                right.renderPostProcessing = left.renderPostProcessing;
+                Debug.Log($"[Airi] The effects of the look are {(left.renderPostProcessing ? "on" : "off")} on the display.");
+            }
+        }
+
+        private void Report()
+        {
+            _reportSeconds += Time.unscaledDeltaTime;
+            _reportFrames++;
+            _trackedFrames += _faceTracked ? 1 : 0;
+            _focusedFrames += Application.isFocused ? 1 : 0;
+            _slowestFrame = Mathf.Max(_slowestFrame, Time.unscaledDeltaTime);
+            if (_reportSeconds < ReportSeconds)
+            {
+                return;
+            }
+
+            Debug.Log($"[Airi] Display: {_reportFrames / _reportSeconds:F0} fps, the slowest frame {_slowestFrame * 1000:F0} ms, a face in {100f * _trackedFrames / _reportFrames:F0}% of the frames, the window in front in {100f * _focusedFrames / _reportFrames:F0}%, {_trackingRestarts} restarts of the tracking.");
+            _reportSeconds = 0f;
+            _reportFrames = 0;
+            _trackedFrames = 0;
+            _focusedFrames = 0;
+            _slowestFrame = 0f;
+        }
+
+        /// <summary>
+        /// Turns the box to show her face and the screen of her place, as the window shows them in a shot. The view of a
+        /// place stays while she is there, so a small move of her head does not move the box.
+        /// </summary>
         public void ShowPlace(StagePlaceSubject? subject)
         {
+            if (subject == null)
+            {
+                if (_placeName != null)
+                {
+                    Debug.Log($"[Airi] The display leaves the view of the place {_placeName}.");
+                }
+
+                _placeView = null;
+                _placeName = null;
+                return;
+            }
+
+            if (subject.Value.Name == _placeName)
+            {
+                return;
+            }
+
+            // The box stands on the floor where she stood at the load. The usual view moves down with her hips while she
+            // sits, so it is not the floor.
+            float floor = _framedPosition.y;
+            _placeName = subject.Value.Name;
+            _placeView = SrDisplayFit.PlaceView(subject.Value, floor, _box.x, _box.y, _box.z);
+            Debug.Log($"[Airi] The display shows her and the screen at {_placeName}: a view at {_placeView.Value.YawDegrees:F0} degrees, a scale of {_placeView.Value.Scale:F2}.");
         }
     }
 }

@@ -101,6 +101,9 @@ export function createUnityStageManager(): UnityStageManager {
     // A player with a room writes a larger shader cache at its exit. It took 2.1 seconds on an RTX 5080, and the
     // default of 2 seconds ended it with no exit code.
     exitTimeoutMs: 5_000,
+    // The player sends `stage.alive` every 2 seconds from its main loop. On the ELF-MN1, a call of the Sony plugin once
+    // never returned, and the player stopped for good. 15 seconds also cover a slow frame during a model load.
+    aliveTimeoutMs: 15_000,
   })
 
   /** Sends a message that follows a file write, so a sidecar that left during the write gives a clear error. */
@@ -281,6 +284,11 @@ function resolveUnityStageStorageRoot() {
   return join(app.getPath('userData'), 'unity-stage')
 }
 
+/** The log of the player. Each start of the player writes it again. */
+function playerLogPath() {
+  return join(resolveUnityStageStorageRoot(), 'player.log')
+}
+
 function attachFilePath() {
   return join(resolveUnityStageStorageRoot(), 'attach.json')
 }
@@ -315,6 +323,9 @@ function modelsDirectory() {
  * A packaged app has neither at this time. Step U5 of the ADR adds the packaging.
  *
  * Both modes give the sidecar the output: the attach file holds it, and the player gets `--airi-output`.
+ *
+ * The player writes its log to `<userData>/unity-stage/player.log`. A player with the Sony plugin wrote no log to the
+ * default place on 2026-12-15, so the place is given.
  */
 async function resolveUnityStageLaunch(websocketUrl: string, output: UnityStageStartInput['output']): Promise<StageSidecarLaunch> {
   if (app.isPackaged)
@@ -336,11 +347,14 @@ async function resolveUnityStageLaunch(websocketUrl: string, output: UnityStageS
   }
 
   await assertExecutableFile(executable)
+  await mkdir(resolveUnityStageStorageRoot(), { recursive: true })
 
   return {
     args: [
       `--airi-ws-url=${websocketUrl}`,
       `--airi-output=${output}`,
+      '-logFile',
+      playerLogPath(),
       // NOTICE:
       // Without this flag, the player can exit with 0xC0000005 after `host.shutdown`.
       // Unity 6000.3.28f1 releases pipeline states, and then ID3D12PipelineLibrary::Serialize reads their freed shaders.

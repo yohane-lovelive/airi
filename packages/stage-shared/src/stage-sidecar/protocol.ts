@@ -240,6 +240,13 @@ export const SidecarMessageSchema = variant('type', [
       message: string(),
     }),
   }),
+  /**
+   * The sidecar still runs its main loop. The Unity stage sends it every 2 seconds from that loop, so a loop that stops
+   * also stops this message. A sidecar that never sends it gets no watch.
+   */
+  strictObject({
+    type: literal('stage.alive'),
+  }),
   strictObject({
     type: literal('scene.applied'),
     payload: strictObject({

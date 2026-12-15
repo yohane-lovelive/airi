@@ -118,6 +118,14 @@ namespace Airi.Stage.Core
             });
         }
 
+        /// <summary>
+        /// Tells AIRI that the main loop still runs. AIRI ends a stage that stops sending it, and starts the stage again.
+        /// </summary>
+        public static string StageAlive()
+        {
+            return Serialize(new JObject { ["type"] = "stage.alive" });
+        }
+
         public static string StageFatal(string message)
         {
             return Envelope("stage.fatal", new JObject { ["message"] = message });

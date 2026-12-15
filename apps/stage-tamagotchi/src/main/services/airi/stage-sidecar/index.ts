@@ -26,6 +26,9 @@ type StageSidecarProcess = ChildProcessByStdio<null, Readable, Readable>
 /** A stop or a restart must not hang on the socket server, because it holds the lifecycle lock. */
 const SOCKET_CLOSE_TIMEOUT_MS = 1_000
 
+/** The starts after a sidecar stopped sending. The Sony runtime can refuse the first start for a few seconds. */
+const RESTART_ATTEMPTS = 3
+
 interface Deferred<T> {
   promise: Promise<T>
   reject: (error?: unknown) => void
@@ -105,6 +108,20 @@ export interface StageSidecarHostOptions {
    * @default 2000
    */
   exitTimeoutMs?: number
+  /**
+   * The longest time without a message from a running process. Then the host ends the process and starts it again. The
+   * status stays `starting` during the restart, so a renderer keeps the sidecar as its stage.
+   *
+   * Without a value, the host does not watch. An attached sidecar gets no watch, because a developer can pause it in a
+   * debugger. A watched sidecar must send `stage.alive` more often than this time.
+   */
+  aliveTimeoutMs?: number
+  /**
+   * The wait before the next start, after a restart failed.
+   *
+   * @default 5000
+   */
+  restartDelayMs?: number
 }
 
 /**
@@ -115,6 +132,8 @@ export interface StageSidecarHostOptions {
  * - `error` holds the last failure. A later `start` leaves it.
  * - In attach mode, `starting` means that the host waits for a connection. `start` returns at once, and `running` comes
  *   with `stage.ready`. When the sidecar disconnects, the status returns to `starting`.
+ * - With `aliveTimeoutMs`, a process that stops sending goes `running` -> `starting` -> `running`. The host ends it and
+ *   starts a new one. `error` comes only after the last failed start.
  *
  * `start`, `stop`, and {@link StageSidecarHost.runExclusive} run one at a time. {@link StageSidecarHost.send} does not
  * wait for them, so a stream of frames cannot queue behind a slow model write.
@@ -158,6 +177,99 @@ export function createStageSidecarHost(options: StageSidecarHostOptions): StageS
   let expectedProcessExit = false
   /** True while the host waits for or serves an attach mode connection. */
   let attached = false
+  /** The time of the last message of the sidecar, for the watch of `aliveTimeoutMs`. */
+  let lastMessageAt = 0
+  let aliveWatch: ReturnType<typeof setInterval> | undefined
+  /** True from the end of a silent sidecar to the result of its restart. A stop sets it to false. */
+  let restarting = false
+
+  /** A failure during a restart is not the end yet, so a renderer keeps the sidecar as its stage. */
+  function failureState() {
+    return restarting ? 'starting' : 'error'
+  }
+
+  function stopAliveWatch() {
+    clearInterval(aliveWatch)
+    aliveWatch = undefined
+  }
+
+  function startAliveWatch() {
+    const timeoutMs = options.aliveTimeoutMs
+    const watchedProcess = currentProcess
+    stopAliveWatch()
+    if (timeoutMs === undefined || !watchedProcess)
+      return
+
+    lastMessageAt = Date.now()
+    aliveWatch = setInterval(() => {
+      if (Date.now() - lastMessageAt <= timeoutMs)
+        return
+
+      stopAliveWatch()
+      void restartSilentProcess(watchedProcess, timeoutMs)
+    }, Math.min(1_000, Math.max(10, timeoutMs / 4)))
+  }
+
+  /**
+   * Ends a process that stopped sending, and starts a new one.
+   *
+   * Before:
+   * - The Unity stage on the ELF-MN1 stopped for good after a few minutes. Its main thread waited for an answer of the
+   *   Sony runtime that never came.
+   *
+   * After:
+   * - The host ends it and starts it again. The renderer sends the model and its state again at the new `running`.
+   */
+  async function restartSilentProcess(silentProcess: StageSidecarProcess, timeoutMs: number) {
+    const reason = `${label} sent nothing for ${timeoutMs / 1_000} seconds, so AIRI starts it again.`
+    log.withFields({ pid: silentProcess.pid ?? null }).warn(reason)
+
+    const ended = await lifecycleMutex.runExclusive(async () => {
+      // A stop or an exit came first.
+      if (currentProcess !== silentProcess)
+        return false
+
+      restarting = true
+      setStatus({ lastError: reason, pid: silentProcess.pid ?? null, state: 'starting' })
+      const exitPromise = currentProcessExit.promise
+      expectedProcessExit = true
+      silentProcess.kill()
+      await waitForProcessExit(exitPromise, options.exitTimeoutMs ?? 2_000)
+      return true
+    })
+    if (!ended)
+      return
+
+    let lastError: unknown
+    for (let attempt = 1; attempt <= RESTART_ATTEMPTS; attempt++) {
+      if (attempt > 1)
+        await new Promise(resolve => setTimeout(resolve, options.restartDelayMs ?? 5_000))
+      // A stop ends the restart.
+      if (!restarting)
+        return
+
+      try {
+        await start()
+        restarting = false
+        log.withFields({ attempt }).log(`${label} runs again`)
+        return
+      }
+      catch (error) {
+        lastError = error
+        log.withFields({ attempt, error: errorMessageFrom(error) }).warn(`${label} did not start again`)
+      }
+    }
+
+    if (!restarting)
+      return
+
+    restarting = false
+    setStatus({
+      lastError: `${label} stopped responding, and ${RESTART_ATTEMPTS} starts failed. ${errorMessageFrom(lastError) ?? ''}`.trim(),
+      pid: null,
+      state: 'error',
+    })
+  }
 
   function setStatus(next: Partial<ElectronStageSidecarStatus> & Pick<ElectronStageSidecarStatus, 'state'>) {
     currentStatus = {
@@ -171,6 +283,7 @@ export function createStageSidecarHost(options: StageSidecarHostOptions): StageS
   }
 
   function clearProcessState() {
+    stopAliveWatch()
     currentProcess = undefined
     currentSocketPeer = undefined
     options.onSessionEnd?.()
@@ -239,12 +352,15 @@ export function createStageSidecarHost(options: StageSidecarHostOptions): StageS
         reportError(getPayloadMessage(message.payload) ?? `${label} failed to apply scene input.`)
         return
       }
+      case 'stage.alive': {
+        return
+      }
       case 'stage.fatal': {
         const error = getPayloadMessage(message.payload) ?? `${label} reported a fatal startup error.`
         setStatus({
           lastError: error,
           pid: currentProcess?.pid ?? null,
-          state: 'error',
+          state: failureState(),
         })
         currentReady?.reject(new Error(error))
         currentReady = undefined
@@ -260,6 +376,9 @@ export function createStageSidecarHost(options: StageSidecarHostOptions): StageS
         })
         currentReady?.resolve()
         currentReady = undefined
+        // An attached sidecar has no process, so it gets no watch.
+        if (currentProcess)
+          startAliveWatch()
 
         return
       }
@@ -308,6 +427,7 @@ export function createStageSidecarHost(options: StageSidecarHostOptions): StageS
         }
       },
       message: (_peer, message) => {
+        lastMessageAt = Date.now()
         try {
           handleSocketMessage(parseSocketMessage(message))
         }
@@ -367,7 +487,7 @@ export function createStageSidecarHost(options: StageSidecarHostOptions): StageS
       setStatus({
         lastError: message,
         pid: processHandle.pid ?? null,
-        state: 'error',
+        state: failureState(),
       })
       currentReady?.reject(error)
       currentReady = undefined
@@ -391,23 +511,133 @@ export function createStageSidecarHost(options: StageSidecarHostOptions): StageS
       void stopSocketRuntime()
 
       if (expectedProcessExit) {
-        setStatus({
-          lastError: undefined,
-          pid: null,
-          state: 'stopped',
-        })
+        // A restart keeps `starting` until the new process reports ready.
+        if (!restarting) {
+          setStatus({
+            lastError: undefined,
+            pid: null,
+            state: 'stopped',
+          })
+        }
       }
       else {
         setStatus({
           lastError: exitMessage,
           pid: null,
-          state: 'error',
+          state: failureState(),
         })
       }
 
       currentReady?.reject(new Error(exitMessage))
       currentReady = undefined
       expectedProcessExit = false
+    })
+  }
+
+  async function start() {
+    return await lifecycleMutex.runExclusive(async () => {
+      let spawnedProcess: StageSidecarProcess | undefined
+
+      try {
+        if (currentProcess && currentStatus.state === 'running') {
+          return currentStatus
+        }
+
+        if (currentProcess && currentStatus.state === 'starting' && currentReady) {
+          await currentReady.promise
+          return currentStatus
+        }
+
+        if (attached && (currentStatus.state === 'starting' || currentStatus.state === 'running')) {
+          return currentStatus
+        }
+
+        if (currentProcess) {
+          const activeProcess = currentProcess
+          await stopProcessAfterFailedStart()
+
+          if (currentProcess === activeProcess) {
+            throw new Error(`Previous ${label} process is still shutting down. Retry after it exits.`)
+          }
+        }
+
+        attached = false
+        await stopSocketRuntime()
+
+        const socketRuntime = await startSocketRuntime()
+        const websocketUrl = `ws://127.0.0.1:${socketRuntime.port}/ws?token=${socketRuntime.token}`
+        const launch = await options.resolveLaunch(websocketUrl)
+
+        if (launch.kind === 'attach') {
+          attached = true
+          log.log(`waiting for ${label} to attach`)
+          setStatus({
+            lastError: undefined,
+            pid: null,
+            state: 'starting',
+          })
+          return currentStatus
+        }
+
+        const readyDeferred = createDeferred<void>()
+        const readyTimeout = setTimeout(() => {
+          readyDeferred.reject(new Error(`${label} did not report ready in time.`))
+        }, options.readyTimeoutMs ?? 20_000)
+
+        currentReady = readyDeferred
+        expectedProcessExit = false
+        setStatus({
+          lastError: undefined,
+          pid: null,
+          state: 'starting',
+        })
+
+        log.withFields({ executable: launch.executable }).log(`spawning ${label}`)
+
+        const processHandle = spawn(
+          launch.executable,
+          launch.args,
+          {
+            cwd: launch.cwd,
+            env: launch.env,
+            stdio: ['ignore', 'pipe', 'pipe'],
+            windowsHide: false,
+          },
+        )
+
+        spawnedProcess = processHandle
+        currentProcess = processHandle
+        attachProcessListeners(processHandle)
+
+        setStatus({
+          lastError: undefined,
+          pid: processHandle.pid ?? null,
+          state: 'starting',
+        })
+
+        try {
+          await readyDeferred.promise
+        }
+        finally {
+          if (currentReady === readyDeferred)
+            currentReady = undefined
+          clearTimeout(readyTimeout)
+        }
+
+        return currentStatus
+      }
+      catch (error) {
+        if (spawnedProcess && currentProcess === spawnedProcess) {
+          await stopProcessAfterFailedStart()
+        }
+        await stopSocketRuntime()
+        setStatus({
+          lastError: errorMessageFrom(error) ?? `Failed to start ${label}.`,
+          pid: null,
+          state: failureState(),
+        })
+        throw error
+      }
     })
   }
 
@@ -420,113 +650,11 @@ export function createStageSidecarHost(options: StageSidecarHostOptions): StageS
       return lifecycleMutex.runExclusive(task)
     },
     send,
-    async start() {
-      return await lifecycleMutex.runExclusive(async () => {
-        let spawnedProcess: StageSidecarProcess | undefined
-
-        try {
-          if (currentProcess && currentStatus.state === 'running') {
-            return currentStatus
-          }
-
-          if (currentProcess && currentStatus.state === 'starting' && currentReady) {
-            await currentReady.promise
-            return currentStatus
-          }
-
-          if (attached && (currentStatus.state === 'starting' || currentStatus.state === 'running')) {
-            return currentStatus
-          }
-
-          if (currentProcess) {
-            const activeProcess = currentProcess
-            await stopProcessAfterFailedStart()
-
-            if (currentProcess === activeProcess) {
-              throw new Error(`Previous ${label} process is still shutting down. Retry after it exits.`)
-            }
-          }
-
-          attached = false
-          await stopSocketRuntime()
-
-          const socketRuntime = await startSocketRuntime()
-          const websocketUrl = `ws://127.0.0.1:${socketRuntime.port}/ws?token=${socketRuntime.token}`
-          const launch = await options.resolveLaunch(websocketUrl)
-
-          if (launch.kind === 'attach') {
-            attached = true
-            log.log(`waiting for ${label} to attach`)
-            setStatus({
-              lastError: undefined,
-              pid: null,
-              state: 'starting',
-            })
-            return currentStatus
-          }
-
-          const readyDeferred = createDeferred<void>()
-          const readyTimeout = setTimeout(() => {
-            readyDeferred.reject(new Error(`${label} did not report ready in time.`))
-          }, options.readyTimeoutMs ?? 20_000)
-
-          currentReady = readyDeferred
-          expectedProcessExit = false
-          setStatus({
-            lastError: undefined,
-            pid: null,
-            state: 'starting',
-          })
-
-          log.withFields({ executable: launch.executable }).log(`spawning ${label}`)
-
-          const processHandle = spawn(
-            launch.executable,
-            launch.args,
-            {
-              cwd: launch.cwd,
-              env: launch.env,
-              stdio: ['ignore', 'pipe', 'pipe'],
-              windowsHide: false,
-            },
-          )
-
-          spawnedProcess = processHandle
-          currentProcess = processHandle
-          attachProcessListeners(processHandle)
-
-          setStatus({
-            lastError: undefined,
-            pid: processHandle.pid ?? null,
-            state: 'starting',
-          })
-
-          try {
-            await readyDeferred.promise
-          }
-          finally {
-            if (currentReady === readyDeferred)
-              currentReady = undefined
-            clearTimeout(readyTimeout)
-          }
-
-          return currentStatus
-        }
-        catch (error) {
-          if (spawnedProcess && currentProcess === spawnedProcess) {
-            await stopProcessAfterFailedStart()
-          }
-          await stopSocketRuntime()
-          setStatus({
-            lastError: errorMessageFrom(error) ?? `Failed to start ${label}.`,
-            pid: null,
-            state: 'error',
-          })
-          throw error
-        }
-      })
-    },
+    start,
     async stop() {
+      // A restart that waits for its next start ends here.
+      restarting = false
+      stopAliveWatch()
       return await lifecycleMutex.runExclusive(async () => {
         if (!currentProcess) {
           // An attached sidecar can stay connected. Without this message it keeps the old session open.

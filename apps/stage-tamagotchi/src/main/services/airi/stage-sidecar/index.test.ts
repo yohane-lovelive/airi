@@ -206,6 +206,112 @@ describe('createStageSidecarHost', () => {
     expect(host.getStatus().state).toBe('starting')
   })
 
+  describe('with a watch of stage.alive', () => {
+    /**
+     * A host whose launches get the modes in order. The last mode repeats. Each launch adds its mode to `launches`.
+     */
+    function createWatchedHost(modes: string[], options: Partial<StageSidecarHostOptions> = {}) {
+      const launches: string[] = []
+      const states: ElectronStageSidecarStatus['state'][] = []
+      const host = createHost({
+        aliveTimeoutMs: 300,
+        resolveLaunch: async (websocketUrl) => {
+          const mode = modes[Math.min(launches.length, modes.length - 1)]
+          launches.push(mode)
+          return {
+            args: [FAKE_SIDECAR, `--airi-ws-url=${websocketUrl}`],
+            env: { ...process.env, FAKE_SIDECAR_ALIVE_MS: '50', FAKE_SIDECAR_MODE: mode },
+            executable: process.execPath,
+            kind: 'process',
+          }
+        },
+        ...options,
+      })
+      host.subscribe(status => states.push(status.state))
+      return { host, launches, states }
+    }
+
+    it('keeps a sidecar that sends stage.alive', async () => {
+      const { host, launches } = createWatchedHost(['normal'])
+      const { pid } = await host.start()
+
+      await new Promise(resolvePromise => setTimeout(resolvePromise, 1_000))
+
+      expect(launches).toEqual(['normal'])
+      expect(host.getStatus()).toMatchObject({ pid, state: 'running' })
+    })
+
+    // ROOT CAUSE:
+    //
+    // On the ELF-MN1, a Sony plugin call on the main thread never returned. The socket stayed open, so the
+    // host saw it as running.
+    //
+    // The fix: the host ends a silent sidecar and starts it again. The status stays `starting`, so the renderer keeps
+    // the sidecar.
+    it('ends a silent sidecar and starts it again, and stays starting in between', async () => {
+      const { host, launches, states } = createWatchedHost(['silent', 'normal'])
+      const first = await host.start()
+
+      await vi.waitFor(() => expect(launches).toEqual(['silent', 'normal']), { timeout: 5_000 })
+      await vi.waitFor(() => expect(host.getStatus().state).toBe('running'), { timeout: 5_000 })
+
+      expect(host.getStatus().pid).not.toBe(first.pid)
+      expect(host.getStatus().lastError).toBeUndefined()
+      // The first state comes from the subscription, before the start.
+      expect(states.slice(1)).not.toContain('error')
+      expect(states.slice(1)).not.toContain('stopped')
+      expect(states.slice(0, 3)).toEqual(['stopped', 'starting', 'starting'])
+    })
+
+    it('tells why it starts the sidecar again', async () => {
+      const { host } = createWatchedHost(['silent', 'no-ready'], { readyTimeoutMs: 5_000 })
+      await host.start()
+
+      await vi.waitFor(
+        () => expect(host.getStatus().lastError).toBe('Test stage sent nothing for 0.3 seconds, so AIRI starts it again.'),
+        { interval: 5, timeout: 5_000 },
+      )
+      expect(host.getStatus().state).toBe('starting')
+    })
+
+    it('gives an error after the last failed start', async () => {
+      const { host, launches, states } = createWatchedHost(['silent', 'crash'], { restartDelayMs: 50 })
+      await host.start()
+
+      await vi.waitFor(() => expect(host.getStatus().state).toBe('error'), { timeout: 10_000 })
+
+      expect(launches).toEqual(['silent', 'crash', 'crash', 'crash'])
+      expect(host.getStatus().lastError).toBe('Test stage stopped responding, and 3 starts failed. Test stage exited with code 3.')
+      expect(states.filter(state => state === 'error')).toEqual(['error'])
+    })
+
+    it('ends the restart at a stop', async () => {
+      const { host, launches } = createWatchedHost(['silent', 'crash'], { restartDelayMs: 500 })
+      await host.start()
+      await vi.waitFor(() => expect(launches).toHaveLength(2), { timeout: 5_000 })
+
+      const status = await host.stop()
+      await new Promise(resolvePromise => setTimeout(resolvePromise, 800))
+
+      expect(status.state).toBe('stopped')
+      expect(host.getStatus().state).toBe('stopped')
+      expect(launches).toHaveLength(2)
+    })
+
+    it('does not watch an attached sidecar', async () => {
+      const { attach, host } = createAttachHost({ aliveTimeoutMs: 100 })
+      await host.start()
+      const socket = await connect(attach.url)
+      socket.send(JSON.stringify({ type: 'stage.ready' }))
+      await vi.waitFor(() => expect(host.getStatus().state).toBe('running'))
+
+      await new Promise(resolvePromise => setTimeout(resolvePromise, 500))
+
+      expect(host.getStatus().state).toBe('running')
+      expect(socket.readyState).toBe(WebSocket.OPEN)
+    })
+  })
+
   describe('in attach mode', () => {
     it('returns from start at once and waits for the connection', async () => {
       const { attach, host } = createAttachHost()

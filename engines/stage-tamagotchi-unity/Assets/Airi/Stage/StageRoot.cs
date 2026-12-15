@@ -57,6 +57,15 @@ namespace Airi.Stage
         private StageSocketClient _socket;
         private IStageOutput _output;
 
+        /// <summary>
+        /// The time between two <c>stage.alive</c> messages. AIRI waits 15 seconds, so a slow frame of a few seconds,
+        /// for example during a model load, does not look like a stop.
+        /// </summary>
+        private const float AliveSeconds = 2f;
+
+        /// <summary>The real time of the next <c>stage.alive</c>, or null before <c>stage.ready</c>.</summary>
+        private float? _nextAliveAt;
+
         /// <summary>The output that AIRI asked for.</summary>
         private StageOutput _requestedOutput;
 
@@ -276,6 +285,14 @@ namespace Airi.Stage
                 HandleMessage(text);
             }
 
+            // The socket sends from its own thread, so only a message from this loop shows that the loop runs. On
+            // 2026-12-15 a call of the Sony plugin never returned, and the main thread stopped for good.
+            if (_nextAliveAt is float aliveAt && Time.realtimeSinceStartup >= aliveAt)
+            {
+                _socket.Send(StageProtocol.StageAlive());
+                _nextAliveAt = Time.realtimeSinceStartup + AliveSeconds;
+            }
+
             if (_socket.IsClosed)
             {
                 Debug.Log($"[Airi] {_socket.CloseReason}");
@@ -338,6 +355,7 @@ namespace Airi.Stage
             }
 
             _socket.Send(StageProtocol.StageReady(_requestedOutput, _usedOutput));
+            _nextAliveAt = Time.realtimeSinceStartup + AliveSeconds;
         }
 
 #if UNITY_EDITOR

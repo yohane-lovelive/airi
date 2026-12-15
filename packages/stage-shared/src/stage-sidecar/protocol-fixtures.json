@@ -186,6 +186,9 @@
       }
     },
     {
+      "type": "stage.alive"
+    },
+    {
       "type": "scene.applied",
       "payload": {
         "modelId": "model-1",

@@ -144,6 +144,7 @@ Sidecar to host:
 | --- | --- |
 | `stage.ready` | `output` and `requestedOutput`, each `window` or `spatial-reality-display`. A sidecar with one output, for example Godot, sends no payload. |
 | `stage.fatal` | `message` |
+| `stage.alive` | None. The Unity stage sends it every 2 seconds from its main loop. Godot does not send it. |
 | `scene.applied` | `modelId`, `avatarBounds` |
 | `scene.error` | `message` |
 | `character.error` | `message`, `type` of the message that failed |
@@ -206,6 +207,8 @@ The stage page sends the model, through `useUnityStageBridge`. This differs from
 This change touches upstream code, so a rebase can have conflicts in this file. The other choice is a 972-line copy, and the repository rules reject one-off copies. The Godot behavior must not change.
 
 The Godot manager had no tests before this change. So `godot-stage/index.test.ts` passed on the old code first, and it passes on the new code without a change. These tests use a real child process and a real socket, with `apps/stage-tamagotchi/scripts/fake-stage-sidecar.mjs` in place of the engine.
+
+The host can watch a process with `aliveTimeoutMs`. The Unity manager uses 15 seconds. When a running player sends no message for this time, the host ends it and starts a new player with the same output. The status stays `starting` in between, because `error` or `stopped` makes the renderer load the model in its own stage. At the new `running` status, the renderer sends the model and its state again. A failed start waits 5 seconds, and the third failure gives `error`. A stop ends the restart. An attached Editor gets no watch, because a developer can pause it in a debugger. The Godot manager does not use the watch, so its behavior does not change.
 
 ### Coordinate frame
 
@@ -311,7 +314,8 @@ Step U5b adds the output for the display in `Assets/Airi/SrDisplay/`.
 - The assembly sets `StageOutputs.SpatialRealityDisplay` when it loads, so `Airi.Stage` needs no reference to it. Without the plugin, the value stays null, and the stage uses the window.
 - `SrDisplayOutput` creates the manager with no automatic connection, gives the watcher camera the settings of the scene camera, and connects. A display that does not answer in 15 seconds gives the window.
 - While the output runs, the scene camera is off, and VSync is off, as Sony recommends.
-- The scale comes from the avatar bounds: `SrDisplayFit` in `Core` gives the scale that holds the character with a border of 10%. The box stands on her feet, and she stands at a third of its depth from its front. The box follows a walk, and the place shots of a room do not move it.
+- The scale comes from the avatar bounds: `SrDisplayFit` in `Core` gives the scale that holds the character with a border of 10%. The box stands on her feet. She stands at least a third of its depth behind its front, and farther when her arms and hair reach farther, but never behind its middle. Spatial Clipping cuts each thing in front of the box, and on 2026-12-13 it cut her sleeves and hair, so the viewer saw into her head. The box follows a walk with no delay for the same reason.
+- At a place with a screen, the box turns to show her face and the screen together, as the window shows a place shot. `SrDisplayFit.PlaceView` looks from 125 degrees beside her facing, on the side that sees more of the face of the screen. The box holds her head, her seat, her body around both (35 cm), and the corners of each screen. The turn takes 1.2 seconds, as in the window. The owner asked for it on 2026-12-15, because a commentary on the display showed her back. At 105 degrees, the first try, the screen showed almost its edge, so the view uses 125 degrees as the window does, on the side that sees more of the face of the screen.
 - The box looks into the scene in the direction of the window camera: the facing of the room and the saved camera of the owner (`--airi-camera` or `PlayerPrefs`). The output only reads the saved camera. So a walk or a turn of the character does not turn the room. On 2026-12-13 the owner asked for the room and the walk on the display, as in the window.
 - In a room, a wall or furniture in front of the character can hide her. The window camera goes around such things, but the viewer of the display is a real head. So she stands near the front of the box, where less of the room is in front of her. Spatial Clipping removes the room in front of the box.
 - Without a walk, the eyes of the character follow the head of the viewer while the plugin tracks a face. `IStageOutput` gives the place of the viewer, so the walk and the light also use the head of the viewer.
@@ -321,6 +325,17 @@ Step U5b adds the output for the display in `Assets/Airi/SrDisplay/`.
 - `pnpm-workspace.yaml` leaves out `engines/stage-tamagotchi-unity/Assets/**`, because the plugin has a `package.json`.
 
 Spatial Clipping stays on.
+
+On 2026-12-13 and 2026-12-15 the owner saw double pictures from some angles, and after some time the picture changed in steps when the owner moved. The settings app of Sony shows only the brightness and the volume for the ELF-MN1, and the plugin has no crosstalk control for it. So the output gives these checks:
+
+- Each 10 seconds, the log tells the frame rate, the slowest frame, the share of frames with a tracked face, the share with the player window in front, and the restarts of the tracking.
+- Each 2 seconds, the output asks the plugin whether the head tracking runs, and starts it again when it stopped.
+- With the player window in front, the key E turns the Easy Fusion Mask on or off, and the key P turns the effects of the look on or off. `AIRI_UNITY_STAGE_SRD_QUALITY=0` turns the High Image Quality Mode off at the start.
+- The player writes its log to `<userData>/unity-stage/player.log`, because a player with the plugin wrote no log to the default place of Unity on 2026-12-15.
+
+On 2026-12-15 the player stopped for good after 3.5 minutes on the display, and the log showed the cause of the steps. A debugger showed the main thread in `srd_ax_GetDeviceTemperature`, a call into the Sony runtime that never returned. On the ELF-MN1, the plugin mixes the two eye pictures in Unity, and `MobileSRDCompositer` asks for the temperature of the display in each frame. With a stopped main thread, the display kept the last mixed picture. So a move of the head did not change the view, and the picture changed in steps. The render thread and the D3D12 threads only waited for work, and the runtime process still ran.
+
+The plugin is not in this repository, so the fix is in AIRI: the [watch of the sidecar host](#sidecar-host-in-electron-main) starts a stopped player again. A change of the plugin can lower the rate of these calls, but the owner chose not to change the plugin.
 
 ### Chat panel
 
@@ -410,6 +425,7 @@ These are differences from the three.js stage. Each one is a choice, not a defec
 | A new version of unity-mmd-loader changes its API. The project is before version 1.0. | An update of the package fails. | The repository keeps a copy of v0.5.1, and it updates only by a decision. |
 | `AiriMmdHostPose` uses internal API of the loader. | An update of the package can break it. | The file is in the copy of the package, and `vendor-patches.md` names it in the update steps. |
 | The 30 Hz JSON stream causes garbage collection pauses in Unity. | Small stutters. | Step U3 measured about 450 KB each second, 0 or 1 collections in 10 seconds, and a largest frame of 17.1 ms at 60 frames each second. So the stream stays JSON. If pauses become visible, change this message to a binary frame. |
+| A call into the Sony runtime does not return, and the player stops. It happened once after 3.5 minutes on 2026-12-15. | The display shows one picture for good. | The host starts the player again after 15 seconds without `stage.alive`. |
 | Sony warns that content outside the view space can harm comfort. | The owner can feel discomfort. | Scale from bounds, keep Spatial Clipping on, and check on the real display. |
 
 ## Sources
