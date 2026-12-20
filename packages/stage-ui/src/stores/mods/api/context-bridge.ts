@@ -18,6 +18,7 @@ import { ChatAssetTooLargeError, chatEventAttachmentsOf, MAX_CHAT_ASSET_BYTES, r
 import { getSpeechBusContext, voiceGenerationEnded } from '../../../services/speech/bus'
 import { getEventSourceKey, getMetadataSourceLabel } from '../../../utils/event-source'
 import { useLlmStreamingControlStore } from '../../ai/chat-llm/streaming-control'
+import { useAutomaticResponseStore } from '../../automatic-response'
 import { useCharacterOrchestratorStore } from '../../character'
 import { useChatStore } from '../../chat'
 import { useChatContextStore } from '../../chat/context-store'
@@ -944,7 +945,8 @@ export const useContextBridgeStore = defineStore('mods:api:context-bridge', () =
               : overrides?.sessionId ?? chatSession.activeSessionId
             // The reply uses the chat model of the character of the target session, so the gate reads the same source.
             // An input for a session without a usable chat model gets no reply.
-            if (!chatOrchestrator.chatReadyFor(targetSessionId))
+            // While the owner paused automatic responses, an input of another app gets no reply either.
+            if (!chatOrchestrator.chatReadyFor(targetSessionId) || !useAutomaticResponseStore().enabled)
               return
             await chatOrchestrator.send({
               sessionId: targetSessionId,

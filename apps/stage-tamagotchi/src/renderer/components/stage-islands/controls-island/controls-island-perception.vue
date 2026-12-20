@@ -9,12 +9,12 @@ defineProps<{
   iconClass: string
 }>()
 
-// The button shows while screen perception is on, so the owner always sees it and can pause it with one click.
-const { visible, active, recording, icon, label, press } = usePerceptionIndicator()
+// The button always shows, so the owner sees whether the character sees the screen, and changes it with one click.
+const { supported, active, recording, icon, label, press } = usePerceptionIndicator()
 </script>
 
 <template>
-  <ControlButtonTooltip v-if="visible" side="inward" as-child>
+  <ControlButtonTooltip v-if="supported" side="inward" as-child>
     <ControlButton
       data-testid="controls-island-perception"
       :button-style

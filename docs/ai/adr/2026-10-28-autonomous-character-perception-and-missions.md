@@ -132,6 +132,21 @@ Step 2-2 built intentions, owner control, and implicit feedback as follows.
 - Settings show the changes for a time and reset them. The inspector of step 2-3 shows the implicit feedback, because only the leader holds its count.
 - The model does not move its mood with a tool yet. The effect is small, so it waits for a need.
 
+On 2026-12-20, the owner wanted to keep the app open all day, and each model call costs money. So the controls island of the desktop app has a face button. It turns automatic responses on or off, and the device keeps the choice.
+
+- Off stops every model call that no action of the owner asked for:
+  - autonomous speech, small talk, commentary, and the looks of the decision model at the screen
+  - watch checks
+  - replies to speech that the microphone hears, also its transcription, and wake words
+  - reactions to touches, and replies to the input of other apps
+  - the memory work and the summary of the timeline
+- Off does not stop what the owner asks for with one action: a typed or recorded message, dictation, push to talk, and a new voice call. A call that runs at the switch ends. The result of a background task also comes, because a message asked for the task.
+- `notifyConversation` of the chat store is the gate for every notice. During the pause, it skips a notice that needs the model. `deliverReminder` then speaks its fixed text, so a reminder still comes. Speech of a cloud provider still costs for that text.
+- The switch cancels the autonomous turn in flight. A call of the memory work ends, and the pass starts no other call. The next pass goes on from there.
+- A pause keeps the count of the turns of today, so the switch does not refill the daily budget.
+- During the pause, the model refuses to start small talk, a commentary, or a watch. It tells the owner about the button.
+- Screen perception alone makes no model call, so its eye button is not enough for the cost. Frames go to a model only with a turn, a look, or a watch check.
+
 ### Prompt budget
 
 Code builds each request in the same shape. Each part has a limit.
@@ -189,7 +204,7 @@ Step 3-1 built the screen source, the ring buffer, and the privacy rules as foll
   - A pause, a lock, a leader change, or an end of the share drops the frames.
 - **Privacy.**
   - Settings > Modules > Screen perception turns it on. It is off by default.
-  - An eye button shows while perception is on, in the controls island of the desktop app and in the chat header. One click pauses or resumes it, and the pause holds after a restart.
+  - The controls island of the desktop app always shows an eye button. The chat header shows it while perception is on. One click pauses or resumes perception, and the pause holds after a restart. Since 2026-12-20, the first click on the island also turns perception on, and its tooltip tells that images go to the chat model.
   - The exclusion list matches the app name, the app file name, or the window title of the window in front. A match skips the frame before it is taken. An English entry matches whole words only.
   - The default list holds password managers, messengers, and banking words. The web app cannot tell the window in front, so Settings recommend a share of one window or one tab.
   - A screen lock or sleep stops the capture until the owner is back. When the share goes away, the capture ends, and the owner starts it again.

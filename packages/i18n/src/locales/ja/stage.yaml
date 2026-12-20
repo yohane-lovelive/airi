@@ -282,6 +282,7 @@ status:
   dismiss: 閉じる
   configure-hearing: 設定で聴覚のプロバイダーを選択し、設定してください。
 perception:
+  enable: 画面の知覚をオンにします。キャラクターが話すとき、画面の画像をチャットモデルに送ります。
   pause: 画面の知覚を一時停止
   resume: 画面の知覚を再開
   start: 画面の知覚を開始

@@ -9,6 +9,7 @@ import { onScopeDispose, ref } from 'vue'
 import { useCharacterNotebookStore, useCharacterStore } from '../'
 import { useAiriRuntimePrompt } from '../../../composables/use-airi-runtime-prompt'
 import { useLLM } from '../../ai/chat-llm/llm'
+import { useAutomaticResponseStore } from '../../automatic-response'
 import { useModsServerChannelStore } from '../../mods/api/channel-server'
 import { useConsciousnessStore } from '../../modules/consciousness'
 
@@ -23,6 +24,7 @@ export const useCharacterOrchestratorStore = defineStore('character-orchestrator
   const { systemPrompt } = storeToRefs(characterStore)
   const runtimePrompt = useAiriRuntimePrompt()
   const modsServerChannelStore = useModsServerChannelStore()
+  const automaticResponse = useAutomaticResponseStore()
 
   const processing = ref(false)
   const pendingNotifies = ref<Array<WebSocketEventOf<'spark:notify'>>>([])
@@ -160,6 +162,10 @@ export const useCharacterOrchestratorStore = defineStore('character-orchestrator
   }
 
   async function handleIncomingSparkNotify(event: WebSocketEventOf<'spark:notify'>, control?: SparkNotifyResponseControl) {
+    // A reaction to an old touch or an old event of another app has no value later, so the event drops.
+    if (!automaticResponse.enabled)
+      return undefined
+
     if (event.data.urgency === 'immediate' && !processing.value) {
       return await processSparkNotify(event, control)
     }
@@ -216,6 +222,15 @@ export const useCharacterOrchestratorStore = defineStore('character-orchestrator
   async function tick() {
     if (!leadership?.isLeader() || processing.value)
       return
+
+    // Events that wait get old during a pause, so they drop. A due task stays in the notebook and comes after it.
+    if (!automaticResponse.enabled) {
+      if (scheduledNotifies.value.length) {
+        scheduledNotifies.value = []
+        pendingNotifies.value = []
+      }
+      return
+    }
 
     const now = Date.now()
     enqueueDueTasks(now)

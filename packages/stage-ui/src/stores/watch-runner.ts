@@ -18,6 +18,7 @@ import { useTextGeneration } from '../composables/text-generation'
 import { cropImage } from '../libs/perception/encode-frame'
 import { FRAME_LIMITS } from '../libs/perception/frame-ring'
 import { Ticker } from '../workers/ticker'
+import { useAutomaticResponseStore } from './automatic-response'
 import { useChatStore } from './chat'
 import { useChatSessionStore } from './chat/session-store'
 import { useDeviceFloorStore } from './device-floor'
@@ -53,6 +54,7 @@ const reportParameters = strictObject({
 export const useWatchRunnerStore = defineStore('watch-runner', () => {
   const missions = useMissionsStore()
   const perception = usePerceptionStore()
+  const automaticResponse = useAutomaticResponseStore()
   const perceptionRunner = usePerceptionRunnerStore()
   const chat = useChatStore()
   const chatSession = useChatSessionStore()
@@ -76,7 +78,7 @@ export const useWatchRunnerStore = defineStore('watch-runner', () => {
 
   async function tick() {
     // A watch speaks when its condition holds, so only the device that holds the floor checks it.
-    if (!leadership?.isLeader() || !missions.enabled || checking || !deviceFloor.holdsFloor)
+    if (!leadership?.isLeader() || !automaticResponse.enabled || !missions.enabled || checking || !deviceFloor.holdsFloor)
       return
     const now = Date.now()
     const watch = missions.watchAt(now)

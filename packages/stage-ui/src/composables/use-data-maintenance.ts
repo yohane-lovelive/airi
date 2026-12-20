@@ -8,6 +8,7 @@ import { useModelStore } from '@proj-airi/stage-ui-three'
 
 import { useLive2DMotionMagicSettings } from '../features/motions/live2d'
 import { clearSherpawModelAssets } from '../libs/providers/providers/sherpaw/model-assets'
+import { useAutomaticResponseStore } from '../stores/automatic-response'
 import { useChatStore } from '../stores/chat'
 import { useChatSessionStore } from '../stores/chat/session-store'
 import { useDisplayModelsStore } from '../stores/display-models'
@@ -66,6 +67,7 @@ export function useDataMaintenance() {
   const recipesStore = useRecipesStore()
   const missionsStore = useMissionsStore()
   const initiativeStore = useInitiativeStore()
+  const automaticResponseStore = useAutomaticResponseStore()
   const perceptionStore = usePerceptionStore()
   const timelineStore = useTimelineStore()
   const intentionsStore = useIntentionsStore()
@@ -104,6 +106,7 @@ export function useDataMaintenance() {
       () => recipesStore.resetState(),
       () => missionsStore.resetState(),
       () => initiativeStore.resetState(),
+      () => automaticResponseStore.resetState(),
       () => perceptionStore.resetState(),
       () => timelineStore.resetState(),
       () => intentionsStore.resetState(),

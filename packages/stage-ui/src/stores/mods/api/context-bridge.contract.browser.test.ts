@@ -7,6 +7,7 @@ import { ref, shallowRef } from 'vue'
 
 import { chatAssetsRepo } from '../../../database/repos/chat-assets.repo'
 import { storeChatAsset } from '../../../libs/chat-assets'
+import { useAutomaticResponseStore } from '../../automatic-response'
 import { CHAT_STREAM_CHANNEL_NAME, CONTEXT_CHANNEL_NAME } from '../../chat/constants'
 import { useConsciousnessStore } from '../../modules/consciousness'
 import { useConsciousnessSettingsStore } from '../../modules/consciousness-settings'
@@ -463,6 +464,23 @@ describe('context bridge contract', () => {
 
     expect(chatOrchestratorMock.chatReadyFor).toHaveBeenCalledWith('bound:discord:channel:a')
     expect(chatOrchestratorMock.send).toHaveBeenCalledTimes(1)
+    await store.dispose()
+  })
+
+  it('does not send the input of another app while automatic responses are off', async () => {
+    useAutomaticResponseStore().enabled = false
+    const store = useContextBridgeStore()
+    await store.initialize()
+
+    await emitServerEvent('input:text', {
+      type: 'input:text',
+      source: 'discord',
+      metadata: createMetadata('discord', 'bot'),
+      data: { text: 'hello', overrides: { binding: 'discord:channel:a' } },
+    })
+
+    expect(chatOrchestratorMock.send).not.toHaveBeenCalled()
+    useAutomaticResponseStore().enabled = true
     await store.dispose()
   })
 

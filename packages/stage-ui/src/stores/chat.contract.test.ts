@@ -29,6 +29,7 @@ import {
 } from '../libs/product-signals/headers'
 import { composeDrawCardPrompt } from '../tools/draw-card'
 import { composeMemoryPrompt } from '../tools/memory'
+import { useAutomaticResponseStore } from './automatic-response'
 import { useChatStore } from './chat'
 import { CHAT_FORMAT_RULES, composeReplyLengthPrompt, composeSharedPastPrompt } from './chat/prompt-recipe'
 import { characterMembersOfMeta } from './chat/session-members'
@@ -1314,6 +1315,29 @@ describe('chat store contract', () => {
     await store.send({ sessionId: 'session-1', text: 'a reply to the owner' })
     expect(getChatProviderInstanceMock).toHaveBeenLastCalledWith('mock-provider', { reasoning: 'enabled', effort: 'high' })
     await settings.resetState()
+  })
+
+  it('calls the model only for the owner while automatic responses are off', async () => {
+    llmStreamMock.mockImplementation(async (_model: string, _provider: GenerationProvider, _messages: Conversation, options: StreamOptions) => {
+      await options.onStreamEvent?.({ type: 'text-delta', text: 'a reply' })
+      await options.onStreamEvent?.({ type: 'finish' })
+    })
+    const store = useChatStore()
+    const automaticResponse = useAutomaticResponseStore()
+    automaticResponse.enabled = false
+    const calls = llmStreamMock.mock.calls.length
+
+    expect(await store.notifyConversation('session-1', { source: 'initiative', text: 'Autonomous turn', transient: true })).toBe('skipped')
+    expect(await store.notifyConversation('session-1', { source: 'mission:reminder', text: 'A reminder', mustSpeak: true })).toBe('skipped')
+    expect(await store.notifyConversation('session-1', { source: 'mission:reminder:fixed', text: 'A reminder', reply: 'Time for tea', mustSpeak: true })).toBe('spoke')
+    expect(llmStreamMock.mock.calls.length).toBe(calls)
+
+    await store.send({ sessionId: 'session-1', text: 'a message of the owner' })
+    expect(llmStreamMock.mock.calls.length).toBe(calls + 1)
+    // The owner asked for the task with a message, so its result still comes.
+    await store.notifyConversation('session-1', { source: 'recipe:research', text: 'The task ended' })
+    expect(llmStreamMock.mock.calls.length).toBe(calls + 2)
+    automaticResponse.enabled = true
   })
 
   // One model sees the screen and speaks. A separate screen model made each line 3 to 5 seconds later.

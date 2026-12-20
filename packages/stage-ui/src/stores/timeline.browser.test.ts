@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { timelineRepo } from '../database/repos/timeline.repo'
+import { useAutomaticResponseStore } from './automatic-response'
 import { useTimelineStore } from './timeline'
 
 const { generate } = vi.hoisted(() => ({ generate: vi.fn(async () => 'Played two matches.') }))
@@ -25,6 +26,7 @@ function createStore() {
 
 describe('useTimelineStore', () => {
   beforeEach(async () => {
+    localStorage.removeItem('automatic-response/enabled')
     await timelineRepo.clear()
     generate.mockClear()
   })
@@ -58,6 +60,18 @@ describe('useTimelineStore', () => {
 
     expect(await timelines.load('session-1')).toEqual({ notes: [] })
     expect((await timelines.load('session-2')).notes.map(note => note.text)).toEqual(['two'])
+  })
+
+  it('keeps the notes without a summary call while automatic responses are off', async () => {
+    const timelines = createStore()
+    useAutomaticResponseStore().enabled = false
+    const now = Date.now()
+    const notes = Array.from({ length: TIMELINE_LIMITS.maxNotes + 1 }, (_, index) => ({ at: now - 60_000 + index, text: `note ${index}`, source: 'model' as const }))
+
+    await timelines.addNotes('session-1', notes)
+
+    expect(generate).not.toHaveBeenCalled()
+    expect(timelines.timelineOf('session-1').notes).toHaveLength(TIMELINE_LIMITS.maxNotes + 1)
   })
 
   it('summarizes the oldest notes when the timeline grows past its limit', async () => {

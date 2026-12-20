@@ -35,6 +35,8 @@ docs:
   'open-hearing-controls': Open hearing Controls
   'enable-microphone': Turn on microphone
   'disable-microphone': Turn off microphone
+  'pause-automatic-responses': Turn off automatic responses. The character replies only to your messages.
+  'resume-automatic-responses': Turn on automatic responses. The character talks on its own and replies to your voice.
   'drag-to-move-window': Drag to move window
   'mute': Mute
   'unmute': Unmute

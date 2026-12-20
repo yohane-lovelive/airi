@@ -30,6 +30,7 @@ import { getSpeechBusContext, speechOutputLevel, voiceGenerationEnded, voiceGetT
 import { SileroVad } from '../workers/vad/silero-vad'
 import { useLlmStreamingControlStore } from './ai/chat-llm/streaming-control'
 import { useAudioContext, useSpeakingStore } from './audio'
+import { useAutomaticResponseStore } from './automatic-response'
 import { useChatStore } from './chat'
 import { useChatSessionStore } from './chat/session-store'
 import { startsInputOnSpeech, useHearingStore } from './modules/hearing'
@@ -62,6 +63,7 @@ export const useVoiceStore = defineStore('voice', () => {
   const sessions = useChatSessionStore()
   const voiceMessages = useVoiceMessagesStore()
   const captureLease = useVoiceCaptureLeaseStore()
+  const automaticResponse = useAutomaticResponseStore()
   const speaking = useSpeakingStore()
   const streamingControl = useLlmStreamingControlStore()
   const wakeWordDetection = useWakeWordDetectionStore()
@@ -608,7 +610,8 @@ export const useVoiceStore = defineStore('voice', () => {
       detectWakeWord: muteWakes(options.detectWakeWord ?? wakeWords?.detect),
       // A capture lease, for example a voiceprint enrollment, records speech that can contain a wake word. It must not start an input.
       // A muted call also stops here, which cancels the speech that it was capturing.
-      enabled: () => !voiceMessages.isRecording && !captureLease.held && (!callActive.value || !callMuted.value),
+      // Without automatic responses, only a call that the owner started listens.
+      enabled: () => (automaticResponse.enabled || callActive.value) && !voiceMessages.isRecording && !captureLease.held && (!callActive.value || !callMuted.value),
       silenceMs: () => hearing.endJudgeEnabled ? VOICE_END_SILENCE.pauseMs + VOICE_END_SILENCE.graceMs : VOICE_END_SILENCE.pauseMs,
       // Automatic barge-in requires platform echo cancellation or an external echo classifier.
       acceptSpeech: options.acceptSpeech ?? (async () => !speaking.nowSpeaking || devices.source.echoCancellation),
@@ -715,6 +718,12 @@ export const useVoiceStore = defineStore('voice', () => {
     if (previous)
       await Promise.all(previous.map(handle => handle.dispose()))
   }
+
+  // A call that goes on in the background costs as much as open listening. The owner can start a new one at any time.
+  watch(() => automaticResponse.enabled, (enabled) => {
+    if (!enabled)
+      endCall()
+  })
 
   onScopeDispose(() => {
     void stopListening()

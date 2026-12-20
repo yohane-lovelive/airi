@@ -13,8 +13,10 @@ import { usePerceptionStatusStore } from '../stores/perception-status'
  * - A stage control shows the perception indicator, for example the controls island or the chat header.
  *
  * Returns:
+ * - `supported` in an app that can see the screen. A control that also turns perception on shows with it.
  * - `visible` while perception is on in an app that runs it, the icon, the label, `active` while frames come in,
- *   `recording` while the screen recorder writes, and `press` for the click. A press pauses or resumes. It starts the capture when it waits for a share or ended.
+ *   `recording` while the screen recorder writes, and `press` for the click. A press pauses or resumes.
+ *   It starts the capture when it waits for a share or ended, and turns perception on when the owner never did.
  */
 export function usePerceptionIndicator() {
   const { t } = useI18n()
@@ -23,7 +25,7 @@ export function usePerceptionIndicator() {
   const { status } = storeToRefs(usePerceptionStatusStore())
   const runner = usePerceptionRunnerStore()
 
-  const needsStart = computed(() => !paused.value && ['needs-share', 'ended', 'failed'].includes(status.value.state))
+  const needsStart = computed(() => enabled.value && !paused.value && ['needs-share', 'ended', 'failed'].includes(status.value.state))
   const active = computed(() => !paused.value && status.value.state === 'running')
   const visible = computed(() => enabled.value && supported.value)
   /** Whether the screen recorder writes frames to the disk now. The button then shows a red record mark. */
@@ -31,24 +33,33 @@ export function usePerceptionIndicator() {
   const icon = computed(() => {
     if (recording.value)
       return 'i-solar:record-circle-bold'
-    if (paused.value)
+    if (!enabled.value || paused.value)
       return 'i-solar:eye-closed-outline'
     return needsStart.value ? 'i-solar:eye-scan-outline' : 'i-solar:eye-outline'
   })
   const label = computed(() => {
     if (recording.value)
       return t('stage.perception.recording')
+    if (!enabled.value)
+      return t('stage.perception.enable')
     if (paused.value)
       return t('stage.perception.resume')
     return needsStart.value ? t('stage.perception.start') : t('stage.perception.pause')
   })
 
   function press() {
-    if (needsStart.value)
+    if (!enabled.value) {
+      // An old pause must not hold, because this press asks for perception.
+      paused.value = false
+      enabled.value = true
+    }
+    else if (needsStart.value) {
       void runner.startFromGesture()
-    else
+    }
+    else {
       perception.togglePaused()
+    }
   }
 
-  return { visible, active, recording, icon, label, press }
+  return { supported, visible, active, recording, icon, label, press }
 }

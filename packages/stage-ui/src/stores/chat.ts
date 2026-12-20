@@ -61,6 +61,7 @@ import { resolveLlmTools } from './ai/chat-llm/tool-resolver'
 import { useLlmToolsStore } from './ai/chat-llm/tools'
 import { useLlmToolsetPromptsStore } from './ai/chat-llm/toolset-prompts'
 import { useAuthStore } from './auth'
+import { useAutomaticResponseStore } from './automatic-response'
 import { createMinecraftContext, createRuntimePromptContext, createUserAccountContext } from './chat/context-providers'
 import { useChatContextStore } from './chat/context-store'
 import { describeChatImages, replaceToolResultImages } from './chat/image-projection'
@@ -284,6 +285,9 @@ const UNREADABLE_EARLIER_IMAGE = 'The user attached an image here earlier. The v
 // players, as a Kubernetes controller does with a Lease.
 const inSpeechPlayer = { roles: [syncedRoles.speechPlayer] }
 
+/** A typed request cannot start a mission that would stay silent. The model tells the owner why. */
+const AUTOMATIC_RESPONSES_OFF = 'Automatic responses are off. The owner can turn them on with the face button on the stage.'
+
 export const useChatStore = defineStore('chat', () => {
   // A watcher or an await runs outside the setup of this store. The active
   // Pinia can then be another one, so keep the Pinia that owns this store.
@@ -292,6 +296,7 @@ export const useChatStore = defineStore('chat', () => {
   const runtimePrompt = useAiriRuntimePrompt()
   const authStore = useAuthStore()
   const llmStore = useLLM()
+  const automaticResponse = useAutomaticResponseStore()
   const llmToolsStore = useLlmToolsStore()
   const llmToolsetPromptsStore = useLlmToolsetPromptsStore()
   // Instantiate the web-search store eagerly so its `configured` watcher registers
@@ -478,9 +483,11 @@ export const useChatStore = defineStore('chat', () => {
    * `attachments` go with the notice, for example frames of the screen. A transient notice keeps them out of history.
    * Only the owner's own conversation gets a notice, so background results never reach a scene.
    * `messageId` names the turn, so the caller can cancel it with `cancelTurn`.
+   * While the owner paused automatic responses, a notice makes no model call. Only a fixed `reply`, and the result of a
+   * background task that the owner asked for, still go through.
    *
    * Resolves to `spoke` when a reply with content was stored, `silent` when none was, `failed` when the send failed, and
-   * `skipped` for a conversation that is not the owner's.
+   * `skipped` for a conversation that is not the owner's and during that pause.
    */
   async function notifyConversation(
     sessionId: string,
@@ -488,6 +495,8 @@ export const useChatStore = defineStore('chat', () => {
     messageId?: string,
   ): Promise<'spoke' | 'silent' | 'failed' | 'skipped'> {
     if (!isOwnerSession(sessionId))
+      return 'skipped'
+    if (!automaticResponse.enabled && notice.reply === undefined && !notice.source.startsWith('recipe:'))
       return 'skipped'
     try {
       const { text, attachments, ...options } = notice
@@ -773,6 +782,8 @@ export const useChatStore = defineStore('chat', () => {
             addReminder: request => missions.addReminder(request, sessionId),
             // Small talk speaks through autonomous turns, so it needs them on.
             addSmallTalk: async (request) => {
+              if (!automaticResponse.enabled)
+                return { ok: false, reason: AUTOMATIC_RESPONSES_OFF }
               if (!initiative.enabled || !initiative.supported)
                 return { ok: false, reason: 'Autonomous speech is off. The owner can turn it on in Settings > Modules > Autonomous speech.' }
               // Solo talk without a voice only spends tokens on text that nobody listens to.
@@ -782,6 +793,8 @@ export const useChatStore = defineStore('chat', () => {
             },
             // Commentary watches the screen and speaks through autonomous turns, so it needs both on.
             addCommentary: async (request) => {
+              if (!automaticResponse.enabled)
+                return { ok: false, reason: AUTOMATIC_RESPONSES_OFF }
               if (!initiative.enabled || !initiative.supported)
                 return { ok: false, reason: 'Autonomous speech is off. The owner can turn it on in Settings > Modules > Autonomous speech.' }
               if (!perception.enabled || !perception.supported)
@@ -789,9 +802,13 @@ export const useChatStore = defineStore('chat', () => {
               return missions.addCommentary(request, sessionId, perceptionRunner.foregroundApp())
             },
             // A watch checks the screen, so it needs screen perception on.
-            addWatch: async request => perception.enabled && perception.supported
-              ? missions.addWatch(request, sessionId, perceptionRunner.foregroundApp())
-              : { ok: false, reason: 'Screen perception is off. The owner can turn it on in Settings > Modules > Screen perception.' },
+            addWatch: async (request) => {
+              if (!automaticResponse.enabled)
+                return { ok: false, reason: AUTOMATIC_RESPONSES_OFF }
+              if (!perception.enabled || !perception.supported)
+                return { ok: false, reason: 'Screen perception is off. The owner can turn it on in Settings > Modules > Screen perception.' }
+              return missions.addWatch(request, sessionId, perceptionRunner.foregroundApp())
+            },
             stop: id => missions.stop(id),
           })
         : []),

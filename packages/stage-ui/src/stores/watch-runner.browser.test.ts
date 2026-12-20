@@ -9,6 +9,7 @@ import { createApp } from 'vue'
 
 import { missionsRepo } from '../database/repos/missions.repo'
 import { encodeFrame } from '../libs/perception/encode-frame'
+import { useAutomaticResponseStore } from './automatic-response'
 import { useMissionsStore } from './missions'
 import { usePerceptionStore } from './perception'
 import { useWatchRunnerStore } from './watch-runner'
@@ -92,6 +93,17 @@ describe('useWatchRunnerStore', () => {
     expect(JSON.stringify(state.generate.mock.calls[0][0])).toContain('data:image/jpeg;base64,')
     expect(perception.budgetAt(Date.now()).used).toBe(1)
     expect(state.notify).not.toHaveBeenCalled()
+  })
+
+  it('makes no check while automatic responses are off, and checks again afterwards', async () => {
+    const automaticResponse = useAutomaticResponseStore()
+    automaticResponse.enabled = false
+    await start()
+    await new Promise(resolve => setTimeout(resolve, 2_500))
+    expect(state.generate).not.toHaveBeenCalled()
+
+    automaticResponse.enabled = true
+    await expect.poll(() => state.generate.mock.calls.length, { timeout: 10_000 }).toBe(1)
   })
 
   it('tells the owner once with a mustSpeak notice when the condition holds, and ends as done', async () => {

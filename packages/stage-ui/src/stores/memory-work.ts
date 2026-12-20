@@ -17,6 +17,7 @@ import { useTextGeneration } from '../composables/text-generation'
 import { chooseMergePairs, MEMORY_MERGE_LIMITS, MemoryMergeReportSchema, memoryMergeRequest, memoryMergeText, mergeActionOf } from '../libs/memory-merge'
 import { MEMORY_WORK_LIMITS, MemoryReportSchema, memoryWorkRequest, ownerProfileRequest, planMemoryWork } from '../libs/memory-work'
 import { Ticker } from '../workers/ticker'
+import { useAutomaticResponseStore } from './automatic-response'
 import { useChatStore } from './chat'
 import { useChatSessionStore } from './chat/session-store'
 import { useDeviceFloorStore } from './device-floor'
@@ -86,6 +87,7 @@ export const useMemoryWorkStore = defineStore('memory-work', () => {
   const chatSession = useChatSessionStore()
   const cardStore = useAiriCardStore()
   const { generateText } = useTextGeneration()
+  const automaticResponse = useAutomaticResponseStore()
 
   let leadership: Pick<SyncedPiniaRuntime, 'isLeader' | 'onLeadershipChange'> | undefined
   let stopLeadershipListener: (() => void) | undefined
@@ -259,6 +261,11 @@ export const useMemoryWorkStore = defineStore('memory-work', () => {
           written += 1
       }
       coveredThrough.value = { ...coveredThrough.value, [sessionId]: plan.throughMessageId }
+      // The owner paused automatic responses during the pass. The facts stay, and the next pass merges them.
+      if (!automaticResponse.enabled) {
+        lastWork.value = { at: now, written, merged: 0, profileWritten: false }
+        return
+      }
       // A failed merge keeps the facts of the pass. The next pass checks the same entries again.
       const merged = await mergeCopies(selection, personaId).catch((error) => {
         console.warn('[memory-work] A merge failed:', errorMessageFrom(error))
@@ -276,7 +283,7 @@ export const useMemoryWorkStore = defineStore('memory-work', () => {
 
   async function tick() {
     const now = Date.now()
-    if (running || !leadership?.isLeader() || !enabled.value || !memory.enabled || !deviceFloor.holdsFloor)
+    if (running || !leadership?.isLeader() || !automaticResponse.enabled || !enabled.value || !memory.enabled || !deviceFloor.holdsFloor)
       return
     const sessionId = chatSession.activeSessionId
     const meta = sessionId ? chatSession.sessionMetas[sessionId] : undefined

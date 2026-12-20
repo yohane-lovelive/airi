@@ -25,6 +25,8 @@ docs:
   'open-hearing-controls': 聴覚コントロールを開く
   'enable-microphone': マイクをオン
   'disable-microphone': マイクをオフ
+  'pause-automatic-responses': 自動の応答をオフにします。送ったメッセージにだけ返事をします。
+  'resume-automatic-responses': 自動の応答をオンにします。キャラクターが自分から話し、声にも返事をします。
   'drag-to-move-window': ウィンドウをドラッグして移動
   'mute': ミュート
   'unmute': ミュート解除

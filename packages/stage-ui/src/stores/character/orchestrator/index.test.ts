@@ -20,6 +20,7 @@ import { ref } from 'vue'
 import { sparkNotifyCommandSchema, useCharacterOrchestratorStore } from '.'
 import { useCharacterStore } from '..'
 import { useLLM } from '../../ai/chat-llm/llm'
+import { useAutomaticResponseStore } from '../../automatic-response'
 import { useModsServerChannelStore } from '../../mods/api/channel-server'
 import { useAiriCardStore, useConsciousnessStore } from '../../modules'
 import { useProviderStore } from '../../providers/provider'
@@ -211,6 +212,24 @@ describe('store character-orchestrator', () => {
 
     expect(mockOnSparkNotifyReactionStreamEvent).toHaveBeenCalledWith(event.data.id, 'Ahhh, got hit by zombie!')
     expect(mockOnSparkNotifyReactionStreamEnd).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops an event without a model call while automatic responses are off', async () => {
+    const mockStream = vi.fn()
+    mockedStore(useLLM, pinia).stream = mockStream
+    useAutomaticResponseStore(pinia).enabled = false
+    const store = useCharacterOrchestratorStore(pinia)
+    const event: WebSocketEventOf<'spark:notify'> = {
+      type: 'spark:notify',
+      source: 'minecraft',
+      data: { id: nanoid(), eventId: nanoid(), kind: 'alarm', urgency: 'immediate', headline: 'Hit by zombie', destinations: ['character'] },
+    }
+
+    expect(await store.handleSparkNotify(event)).toBeUndefined()
+    expect(await store.handleSparkNotifyWithReaction(event, { fallbackText: 'fixed' })).toBe('fixed')
+
+    expect(mockStream).not.toHaveBeenCalled()
+    expect(store.scheduledNotifies).toEqual([])
   })
 
   it('supports forcing text-only spark:notify responses', async () => {

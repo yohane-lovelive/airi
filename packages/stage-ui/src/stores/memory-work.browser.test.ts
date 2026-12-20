@@ -7,6 +7,7 @@ import { prefixStorage } from 'unstorage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { storage } from '../database/storage'
+import { useAutomaticResponseStore } from './automatic-response'
 import { useMemoryStore } from './memory'
 import { useMemoryWorkStore } from './memory-work'
 import { useOwnerProfileStore } from './owner-profile'
@@ -58,6 +59,7 @@ describe('memory work store', () => {
 
   beforeEach(async () => {
     await Promise.all(stores.map(store => store.clear()))
+    localStorage.removeItem('automatic-response/enabled')
     localStorage.removeItem('memory/work-enabled')
     localStorage.removeItem('memory/work-through')
     localStorage.removeItem('memory/owner-profile-enabled')
@@ -87,6 +89,39 @@ describe('memory work store', () => {
     await work.tick()
 
     expect(generate).not.toHaveBeenCalled()
+  })
+
+  it('waits while automatic responses are off, and saves the same facts afterwards', async () => {
+    const automaticResponse = useAutomaticResponseStore()
+    automaticResponse.enabled = false
+    const work = useMemoryWorkStore()
+    work.enabled = true
+    work.initialize(leaderRuntime())
+
+    await work.tick()
+    expect(generate).not.toHaveBeenCalled()
+
+    automaticResponse.enabled = true
+    await work.tick()
+    expect(useMemoryStore().entries.map(entry => entry.body)).toEqual(['来週、大阪へ旅行する'])
+  })
+
+  it('starts no further call when automatic responses go off during a pass', async () => {
+    const work = useMemoryWorkStore()
+    work.enabled = true
+    useOwnerProfileStore().enabled = true
+    work.initialize(leaderRuntime())
+    const answer = generate.getMockImplementation()!
+    generate.mockImplementation(async (...request) => {
+      useAutomaticResponseStore().enabled = false
+      return answer(...request)
+    })
+
+    await work.tick()
+
+    expect(generate).toHaveBeenCalledTimes(1)
+    expect(useMemoryStore().entries).toHaveLength(1)
+    expect(useOwnerProfileStore().profile).toBeUndefined()
   })
 
   it('saves the reported facts once for a finished part, and writes the profile when it is on', async () => {

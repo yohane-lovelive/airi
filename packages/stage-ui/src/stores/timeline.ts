@@ -8,6 +8,7 @@ import { ref, watch } from 'vue'
 
 import { useTextGeneration } from '../composables/text-generation'
 import { timelineRepo } from '../database/repos/timeline.repo'
+import { useAutomaticResponseStore } from './automatic-response'
 import { useChatSessionStore } from './chat/session-store'
 import { useAiriCardStore } from './modules/airi-card'
 
@@ -30,6 +31,7 @@ export const useTimelineStore = defineStore('timeline', () => {
   const chatSession = useChatSessionStore()
   const cardStore = useAiriCardStore()
   const { generateText } = useTextGeneration()
+  const automaticResponse = useAutomaticResponseStore()
   const timelines = ref<Record<string, Timeline>>({})
   /** Sessions with a summary request in flight. */
   const summarizing = new Set<string>()
@@ -76,7 +78,7 @@ export const useTimelineStore = defineStore('timeline', () => {
     const now = Date.now()
     const notes = timelineNotesToSummarize(timelineOf(sessionId), now)
     const meta = chatSession.sessionMetas[sessionId]
-    if (!notes || !meta || summarizing.has(sessionId))
+    if (!automaticResponse.enabled || !notes || !meta || summarizing.has(sessionId))
       return
     const { provider, model } = cardStore.getModules(meta.characterId).consciousness
     if (!provider || !model)

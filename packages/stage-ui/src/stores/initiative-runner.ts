@@ -49,6 +49,7 @@ import { buildScreenTurn, imageAttachment } from '../libs/perception/screen-turn
 import { Ticker } from '../workers/ticker'
 import { useLLM } from './ai/chat-llm/llm'
 import { useSpeakingStore } from './audio'
+import { useAutomaticResponseStore } from './automatic-response'
 import { useChatStore } from './chat'
 import { useChatSessionStore } from './chat/session-store'
 import { useDecisionModelStore } from './decision-model'
@@ -135,12 +136,15 @@ const LASTING_WAIT_REASONS: readonly InitiativeWaitReason[] = ['quiet-hours', 'o
  * - Owner input wins. The owner types in a chat input of any window, speaks, or queues a message. Then no turn starts,
  *   and a turn in flight is cancelled and closes as `dropped`. A dropped turn keeps its drive, so the character speaks
  *   again with fresh context once the owner stops.
+ * - The switch for automatic responses pauses all of it. The turn in flight ends, and no look or turn starts. The turns
+ *   of today still count afterwards, so the switch does not refill the daily budget.
  *
  * Use when:
  * - An app starts its renderer. Call `initialize` once with the synced Pinia runtime.
  */
 export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
   const initiative = useInitiativeStore()
+  const automaticResponse = useAutomaticResponseStore()
   const webSearch = useWebSearchStore()
   const intentions = useIntentionsStore()
   const chat = useChatStore()
@@ -177,6 +181,8 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
 
   /** The policy state. Undefined while the feature is off or this renderer does not lead. */
   const state = shallowRef<InitiativeState>()
+  /** The turns of the day when the owner paused automatic responses. The next state goes on from them. */
+  let pausedBudget: InitiativeState['budget'] | undefined
   /** The autonomous turn in flight. The policy holds one turn at most. */
   let running: { sessionId: string, turnId: string, dropped: boolean } | undefined
   /** Whether a turn that the policy started still prepares its notice. A cast read waits for it. */
@@ -449,7 +455,7 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
   async function lookAtScreen() {
     const now = Date.now()
     // The cast serves the lines of a commentary, so no other mode pays for looks.
-    const watching = Boolean(leadership?.isLeader()) && initiative.enabled && deviceFloor.holdsFloor && decisionModel.configured
+    const watching = Boolean(leadership?.isLeader()) && automaticResponse.enabled && initiative.enabled && deviceFloor.holdsFloor && decisionModel.configured
       && perception.enabled && Boolean(commentaryAt(now)) && perceptionRunner.targetInView()
     if (!watching) {
       screenLook.reset()
@@ -503,10 +509,21 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
     }
   }
 
+  /** Drops the state for a pause of automatic responses, but keeps the count of today's turns. */
+  function pauseState() {
+    pausedBudget = state.value?.budget ?? pausedBudget
+    pendingRhythm = undefined
+    state.value = undefined
+  }
+
   function tick() {
     // Another device of the account holds the floor, so it speaks and this one stays quiet.
     if (!leadership?.isLeader() || !initiative.enabled || !deviceFloor.holdsFloor) {
       state.value = undefined
+      return
+    }
+    if (!automaticResponse.enabled) {
+      pauseState()
       return
     }
     // The situation block reads the open conversation, so a turn waits until its messages are loaded.
@@ -520,7 +537,8 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
     checkGreeting(time.now)
     readPresence(time.now)
 
-    let current = state.value ?? createInitiativeState(time)
+    let current = state.value ?? { ...createInitiativeState(time), ...(pausedBudget ? { budget: pausedBudget } : {}) }
+    pausedBudget = undefined
     // The policy follows the foreground mission: commentary has its own pace.
     const mode = commentaryAt(time.now) ? 'commentary' : 'idle'
     if (current.mode !== mode)
@@ -705,6 +723,14 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
   watch(() => ownerSpeaking.value || chat.pendingQueuedSendCount > 0, (ownerFirst) => {
     if (ownerFirst)
       dropRunningTurn()
+  })
+
+  // The owner pauses automatic responses. The turn in flight must not cost more, and its speech must end.
+  watch(() => automaticResponse.enabled, (enabled) => {
+    if (enabled)
+      return
+    dropRunningTurn()
+    pauseState()
   })
 
   // The owner starts to type. A chat input writes a new end time for typing, so the first write of a pause starts it.

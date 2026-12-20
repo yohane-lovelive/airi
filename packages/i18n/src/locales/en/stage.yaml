@@ -455,6 +455,7 @@ notifications:
       body: We will retry on {retryAt}. Update your payment method to keep {plan}.
       body-no-retry: Update your payment method to keep {plan}.
 perception:
+  enable: Turn on screen perception. When the character speaks, images of the screen go to the chat model.
   pause: Pause screen perception
   resume: Resume screen perception
   start: Start screen perception
