@@ -474,12 +474,28 @@ function removeMotion(id: string) {
       />
       <template v-if="renderMode === 'pbr' || (selectedSurface.kind !== 'face' && selectedSurface.kind !== 'eye')">
         <FieldRange
-          v-for="key in (['roughness', 'metalness', 'sheen', 'clearcoat'] as const)"
-          :key="key"
-          :model-value="selectedSurface[key]"
+          :model-value="selectedSurface.roughness"
           as="div" :min="0" :max="1" :step="0.01"
-          :label="t(`settings.mmd.surfaces.${key}`)"
-          @update:model-value="value => setSurfaceValue(key, value)"
+          :label="t('settings.mmd.surfaces.roughness')"
+          @update:model-value="value => setSurfaceValue('roughness', value)"
+        />
+        <FieldRange
+          :model-value="selectedSurface.metalness"
+          as="div" :min="0" :max="1" :step="0.01"
+          :label="t('settings.mmd.surfaces.metalness')"
+          @update:model-value="value => setSurfaceValue('metalness', value)"
+        />
+        <FieldRange
+          :model-value="selectedSurface.sheen"
+          as="div" :min="0" :max="1" :step="0.01"
+          :label="t('settings.mmd.surfaces.sheen')"
+          @update:model-value="value => setSurfaceValue('sheen', value)"
+        />
+        <FieldRange
+          :model-value="selectedSurface.clearcoat"
+          as="div" :min="0" :max="1" :step="0.01"
+          :label="t('settings.mmd.surfaces.clearcoat')"
+          @update:model-value="value => setSurfaceValue('clearcoat', value)"
         />
       </template>
       <p v-else :class="['text-xs', 'text-neutral-500', 'dark:text-neutral-400']">
