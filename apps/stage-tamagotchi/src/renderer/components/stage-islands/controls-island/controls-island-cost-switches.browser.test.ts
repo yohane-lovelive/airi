@@ -1,5 +1,6 @@
 import en from '@proj-airi/i18n/locales/en'
 
+import { getDeviceSettingValue } from '@proj-airi/stage-shared/storage'
 import { useAutomaticResponseStore } from '@proj-airi/stage-ui/stores/automatic-response'
 import { usePerceptionStore } from '@proj-airi/stage-ui/stores/perception'
 import { createPinia } from 'pinia'
@@ -63,14 +64,12 @@ function mountControlsIsland() {
 }
 
 beforeEach(async () => {
-  localStorage.clear()
   await page.viewport(1100, 850)
 })
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
-  localStorage.clear()
   document.documentElement.style.lineHeight = ''
 })
 
@@ -85,7 +84,7 @@ describe('controls Island switches of the model cost', () => {
     await expect.element(response).toHaveAttribute('aria-pressed', 'false')
     await expect.element(response).toHaveAccessibleName('Turn on automatic responses. The character talks on its own and replies to your voice.')
     expect(automaticResponse.enabled).toBe(false)
-    expect(localStorage.getItem('automatic-response/enabled')).toBe('false')
+    expect(getDeviceSettingValue('automatic-response.enabled')).toBe(false)
 
     await response.click()
 

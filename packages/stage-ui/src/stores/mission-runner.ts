@@ -79,7 +79,7 @@ export const useMissionRunnerStore = defineStore('mission-runner', () => {
    * or speech output is off, an operating system notification also shows the fixed text.
    */
   async function deliver(sessionId: string, text: string, fixedText: string) {
-    const result = await deliverReminder(notice => chat.notifyConversation(sessionId, { ...notice, mustSpeak: true }), text, fixedText)
+    const result = await deliverReminder(notice => chat.deliverNotice(sessionId, { ...notice, mustSpeak: true }), text, fixedText)
     if (result === 'unspoken' || !speechOutputOn())
       notifySystem(fixedText)
   }

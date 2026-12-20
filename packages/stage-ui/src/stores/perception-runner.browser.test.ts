@@ -87,7 +87,6 @@ async function createLeader(source: ScreenSource, recorder?: PerceptionRecorderS
 
 describe('usePerceptionRunnerStore', { timeout: 60_000 }, () => {
   beforeEach(() => {
-    localStorage.clear()
   })
 
   afterEach(() => {

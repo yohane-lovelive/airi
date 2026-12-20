@@ -20,6 +20,7 @@ export const settingsSearchModules: Readonly<Record<string, SettingsSearchModule
   'settings:data': () => import('./pages/settings/data/index.search'),
   'settings:flux': { routes: ['/settings/flux'] },
   'settings:memory': { routes: ['/settings/memory'] },
+  'settings:model-library': { routes: ['/settings/model-library'] },
   'settings:models': () => import('./pages/settings/models/index.search'),
   'settings:modules': { routes: ['/settings/modules'] },
   'modules:consciousness': () => import('./pages/settings/modules/consciousness.search'),
@@ -36,7 +37,9 @@ export const settingsSearchModules: Readonly<Record<string, SettingsSearchModule
   'modules:initiative': { routes: ['/settings/modules/initiative'] },
   'modules:perception': { routes: ['/settings/modules/perception'] },
   'settings:providers': () => import('./pages/settings/providers/index.search'),
+  // The tokens of the owner's own model calls. `/settings/usage` holds the Flux activity of the account.
   'settings:usage': { routes: ['/settings/usage'] },
+  'settings:model-usage': { routes: ['/settings/model-usage'] },
   'providers:comfyui': () => import('./pages/settings/providers/artistry/comfyui.search'),
   'settings:scene': () => import('./pages/settings/scene/index.search'),
   'settings:system': { routes: ['/settings/system'] },

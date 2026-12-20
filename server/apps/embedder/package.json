@@ -1,7 +1,7 @@
 {
   "name": "@proj-airi/embedder-server",
   "type": "module",
-  "version": "0.14.0",
+  "version": "0.16.2",
   "private": true,
   "description": "Turns text into vectors with EmbeddingGemma 2 for the memory search of the AIRI API",
   "scripts": {
@@ -17,7 +17,7 @@
     "@hono/node-server": "catalog:",
     "@huggingface/transformers": "4.3.2",
     "@moeru/std": "catalog:",
-    "@proj-airi/http-error-shared": "workspace:*",
+    "@proj-airi/backend-shared": "workspace:*",
     "hono": "catalog:",
     "tsx": "catalog:",
     "valibot": "catalog:"

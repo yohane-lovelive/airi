@@ -1,7 +1,7 @@
 import type { DeviceFloorService } from '../../services/domain/device-floor'
 import type { HonoEnv } from '../../types/hono'
 
-import { createBadRequestError } from '@proj-airi/http-error-shared'
+import { createBadRequestError, noContent, ok } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 import { maxLength, minLength, object, pipe, regex, safeParse, string } from 'valibot'
 
@@ -32,12 +32,12 @@ export function createDeviceFloorRoutes(deviceFloorService: DeviceFloorService) 
       const parsed = safeParse(ClaimRequestSchema, await readJsonBody(c.req))
       if (!parsed.success)
         throw createBadRequestError('Invalid Request', 'INVALID_REQUEST', parsed.issues)
-      return c.json(await deviceFloorService.claim(user.id, parsed.output.deviceId))
+      return ok(c, await deviceFloorService.claim(user.id, parsed.output.deviceId))
     })
 
     .delete('/:deviceId', async (c) => {
       const user = c.get('user')!
       await deviceFloorService.release(user.id, parseDeviceId(c.req.param('deviceId')))
-      return c.body(null, 204)
+      return noContent(c)
     })
 }

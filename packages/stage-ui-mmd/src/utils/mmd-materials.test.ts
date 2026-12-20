@@ -1,4 +1,4 @@
-import type { MMDMaterialDescriptor } from '@moeru/three-mmd/materials'
+import type { MMDMaterialParameters } from '@moeru/three-mmd/materials'
 
 import { MMDPhysicalMaterial } from '@moeru/three-mmd/materials/physical'
 import { MMDToonMaterial } from '@moeru/three-mmd/materials/toon'
@@ -22,28 +22,20 @@ import {
   collectMMDMaterials,
   disposeMMDObject,
   prepareMMDMaterials,
+  recordMMDTextureNames,
   setMMDMaterialGlow,
 } from './mmd-materials'
 
-function createDescriptor(name: string, opacity = 1): MMDMaterialDescriptor {
+function createDescriptor(name: string, opacity = 1): MMDMaterialParameters {
   return {
     ambient: new Color(0.1, 0.2, 0.3),
-    diffuse: new Color(0.4, 0.5, 0.6),
-    doubleSided: false,
-    fog: true,
-    isDefaultToonTexture: true,
+    color: new Color(0.4, 0.5, 0.6),
     name,
     opacity,
-    outline: {
-      alpha: 0.35,
-      color: new Color(0.1, 0.1, 0.1),
-      visible: true,
-      width: 0.01,
-    },
     shininess: 16,
     specular: new Color(0.2, 0.3, 0.4),
     toonMap: new Texture(),
-    toonMapFileName: 'toon01.bmp',
+    transparent: opacity < 1,
   }
 }
 
@@ -156,7 +148,7 @@ describe('applyMMDRenderMode', () => {
     const { mesh, materials, slots } = createModel()
     materials[1].side = DoubleSide
     materials[1].transparent = true
-    materials[1].setSdefEnabled(false)
+    materials[1].defines = { ...materials[1].defines, MMD_USE_SDEF: 0 }
 
     applyMMDRenderMode(mesh, 'pbr')
 
@@ -164,6 +156,14 @@ describe('applyMMDRenderMode', () => {
     expect(hair.side).toBe(DoubleSide)
     expect(hair.transparent).toBe(true)
     expect(hair.defines?.MMD_USE_SDEF).toBe(0)
+  })
+
+  it('knows a material without a name by its texture file', () => {
+    const material = new MMDToonMaterial(createDescriptor(''))
+    const mesh = new Mesh(new BufferGeometry(), [material])
+    recordMMDTextureNames(mesh, { materials: [{ textureIndex: 1 }], textures: ['body.png', 'tex/kami.bmp'] })
+
+    expect(collectMMDMaterials(mesh)).toEqual([{ index: 0, kind: 'hair', label: 'Material 0', name: '' }])
   })
 
   it('keeps toon colors out of tone mapping', () => {

@@ -9,6 +9,7 @@ import JSZip from 'jszip'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { BUILT_IN_GESTURES } from '@proj-airi/stage-shared/body-motion'
 import { parseHostMessage } from '@proj-airi/stage-shared/stage-sidecar'
+import { deleteDeviceSetting, setDeviceSettingValue } from '@proj-airi/stage-shared/storage'
 import { DisplayModelFormat } from '@proj-airi/stage-ui/stores/display-models'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useStageSidecarStore } from '@proj-airi/stage-ui/stores/stage-sidecar'
@@ -30,7 +31,7 @@ import {
   unityStageStatusChanged,
   unityStageStop,
 } from '../../shared/eventa/unity-stage'
-import { UNITY_STAGE_OUTPUT_STORAGE_KEY, useUnityStageBridge, useUnityStageSwitch } from './unity-stage'
+import { UNITY_STAGE_OUTPUT_SETTING, useUnityStageBridge, useUnityStageSwitch } from './unity-stage'
 
 /** The type arguments make the context invocable, so `defineInvokeHandler` accepts it. */
 type MemoryContext = ReturnType<typeof createContext<unknown, { raw?: unknown }>>
@@ -111,7 +112,7 @@ describe('the Unity stage in the renderer', () => {
     errors = []
     order = []
     initialStatus = statusOf('stopped')
-    localStorage.removeItem(UNITY_STAGE_OUTPUT_STORAGE_KEY)
+    deleteDeviceSetting(UNITY_STAGE_OUTPUT_SETTING)
     start.mockReset().mockReturnValue(statusOf('running'))
     stop.mockReset().mockReturnValue(statusOf('stopped'))
     playVrma.mockReset().mockImplementation(payload => void gestures.push(payload))
@@ -602,7 +603,7 @@ describe('the Unity stage in the renderer', () => {
     })
 
     it('starts with the output that this device keeps', async () => {
-      localStorage.setItem(UNITY_STAGE_OUTPUT_STORAGE_KEY, 'spatial-reality-display')
+      setDeviceSettingValue(UNITY_STAGE_OUTPUT_SETTING, 'spatial-reality-display')
       const { exposed } = await mount(() => useUnityStageSwitch(async () => {}))
 
       await exposed.toggle()

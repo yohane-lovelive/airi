@@ -140,8 +140,10 @@ On 2026-12-20, the owner wanted to keep the app open all day, and each model cal
   - replies to speech that the microphone hears, also its transcription, and wake words
   - reactions to touches, and replies to the input of other apps
   - the memory work and the summary of the timeline
+  - the summary of a long chat, after a line that the character started
 - Off does not stop what the owner asks for with one action: a typed or recorded message, dictation, push to talk, and a new voice call. A call that runs at the switch ends. The result of a background task also comes, because a message asked for the task.
-- `notifyConversation` of the chat store is the gate for every notice. During the pause, it skips a notice that needs the model. `deliverReminder` then speaks its fixed text, so a reminder still comes. Speech of a cloud provider still costs for that text.
+- `deliverNotice` of the chat store is the gate for every notice of autonomous speech, missions, and watches. During the pause, it skips a notice that needs the model. `deliverReminder` then speaks its fixed text, so a reminder still comes. Speech of a cloud provider still costs for that text.
+- A card of a recipe can ask the model or report to the chat on its own timer. During the pause, it can do that only after a press of the owner on the card. Its other effects continue, for example the change of its text.
 - The switch cancels the autonomous turn in flight. A call of the memory work ends, and the pass starts no other call. The next pass goes on from there.
 - A pause keeps the count of the turns of today, so the switch does not refill the daily budget.
 - During the pause, the model refuses to start small talk, a commentary, or a watch. It tells the owner about the button.
@@ -926,7 +928,7 @@ The owner asked for this work between the steps. It is not in the step table, bu
 | MMD graphics, phase 2: the `toon`, `hybrid`, and `pbr` render modes. They add environment light, soft shadows, a rim light, ambient occlusion, and tuning for each material. | `packages/stage-ui-mmd`, `packages/stage-ui` | Done. Not checked in the desktop app yet. |
 | MMD graphics, phase 3: depth of field that keeps the head bone `頭` sharp, and chromatic aberration. Depth of field works only with a background image. | `packages/stage-ui-mmd`, `packages/stage-ui` | Done. Not checked in the desktop app yet. |
 | MMD graphics, phase 4: stage models (`.x` and PMX) and particles. | — | On hold |
-| Settings sync between devices through a self-hosted server. [ADR 2026-10-31](../../../server/docs/ai/adr/2026-10-31-settings-sync.md) has the design. API keys do not sync. | `server/apps/api`, `packages/stage-ui` | Done. Memories, recipes, and missions wait for the memory ADR. |
+| Settings sync between devices through a self-hosted server. [ADR 2026-10-31](../../../server/docs/ai/adr/2026-10-31-settings-sync.md) had the design. | `server/apps/api`, `packages/stage-ui` | Replaced on 2026-12-20 by the account sync of upstream. See [ADR 2026-12-20](2026-12-20-upstream-merge-of-the-autonomy-fork.md). |
 | A proxy for the OpenCode Go API in the web dev server. | `apps/stage-web` | Done |
 | Desktop fixes: the floating chat no longer stays empty after a side switch. The overlay windows hide the Vue DevTools button. | `apps/stage-tamagotchi` | Done |
 

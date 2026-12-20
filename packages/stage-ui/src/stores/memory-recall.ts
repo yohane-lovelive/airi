@@ -10,8 +10,8 @@ import { SERVER_URL } from '../libs/server'
 import { useMemoryStore } from './memory'
 import { useMemorySyncStore } from './memory-sync'
 
-const SEARCH_PATH = '/api/v1/memories/search'
-const EMBED_PATH = '/api/v1/memories/embed'
+const SEARCH_PATH = '/api/v1/memory-search/search'
+const EMBED_PATH = '/api/v1/memory-search/embed'
 
 const SearchResponseSchema = object({
   records: array(object({ id: string(), score: number() })),

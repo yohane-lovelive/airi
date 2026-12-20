@@ -264,14 +264,17 @@ describe('createStageSidecarHost', () => {
     })
 
     it('tells why it starts the sidecar again', async () => {
-      const { host } = createWatchedHost(['silent', 'no-ready'], { readyTimeoutMs: 5_000 })
+      const { host, launches } = createWatchedHost(['silent', 'no-ready'], { readyTimeoutMs: 5_000 })
+      // The reason shows until the next launch, which can come at once. So the test reads each published status.
+      const statuses: ElectronStageSidecarStatus[] = []
+      host.subscribe(status => statuses.push({ ...status }))
       await host.start()
 
-      await vi.waitFor(
-        () => expect(host.getStatus().lastError).toBe('Test stage sent nothing for 0.3 seconds, so AIRI starts it again.'),
-        { interval: 5, timeout: 5_000 },
-      )
-      expect(host.getStatus().state).toBe('starting')
+      await vi.waitFor(() => expect(launches).toEqual(['silent', 'no-ready']), { timeout: 4_000 })
+      expect(statuses).toContainEqual(expect.objectContaining({
+        lastError: 'Test stage sent nothing for 0.3 seconds, so AIRI starts it again.',
+        state: 'starting',
+      }))
     })
 
     it('gives an error after the last failed start', async () => {

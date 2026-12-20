@@ -5,6 +5,7 @@ import type { BrowserWindow } from 'electron'
 
 import { defineInvokeHandler } from '@moeru/eventa'
 import { electronEvents } from '@proj-airi/electron-eventa'
+import { onWindowClosed } from '@proj-airi/electron-vueuse/main'
 import { powerMonitor } from 'electron'
 
 import { electronSystemIdleSeconds } from '../../../shared/eventa'
@@ -20,7 +21,7 @@ export function createPowerMonitorService(params: { context: ReturnType<typeof c
     }
     eventEmitter.on(event, listener)
     const offBeforeQuit = onAppBeforeQuit(remove)
-    params.window.once('closed', () => {
+    onWindowClosed(params.window, () => {
       remove()
       offBeforeQuit()
     })

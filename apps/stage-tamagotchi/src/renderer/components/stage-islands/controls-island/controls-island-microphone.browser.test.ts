@@ -1,5 +1,6 @@
 import en from '@proj-airi/i18n/locales/en'
 
+import { seedDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,11 +16,17 @@ import { controlsIslandPlacementKey } from './use-controls-island-placement'
 import '@unocss/reset/tailwind.css'
 import 'virtual:uno.css'
 
-vi.mock('@proj-airi/electron-vueuse', () => ({
-  useElectronEventaContext: () => ref({ on: vi.fn(() => vi.fn()), emit: vi.fn() }),
-  useElectronEventaInvoke: () => vi.fn().mockResolvedValue(false),
-  useElectronMouseInElement: () => ({ isOutside: ref(false) }),
-}))
+vi.mock('@proj-airi/electron-vueuse', async () => {
+  const { electronControlsMenuOpen } = await import('../../../../shared/eventa')
+  return {
+    useElectronEventaContext: () => ref({ on: vi.fn(() => vi.fn()), emit: vi.fn() }),
+    // The menu window answers the open request with the item that the user chose: here, Microphone settings.
+    useElectronEventaInvoke: (event: unknown) => event === electronControlsMenuOpen
+      ? vi.fn().mockResolvedValue('open-hearing')
+      : vi.fn().mockResolvedValue(false),
+    useElectronMouseInElement: () => ({ isOutside: ref(false) }),
+  }
+})
 
 vi.mock('@moeru/eventa', async importOriginal => ({
   ...await importOriginal<typeof import('@moeru/eventa')>(),
@@ -68,14 +75,12 @@ function mountControlsIsland(options: { transitions?: boolean } = {}) {
 }
 
 beforeEach(async () => {
-  localStorage.clear()
   await page.viewport(1100, 850)
 })
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
-  localStorage.clear()
   document.documentElement.style.lineHeight = ''
 })
 
@@ -105,8 +110,8 @@ describe('controls Island microphone', () => {
   })
 
   it('turns the microphone on again and listens without a second permission request', async () => {
-    localStorage.setItem('settings/audio/input/enabled', 'true')
-    localStorage.setItem('settings/audio/input/off', 'true')
+    seedDeviceSetting('audio.input-enabled', true)
+    seedDeviceSetting('audio.input-off', true)
     const { screen, device, askPermission } = mountControlsIsland()
     const microphone = screen.getByTestId('controls-island-microphone')
     await expect.element(microphone).toHaveAttribute('aria-pressed', 'false')
@@ -154,7 +159,6 @@ describe('controls Island microphone', () => {
     const { screen, askPermission } = mountControlsIsland()
 
     await screen.getByTestId('controls-island-more').click()
-    await page.getByTestId('controls-island-hearing-controls').click()
 
     await expect.element(screen.getByTestId('hearing-config-dialog')).toBeVisible()
     expect(askPermission).not.toHaveBeenCalled()

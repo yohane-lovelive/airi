@@ -33,7 +33,7 @@ const recordings = loadRecordings(process.env.AUTONOMY_REPLAY_RECORDINGS || defa
 const mode = parse(picklist(['idle', 'commentary']), process.env.AUTONOMY_REPLAY_MODE || 'idle')
 const persona = process.env.AUTONOMY_REPLAY_PERSONA
   || 'You are AIRI, a cheerful character who lives on the owner\'s desktop and sees the owner\'s screen. Speak Japanese.'
-// Body fields for each model, for example `{"gpt-6-luna":{"reasoningEffort":"none"}}`. Each model of OpenCode Go reads
+// Body fields for each model, for example `{"gpt-6-luna":{"reasoning_effort":"none"}}`. Each model of OpenCode Go reads
 // its own reasoning field, and the provider of the app adds it from its settings.
 const requestFields = parse(record(string(), record(string(), unknown())), JSON.parse(process.env.AUTONOMY_REPLAY_REQUEST_FIELDS || '{}'))
 // The app sets no output limit. A limit keeps the cost of a run in bounds when the model does not stop.

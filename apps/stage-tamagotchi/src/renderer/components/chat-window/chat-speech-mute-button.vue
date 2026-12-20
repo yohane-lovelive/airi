@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import type { ChatHeaderButtonVariant } from './chat-header-button'
 
-import { defineInvoke } from '@moeru/eventa'
 import { useStopSpeakingButton } from '@proj-airi/stage-layouts/composables/useStopSpeakingButton'
-import { getSpeechBusContext, speechOutputGetPlaybackState } from '@proj-airi/stage-ui/services/speech/bus'
 import { DockButton } from '@proj-airi/ui'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { createPlaybackSpeakingReader } from '../../composables/playback-speaking-reader'
 import { chatHeaderButtonClass } from './chat-header-button'
 
 withDefaults(defineProps<{
@@ -16,16 +15,8 @@ withDefaults(defineProps<{
   variant: 'plain',
 })
 
-const getOutputPlaybackState = defineInvoke(getSpeechBusContext(), speechOutputGetPlaybackState)
 const { speechMuted, toggleSpeechMuted } = useStopSpeakingButton({
-  resolveSpeakingState: async () => {
-    // A BroadcastChannel round trip is normally immediate. Bound the
-    // analytics-only lookup so a reloading output renderer cannot stall mute.
-    const state = await getOutputPlaybackState(undefined, {
-      signal: AbortSignal.timeout(1000),
-    })
-    return state.speaking
-  },
+  resolveSpeakingState: createPlaybackSpeakingReader(),
 })
 const { t } = useI18n()
 const label = computed(() => speechMuted.value ? t('stage.speech-output.unmute') : t('stage.speech-output.mute'))
@@ -50,7 +41,7 @@ const label = computed(() => speechMuted.value ? t('stage.speech-output.unmute')
     :aria-pressed="speechMuted"
     @click="toggleSpeechMuted"
   >
-    <div v-if="speechMuted" class="i-solar:volume-cross-bold-duotone" />
-    <div v-else class="i-solar:volume-loud-bold-duotone" />
+    <div v-if="speechMuted" class="i-mingcute:volume-off-line" />
+    <div v-else class="i-mingcute:volume-line" />
   </button>
 </template>

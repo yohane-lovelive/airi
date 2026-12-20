@@ -25,8 +25,9 @@ function textReply(text: string) {
 /** The provider is the boundary. The fake records each request and answers with the next reply. */
 function setup(replies: (() => Response)[], options: Partial<Parameters<typeof createAppSpeaker>[0]> = {}) {
   const requests: WireRequest[] = []
-  const fetch: typeof globalThis.fetch = async (url, init) => {
-    requests.push({ url: String(url), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) })
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init)
+    requests.push({ url: request.url, headers: request.headers, body: await request.json() as WireRequest['body'] })
     return (replies[requests.length - 1] ?? replies.at(-1)!)()
   }
   const speaker = createAppSpeaker({ connection, providerId: 'opencode-go', persona: 'You are AIRI.', fetch, ...options })
@@ -144,7 +145,7 @@ describe('createAppSpeaker', () => {
   })
 
   it('adds the request fields of the model to the body, so reasoning can be off as in the app', async () => {
-    const { speaker, requests } = setup([() => textReply('Nice!')], { requestFields: { reasoningEffort: 'none' } })
+    const { speaker, requests } = setup([() => textReply('Nice!')], { requestFields: { reasoning_effort: 'none' } })
 
     await speaker.speak({ at: AT, notice: 'Mode: commentary', images: [] })
 

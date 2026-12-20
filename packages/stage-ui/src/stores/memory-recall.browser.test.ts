@@ -1,10 +1,10 @@
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { prefixStorage } from 'unstorage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 
 import { storage } from '../database/storage'
 import { useAuthStore } from './auth'
-import { useFeatureFlagsStore } from './feature-flags'
 import { useMemoryStore } from './memory'
 import { useMemoryRecallStore } from './memory-recall'
 
@@ -19,18 +19,23 @@ const records = prefixStorage(storage, 'memory')
 
 /** Other stores, for example the feature flags, also call the server. Only the search calls count here. */
 function searchCalls() {
-  return authedFetch.mock.calls.filter(([url]) => String(url).endsWith('/api/v1/memories/search'))
+  return authedFetch.mock.calls.filter(([url]) => String(url).endsWith('/api/v1/memory-search/search'))
 }
 
 /** Answers the search route with `answer`, and every other route with 404. */
 function answerSearch(answer: () => Response) {
-  authedFetch.mockImplementation(async url => String(url).endsWith('/api/v1/memories/search') ? answer() : new Response(null, { status: 404 }))
+  authedFetch.mockImplementation(async url => String(url).endsWith('/api/v1/memory-search/search') ? answer() : new Response(null, { status: 404 }))
 }
+
+// The sync of the memories has its own tests. Here it only turns the feature on.
+const sync = reactive({ active: false, lastSyncedAt: undefined as number | undefined })
+vi.mock('./memory-sync', () => ({ useMemorySyncStore: () => sync }))
 
 describe('memory recall store', () => {
   let pinia: ReturnType<typeof createPinia>
 
   beforeEach(async () => {
+    sync.active = false
     await records.clear()
     authedFetch.mockReset()
     answerSearch(() => new Response(null, { status: 404 }))
@@ -62,7 +67,7 @@ describe('memory recall store', () => {
 
   it('asks the server while the memory sync runs, and falls back on a 503', async () => {
     useAuthStore().user = { id: 'user-1', name: 'user-1', email: 'user-1@example.test', emailVerified: true, createdAt: new Date(), updatedAt: new Date() }
-    useFeatureFlagsStore().setPreference('memory-sync', true)
+    sync.active = true
     const { cat } = await remember()
     answerSearch(() => Response.json({ records: [{ id: cat.id, score: 0.8 }] }))
 
@@ -81,8 +86,8 @@ describe('memory recall store', () => {
     await expect(useMemoryRecallStore().embedTexts(['ラーメン'], signal)).rejects.toThrow()
 
     useAuthStore().user = { id: 'user-1', name: 'user-1', email: 'user-1@example.test', emailVerified: true, createdAt: new Date(), updatedAt: new Date() }
-    useFeatureFlagsStore().setPreference('memory-sync', true)
-    authedFetch.mockImplementation(async url => String(url).endsWith('/api/v1/memories/embed') ? Response.json({ records: [{ embedding: [1, 0] }] }) : new Response(null, { status: 404 }))
+    sync.active = true
+    authedFetch.mockImplementation(async url => String(url).endsWith('/api/v1/memory-search/embed') ? Response.json({ records: [{ embedding: [1, 0] }] }) : new Response(null, { status: 404 }))
 
     expect(await useMemoryRecallStore().embedTexts(['ラーメン'], signal)).toEqual([[1, 0]])
   })

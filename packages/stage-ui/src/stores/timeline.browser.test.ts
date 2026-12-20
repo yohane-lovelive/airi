@@ -26,7 +26,6 @@ function createStore() {
 
 describe('useTimelineStore', () => {
   beforeEach(async () => {
-    localStorage.removeItem('automatic-response/enabled')
     await timelineRepo.clear()
     generate.mockClear()
   })

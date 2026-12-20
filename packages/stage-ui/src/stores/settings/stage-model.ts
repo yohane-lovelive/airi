@@ -1,7 +1,9 @@
+import type { DisplayModelSettingsScope } from '@proj-airi/stage-shared/storage'
 import type {} from 'pinia-plugin-synced'
 
 import type { DisplayModel } from '../display-models'
 
+import { setActiveDisplayModelForSettings } from '@proj-airi/stage-shared/storage'
 import { refManualReset, useEventListener } from '@vueuse/core'
 import { defineStore, getActivePinia, storeToRefs } from 'pinia'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
@@ -14,6 +16,15 @@ type BuiltInStageModelRenderer = Exclude<StageModelRenderer, 'godot' | 'unity'>
 /** A sidecar window draws the character. Its lifecycle decides the renderer, so a model change must not replace it. */
 function isSidecarRenderer(renderer: StageModelRenderer) {
   return renderer === 'godot' || renderer === 'unity'
+}
+
+/** The settings group that each built-in renderer reads. A renderer without settings has no entry. */
+const settingsScopeByRenderer: Partial<Record<NonNullable<BuiltInStageModelRenderer>, DisplayModelSettingsScope>> = {
+  live2d: 'live2d',
+  vrm: 'three',
+  mmd: 'mmd',
+  spine: 'spine',
+  tachie: 'tachie',
 }
 
 const useStageModelSelectionStore = defineStore('settings-stage-model-selection', () => {
@@ -196,6 +207,12 @@ export const useSettingsStageModel = defineStore('settings-stage-model', () => {
     }
 
     const builtInRenderer = resolveBuiltInStageModelRenderer(model)
+
+    // The renderer reads the settings of this model from its first frame. Select them before
+    // the refs publish the model.
+    const settingsScope = builtInRenderer ? settingsScopeByRenderer[builtInRenderer] : undefined
+    if (settingsScope)
+      setActiveDisplayModelForSettings(settingsScope, model.id)
 
     // Browser startup consumes the one-time legacy reset before these refs publish.
     // Direct ThreeScene routes mount from the refs and cannot start with stale identity state.

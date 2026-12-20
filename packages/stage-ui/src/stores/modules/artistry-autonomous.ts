@@ -1,4 +1,4 @@
-import type { Message } from '@xsai/shared-chat'
+import type { Message } from '@proj-airi/core-agent'
 
 import { defineInvoke, defineInvokeEventa } from '@moeru/eventa'
 import { createContext } from '@moeru/eventa/adapters/electron/renderer'
@@ -9,22 +9,21 @@ import { defineStore } from 'pinia'
 import { ref, toRaw } from 'vue'
 import { toast } from 'vue-sonner'
 
-import { useAnalytics } from '../../composables/use-analytics'
 import { useLLM } from '../ai/chat-llm/llm'
 import { useBackgroundStore } from '../background'
+import { useCharacterRuntimeConfig } from '../character/runtime-config'
 import { useChatSessionStore } from '../chat/session-store'
 import { useProviderStore } from '../providers/provider'
 import { useAiriCardStore } from './airi-card'
-import { useArtistryStore } from './artistry'
 
 const artistLog = import.meta.env.DEV ? console.info.bind(console, '[AutonomousArtist]') : () => {}
 
 export const useAutonomousArtistryStore = defineStore('artistry-autonomous', () => {
   const cardStore = useAiriCardStore()
   const backgroundStore = useBackgroundStore()
-  const artistryStore = useArtistryStore()
   const providersStore = useProviderStore()
   const chatSessionStore = useChatSessionStore()
+  const runtimeConfig = useCharacterRuntimeConfig()
   const llm = useLLM()
 
   const isProcessing = ref(false)
@@ -54,35 +53,36 @@ export const useAutonomousArtistryStore = defineStore('artistry-autonomous', () 
       artistLog('Skipping task: Already processing another task.')
       return
     }
-    const [cardId] = chatSessionStore.characterMembersOf(targetSessionId)
-    const activeCard = cardId ? cardStore.getCard(cardId) : undefined
-    const artistry = activeCard?.extensions?.airi?.modules?.artistry
+    const resolved = runtimeConfig.resolveForSession(targetSessionId)
+    const cardId = resolved?.characterId
+    const targetCard = resolved?.card
+    const artistry = resolved?.artistry
     const autonomousEnabled = artistry?.autonomousEnabled ?? false
     const target = targetOverride || artistry?.autonomousTarget || 'user'
 
     artistLog('Triggered runArtistTask. State:', {
       cardId,
-      cardName: activeCard?.name,
+      cardName: targetCard?.name,
       autonomousEnabled,
       target,
     })
 
-    if (!cardId || !activeCard || !artistry || !autonomousEnabled) {
+    if (!cardId || !targetCard || !artistry || !autonomousEnabled) {
       return
     }
 
-    const threshold = artistry.autonomousThreshold ?? 70
+    const threshold = artistry.autonomousThreshold
 
     isProcessing.value = true
     artistLog('Starting analysis task...', { threshold, cardId, target })
 
     try {
-      const selection = cardStore.getModules(cardId).consciousness
+      const selection = resolved.consciousness
       const rendering = {
-        model: artistry.model || artistryStore.activeModel,
-        provider: artistry.provider || artistryStore.activeProvider,
-        options: cloneDeep(artistry.options || artistryStore.providerOptions),
-        globals: cloneDeep(artistryStore.artistryGlobals),
+        model: artistry.model,
+        provider: artistry.provider,
+        options: cloneDeep(artistry.options),
+        globals: cloneDeep(artistry.globals),
       }
       // 0. Guard: If the text is empty, skip analysis (Director cannot analyze silence)
       if (!inputText || inputText.trim() === '') {
@@ -101,7 +101,7 @@ Manifestation is warranted for:
 - Narrative actions that would look stunning as a manga/anime scene
 - Changes in the character's clothing or appearance
 
-Character Personality: ${activeCard.personality}
+Character Personality: ${targetCard.personality}
 
 Output EXACTLY this JSON format and nothing else:
 {
@@ -118,7 +118,7 @@ Manifestation is warranted for:
 - Narrative actions that would look stunning as a manga/anime scene
 - Changes in the character's clothing or appearance
 
-Character Personality: ${activeCard.personality}
+Character Personality: ${targetCard.personality}
 
 Output EXACTLY this JSON format and nothing else:
 {
@@ -175,12 +175,6 @@ LATEST ${target === 'assistant' ? 'COMPANION RESPONSE' : 'USER INPUT'}:
       }
 
       // 2. Call LLM (Non-streaming for structured data)
-      // Bypasses the chat orchestrator's llm_request_* funnel — emit a
-      // dedicated event so Director LLM cost is separable from chat.
-      useAnalytics().trackAutonomousGenerateText({
-        model: modelId,
-        reason: target,
-      })
       let responseText = ''
       await llm.stream(modelId, chatProvider, { turns: chatMessagesToTurns(messages) }, {
         // The director answers with JSON and calls no tools.

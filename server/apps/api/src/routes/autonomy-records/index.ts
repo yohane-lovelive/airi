@@ -1,6 +1,7 @@
 import type { AutonomyRecordService } from '../../services/domain/autonomy-records'
 import type { HonoEnv } from '../../types/hono'
 
+import { noContent, ok } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 
 import { authGuard } from '../../middlewares/auth'
@@ -13,18 +14,18 @@ export function createAutonomyRecordRoutes(autonomyRecordService: AutonomyRecord
 
     .get('/', async (c) => {
       const user = c.get('user')!
-      return c.json(await autonomyRecordService.list(user.id))
+      return ok(c, await autonomyRecordService.list(user.id))
     })
 
     .put('/:id', async (c) => {
       const user = c.get('user')!
       const fields = parsePushRequest(await readJsonBody(c.req))
-      return c.json(await autonomyRecordService.push(user.id, parseDocumentId(c.req.param('id')), fields))
+      return ok(c, await autonomyRecordService.push(user.id, parseDocumentId(c.req.param('id')), fields))
     })
 
     .delete('/:id', async (c) => {
       const user = c.get('user')!
       await autonomyRecordService.remove(user.id, parseDocumentId(c.req.param('id')), parseDeleteRevision(c.req.query()))
-      return c.body(null, 204)
+      return noContent(c)
     })
 }

@@ -2,7 +2,7 @@ import type { McpToolRuntime } from '../../tools/mcp'
 import type { WebSearchProvider } from '../../tools/web-search'
 
 import { initiativeTimeFrom } from '@proj-airi/core-agent'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { defineDeviceSetting, defineProfileSetting, useDeviceSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { clamp } from 'es-toolkit'
 import { defineStore } from 'pinia'
 import { computed, shallowRef, watch } from 'vue'
@@ -20,6 +20,15 @@ export const WEB_SEARCH_LIMITS = {
 /** The tool of the `ddg-search` server that the README shows for `mcp.json`. */
 const DEFAULT_MCP_SEARCH_TOOL = 'ddg-search::search'
 
+// The settings that this module reads and writes.
+defineProfileSetting('web-search', 'enabled', { syncGroup: 'preferences' })
+defineProfileSetting('web-search', 'provider', { syncGroup: 'providers' })
+defineProfileSetting('web-search', 'api-key', { syncGroup: 'providers', secret: true })
+defineProfileSetting('web-search', 'deepseek-api-key', { syncGroup: 'providers', secret: true })
+defineDeviceSetting('web-search', 'autonomous-per-day')
+defineDeviceSetting('web-search', 'autonomous-usage')
+defineDeviceSetting('web-search', 'mcp-tool-name')
+
 /**
  * Device-local search credentials and tool-prompt lifecycle for the selected service.
  *
@@ -33,16 +42,16 @@ const DEFAULT_MCP_SEARCH_TOOL = 'ddg-search::search'
 export const useWebSearchStore = defineStore('web-search', () => {
   const toolsetPromptsStore = useLlmToolsetPromptsStore()
 
-  const enabled = useLocalStorageManualReset<boolean>('settings/web-search/enabled', false)
-  const apiKey = useLocalStorageManualReset<string>('settings/web-search/api-key', '')
-  const provider = useLocalStorageManualReset<WebSearchProvider>('settings/web-search/provider', 'tavily')
-  const deepSeekApiKey = useLocalStorageManualReset<string>('settings/web-search/deepseek-api-key', '')
-  const autonomousPerDay = useLocalStorageManualReset<number>('settings/web-search/autonomous-per-day', WEB_SEARCH_LIMITS.defaultAutonomousPerDay)
+  const enabled = useProfileSetting<boolean>('web-search.enabled', false)
+  const apiKey = useProfileSetting<string>('web-search.api-key', '')
+  const provider = useProfileSetting<WebSearchProvider>('web-search.provider', 'tavily')
+  const deepSeekApiKey = useProfileSetting<string>('web-search.deepseek-api-key', '')
+  const autonomousPerDay = useDeviceSetting<number>('web-search.autonomous-per-day', WEB_SEARCH_LIMITS.defaultAutonomousPerDay)
   /** The searches of the local day. The device keeps them, so a restart does not start the count again. */
-  const autonomousUsage = useLocalStorageManualReset<{ day: string, count: number }>('settings/web-search/autonomous-usage', { day: '', count: 0 })
+  const autonomousUsage = useDeviceSetting<{ day: string, count: number }>('web-search.autonomous-usage', () => ({ day: '', count: 0 }))
 
   /** The MCP tool that answers searches. `mcp.json` belongs to this device, so the name does too. */
-  const mcpToolName = useLocalStorageManualReset<string>('settings/web-search/mcp-tool-name', DEFAULT_MCP_SEARCH_TOOL)
+  const mcpToolName = useDeviceSetting<string>('web-search.mcp-tool-name', DEFAULT_MCP_SEARCH_TOOL)
   // Only the desktop app gives this. The web app has no MCP runtime, so it offers no `mcp` service.
   const mcpCallTool = shallowRef<McpToolRuntime['callTool']>()
   const mcpAvailable = computed(() => mcpCallTool.value !== undefined)

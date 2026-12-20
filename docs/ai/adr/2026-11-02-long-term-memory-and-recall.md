@@ -61,7 +61,7 @@ Step M2a built the sync as follows.
 
 `recallMemories({ query, personaId, limit })` returns the best entries for a query, best first. The card's own entries and the general entries take part.
 
-- With the sync on and the server ready, it calls `POST /api/v1/memories/search`. The server answers with entry ids and scores. The client reads the entries from its local copy.
+- With the sync on and the server ready, it calls `POST /api/v1/memory-search/search`. The server answers with entry ids and scores. The client reads the entries from its local copy.
 - Entries that changed on the device after the last sync are not on the server yet. The client also scores them by character pairs and puts them after the server results.
 - On a server error, or after 1.5 seconds, it recalls by character pairs.
 - The interface reports which mode answered, so the inspector and IO traces show it.
@@ -90,7 +90,7 @@ Step M2b built the recall as follows.
 
 - The `recall` speech type recalls entries for the current topic and the scene. Code puts one of them into the situation block.
 - The small-talk seeds recall entries for the current topic, not only the newest entries.
-- The topic similarity of step 2b-2a compares topic labels by their vectors. It calls `POST /api/v1/memories/embed`. The client keeps the vectors of recent labels, so a label is embedded once.
+- The topic similarity of step 2b-2a compares topic labels by their vectors. It calls `POST /api/v1/memory-search/embed`. The client keeps the vectors of recent labels, so a label is embedded once.
 - Without the server, each reader uses character pairs, as today.
 
 Step M3 built the autonomous readers as follows.
@@ -112,7 +112,7 @@ Step M3 built the autonomous readers as follows.
 Step M4a built the floor as follows.
 
 - A row in PostgreSQL keeps the holder of each account. One conditional upsert gives the floor to the first device, keeps it for the holder, and moves it after 30 seconds without a heartbeat.
-- The device id is a random UUID in `localStorage`. It is not in the allow list of the settings sync, so it stays on the device.
+- The device id is a random UUID in a device setting, so no sync sends it.
 - `useDeviceFloorStore()` sends a heartbeat every 10 seconds from the leader, and gives the floor up on `pagehide`. The initiative runner and the watch runner run only on the device that holds the floor.
 - The synced runtime ends on `pagehide` before the store hears it, so the store keeps the last leadership that the runtime reported.
 - The floor is in use while the memory sync is active. Without an answer of the server for 30 seconds, the device acts as the holder. The ADR did not say what a device does without the server. The owner uses one device at a time, so a server outage must not keep the character quiet.
@@ -129,7 +129,7 @@ Step M4b built the sync as follows. [Server ADR 2026-11-03](../../../server/docs
 - A document has a `kind` and a `record`. The server checks only the kind and the size. The client checks each record with a Valibot schema, and refuses one whose id does not match its document.
 - A lost conflict drops the local side. A copy of a reminder would remind the owner twice. Only the device with the floor changes a running reminder, so a conflict needs two edits in Settings at the same time.
 - The mission runner delivers reminders only on the device that holds the floor. The memory sync turns this sync and the floor on together, so two devices never deliver one reminder.
-- `useLeaderDocumentSync` runs the sync loop of memories and of these records on the leader, so the two stores share one loop.
+- `useLeaderDocumentSync` runs the sync loop of these records on the leader. Since 2026-12-20, the memories use the sync of upstream, see [ADR 2026-12-20](2026-12-20-upstream-merge-of-the-autonomy-fork.md).
 
 ### Owner profile and memory work
 

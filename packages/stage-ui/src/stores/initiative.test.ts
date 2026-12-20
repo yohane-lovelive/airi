@@ -1,6 +1,5 @@
-// @vitest-environment jsdom
-
 import { commentaryIntervalFactor } from '@proj-airi/core-agent'
+import { seedDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 
@@ -8,7 +7,6 @@ import { useInitiativeStore } from './initiative'
 
 describe('initiative store', () => {
   beforeEach(() => {
-    localStorage.clear()
     setActivePinia(createPinia())
   })
 
@@ -34,8 +32,8 @@ describe('initiative store', () => {
   })
 
   it('keeps a stored interval inside the limits of Settings', () => {
-    localStorage.setItem('initiative/small-talk-interval-minutes', '0')
-    localStorage.setItem('initiative/commentary-interval-seconds', '9999')
+    seedDeviceSetting('initiative.small-talk-interval-minutes', 0)
+    seedDeviceSetting('initiative.commentary-interval-seconds', 9999)
     const store = useInitiativeStore()
 
     expect(store.settingsAt(0, { smallTalk: true }).modes?.idle?.boredomIntervalMs).toBe(60_000)

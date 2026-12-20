@@ -7,16 +7,16 @@ Standalone authentication and identity application for Project AIRI.
 - Better Auth session, social login, magic-link, password, and OIDC flows.
 - `/api/auth/*`, `/auth/*`, and authentication discovery endpoints.
 - Auth-owned Redis configuration, transactional email, and auth telemetry.
-- Calling the resource API over the deployment's private network before deleting business data.
+- Zero-trust internal endpoints (`/internal/auth/session` and `/internal/auth/delete-account`) called by Resource API.
 
 ## Code layout
 
 The runtime is intentionally flat. Its main boundaries are:
 
 - `auth.ts`: Better Auth configuration and identity lifecycle hooks.
-- `routes.ts`: the complete public Auth HTTP surface and request authentication.
+- `routes.ts`: the public Auth HTTP surface and signed `/internal/auth/*` routes.
+- `internal-account-deletion.ts`: authoritative fresh-session verification, social OAuth revocation, `user.deleted` event publishing, and user deletion.
 - `server.ts`: dependency composition, health checks, and process lifecycle.
-- `resource-api.ts`: the single private Auth-to-resource-API boundary.
 - `rate-limit.ts` and `otel.ts`: cross-route operational policies.
 - `email.ts` and `oidc-jwt-bearer.ts`: substantial external integration modules.
 
@@ -26,10 +26,10 @@ Auth schema-generation wiring is isolated under `src/tooling`.
 
 ## Account deletion
 
-`POST /api/auth/delete-account` accepts `{ "confirm": true }` after the client confirms permanent deletion.
-It requires an authoritative session created within the last five minutes and returns `{ "success": true, "message": "User deleted" }` without email confirmation.
-On `SESSION_NOT_FRESH`, the client must request sign-in again.
-The existing `/api/auth/delete-user` email flow is unchanged. See [deletion policy and rollout](../../docs/ai/adr/2026-10-10-account-deletion-confirmation.md).
+Clients call `POST /api/v1/account/delete` on Resource API with `{ "confirm": true }`.
+Resource API enforces subscription checks first, then calls signed `POST /internal/auth/delete-account` on Auth.
+Auth requires an authoritative session created within the last five minutes, revokes social OAuth grants, publishes `user.deleted` to Redis Streams, deletes the user and sessions, and returns expired session cookies.
+On `SESSION_NOT_FRESH`, the client requests sign-in again. See [account deletion orchestration ADR](../../docs/ai/adr/2026-12-02-account-deletion-orchestration.md).
 
 ## Run locally
 
@@ -37,7 +37,7 @@ The existing `/api/auth/delete-user` email flow is unchanged. See [deletion poli
 pnpm -F @proj-airi/auth-server dev
 ```
 
-The service reads `.env.local` from this directory. `PUBLIC_URL` is the public issuer origin presented through Caddy; `RESOURCE_SERVER_URL` is the private resource API used for internal calls.
+The service reads `.env.local` from this directory. `PUBLIC_URL` is the public issuer origin presented through Caddy. Auth makes no runtime HTTP calls to Resource API.
 
 To run PostgreSQL, Redis, the resource API, and Auth together from the repository root:
 
@@ -46,8 +46,9 @@ pnpm dev:backend
 ```
 
 `server/docker-compose.yaml` exposes only the local Caddy gateway on `http://localhost:6112`; API and Auth
-stay on its private network. The internal `/internal/*` boundary has no
-application token, and Caddy rejects that path at the public edge.
+stay on its private network. Auth verifies `/internal/auth/*` requests from Resource API
+against `INTERNAL_AUTH_PUBLIC_JWKS`, publishes `user.deleted` and `user.signed_up` to Redis
+Streams, and Caddy also rejects `/internal/*` at the public edge.
 
 ## Native Google sign-in
 
@@ -85,10 +86,37 @@ command, `/readyz` healthcheck, and watch patterns.
 
 Set `PUBLIC_URL` to this service's canonical public issuer URL, and make the
 Resource API's `AUTH_SERVER_URL` exactly the same value. Set
-`RESOURCE_SERVER_URL` from the Resource API's Railway private domain; do not
-run shared database migrations from Auth. See
+`INTERNAL_AUTH_PUBLIC_JWKS` to verify signed `/internal/auth/*` calls from
+Resource API; do not run shared database migrations from Auth. See
 [`server/README.md`](../../README.md#railway-deployment) for the complete
 service contract.
+
+### Rotate `BETTER_AUTH_SECRET`
+
+Better Auth uses the secret in two ways:
+
+- It signs session cookies, bearer session tokens, OAuth state, and email verification tokens with the current secret only.
+- It encrypts the JWKS private keys in `jwks.private_key`. OIDC access tokens are signed with these keys.
+
+A rotation signs out every cookie and bearer session, and it invalidates unused verification links. OIDC refresh tokens stay valid.
+
+Do not only replace `BETTER_AUTH_SECRET`. Then Better Auth cannot decrypt the JWKS private keys, and OIDC sign-in fails. Use `BETTER_AUTH_SECRETS` instead. It holds `<version>:<secret>` pairs, and the first pair is the current secret.
+
+Better Auth reads `BETTER_AUTH_SECRETS` from the environment itself, so a rotation needs no code.
+
+Steps:
+
+1. Generate a secret: `openssl rand -base64 32`.
+2. Set `BETTER_AUTH_SECRETS=2:<new secret>`. Keep the old value in `BETTER_AUTH_SECRET`, so Better Auth can still read the current JWKS keys. Deploy.
+3. Expire the current JWKS keys: `UPDATE jwks SET expires_at = now() WHERE expires_at IS NULL OR expires_at > now();`
+4. Sign in once. The jwt plugin signs with the newest key only. The newest key is expired, so the plugin creates a key under the new secret.
+5. Give the old keys one more hour: `UPDATE jwks SET expires_at = now() + interval '1 hour' WHERE id IN (<old key ids>);`. The plugin still signs with the new key, because it picks the newest key by creation time. The Auth service's own JWT check (`oidc-jwt-bearer.ts`) skips expired keys, so without this step it rejects access tokens that the old keys signed.
+6. Set `BETTER_AUTH_SECRET` to the new secret and deploy. No stored value needs the old secret now.
+7. After the hour, delete the old keys. Access tokens live one hour, so no valid token uses them.
+
+The JWKS endpoint keeps expired keys for 30 days. Until step 7, someone with the old secret and database access can still read the old private keys.
+
+Keep `BETTER_AUTH_SECRETS` after the rotation. New keys use its versioned format, and Better Auth reads that format only when `BETTER_AUTH_SECRETS` is set. For the next rotation, put the new pair first, for example `3:<newer secret>,2:<new secret>`.
 
 ## Do not use it for
 

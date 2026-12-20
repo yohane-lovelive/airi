@@ -1,6 +1,7 @@
 import type { Vector3 } from 'three'
 
-import { useBroadcastChannel, useLocalStorage } from '@vueuse/core'
+import { defineDeviceSetting, deleteDeviceSetting, getDeviceSettingValue, useDeviceSetting, useModelScopedSetting } from '@proj-airi/stage-shared/storage'
+import { useBroadcastChannel } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 
@@ -8,6 +9,13 @@ import defaultSkyBoxSrc from '../components/Environment/assets/sky_linekotsi_23_
 
 import { DEFAULT_CAMERA_POSITION, useThreeCamera } from './camera'
 import { supportedControl, useThreeViewControl } from './view-control'
+
+// The settings that this module reads and writes.
+defineDeviceSetting('three', 'max-fps')
+defineDeviceSetting('three', 'body-motion')
+defineDeviceSetting('three', 'multisampling')
+defineDeviceSetting('three', 'render-scale')
+defineDeviceSetting('three', 'last-committed-model-id')
 
 // TODO: this is for future type injection features
 // TODO: make a separate type.ts
@@ -83,11 +91,11 @@ let vrmViewUpdateMessageSequence = 0
 const { modelOffset, set: setViewControl } = useThreeViewControl()
 const { cameraDistance, cameraFOV, cameraPosition } = useThreeCamera()
 
-const modelRotationY = useLocalStorage('settings/stage-ui-three/modelRotationY', 0)
-const trackingMode = useLocalStorage<TrackingMode>('settings/stage-ui-three/trackingMode', 'none')
+const modelRotationY = useModelScopedSetting('three', 'stage-ui-three.modelRotationY', 0)
+const trackingMode = useModelScopedSetting<TrackingMode>('three', 'stage-ui-three.trackingMode', 'none')
 /** Breath, sway, a neck that follows the gaze, and nods, over the idle clip. Off by default. */
-const bodyMotionEnabled = useLocalStorage('settings/stage-ui-three/body-motion', false)
-const maxFps = useLocalStorage('settings/stage-ui-three/max-fps', 0)
+const bodyMotionEnabled = useDeviceSetting('three.body-motion', false)
+const maxFps = useDeviceSetting('three.max-fps', 0)
 
 export const useModelStore = defineStore('modelStore', () => {
   const { post, data } = useBroadcastChannel<BroadcastChannelEvents, BroadcastChannelEvents>({ name: 'airi-stores-stage-ui-three-vrm' })
@@ -143,9 +151,18 @@ export const useModelStore = defineStore('modelStore', () => {
 
   // === Model identity ===
   // The display model ID is stable across application restarts. Runtime URLs are not.
-  const lastCommittedModelId = useLocalStorage('settings/stage-ui-three/lastModelId', '')
+  // This is the model in the scene now. It decides if a load replaces another model, so it
+  // is one value for the renderer and not a setting of a model.
+  const lastCommittedModelId = useDeviceSetting('three.last-committed-model-id', '')
+  /**
+   * The model that owns the stored view of the active model settings.
+   *
+   * It is empty until the first load of a model stores a view. The unscoped key held the
+   * model of the stored view in releases before per-model settings.
+   */
+  const savedViewModelId = useModelScopedSetting('three', 'stage-ui-three.lastModelId', '')
   /** The storage key from releases that used runtime URLs as model identity. */
-  const legacyLastCommittedModelSrcStorageKey = 'settings/stage-ui-three/lastModelSrc'
+  const legacyLastCommittedModelSrcStorageKey = defineDeviceSetting('three', 'legacy-last-model-src')
 
   /**
    * Clears model identity from releases that stored only a runtime URL.
@@ -154,31 +171,33 @@ export const useModelStore = defineStore('modelStore', () => {
    * The first VRM load after this reset establishes the stable model ID for later starts.
    */
   function resetLegacyModelIdentity() {
-    const legacyModelSrc = window.localStorage.getItem(legacyLastCommittedModelSrcStorageKey)
+    const legacyModelSrc = getDeviceSettingValue<string>(legacyLastCommittedModelSrcStorageKey)
     if (!legacyModelSrc)
       return
 
     lastCommittedModelId.value = ''
-    window.localStorage.removeItem(legacyLastCommittedModelSrcStorageKey)
+    savedViewModelId.value = ''
+    deleteDeviceSetting(legacyLastCommittedModelSrcStorageKey)
   }
 
   // === Model lifecycle / bootstrap ===
   // These values are recalculated from the currently bound model instance whenever
   // a new bootstrap payload is committed into the scene.
-  const modelSize = useLocalStorage('settings/stage-ui-three/modelSize', { x: 0, y: 0, z: 0 })
-  const modelOrigin = useLocalStorage('settings/stage-ui-three/modelOrigin', { x: 0, y: 0, z: 0 })
-  const eyeHeight = useLocalStorage('settings/stage-ui-three/eyeHeight', 0)
+  const modelSize = useModelScopedSetting('three', 'stage-ui-three.modelSize', { x: 0, y: 0, z: 0 })
+  const modelOrigin = useModelScopedSetting('three', 'stage-ui-three.modelOrigin', { x: 0, y: 0, z: 0 })
+  const eyeHeight = useModelScopedSetting('three', 'stage-ui-three.eyeHeight', 0)
 
   // === View state ===
   /** current runtime pose. may be recalculated when a new model bootstrap is applied. */
-  const lookAtTarget = useLocalStorage('settings/stage-ui-three/lookAtTarget', { x: 0, y: 0, z: 0 })
+  const lookAtTarget = useModelScopedSetting('three', 'stage-ui-three.lookAtTarget', { x: 0, y: 0, z: 0 })
 
   function resetModelStore() {
     scenePhase.value = 'pending'
     sceneTransactionDepth.value = 0
 
     lastCommittedModelId.value = ''
-    window.localStorage.removeItem(legacyLastCommittedModelSrcStorageKey)
+    savedViewModelId.value = ''
+    deleteDeviceSetting(legacyLastCommittedModelSrcStorageKey)
     modelSize.value = { x: 0, y: 0, z: 0 }
     modelOrigin.value = { x: 0, y: 0, z: 0 }
     modelRotationY.value = 0
@@ -193,9 +212,9 @@ export const useModelStore = defineStore('modelStore', () => {
   }
 
   // === Environment / lighting / render settings ===
-  const directionalLightPosition = useLocalStorage('settings/stage-ui-three/scenes/scene/directional-light/position', { x: 0, y: 0, z: -1 })
-  const directionalLightTarget = useLocalStorage('settings/stage-ui-three/scenes/scene/directional-light/target', { x: 0, y: 0, z: 0 })
-  const directionalLightRotation = useLocalStorage('settings/stage-ui-three/scenes/scene/directional-light/rotation', { x: 0, y: 0, z: 0 })
+  const directionalLightPosition = useModelScopedSetting('three', 'stage-ui-three.scenes.scene.directional-light.position', { x: 0, y: 0, z: -1 })
+  const directionalLightTarget = useModelScopedSetting('three', 'stage-ui-three.scenes.scene.directional-light.target', { x: 0, y: 0, z: 0 })
+  const directionalLightRotation = useModelScopedSetting('three', 'stage-ui-three.scenes.scene.directional-light.rotation', { x: 0, y: 0, z: 0 })
   // TODO: Manual directional light intensity will not work for other
   //       scenes with different lighting setups. But since the model
   //       is possible to have MeshToonMaterial, and MeshBasicMaterial
@@ -208,25 +227,25 @@ export const useModelStore = defineStore('modelStore', () => {
   //             harsh shadows and bright highlights.
   // REVIEW: This is a temporary solution, and will be replaced with
   //         a more flexible lighting system in the future.
-  const directionalLightIntensity = useLocalStorage('settings/stage-ui-three/scenes/scene/directional-light/intensity', 2.02)
+  const directionalLightIntensity = useModelScopedSetting('three', 'stage-ui-three.scenes.scene.directional-light.intensity', 2.02)
   // TODO: color are the same
-  const directionalLightColor = useLocalStorage('settings/stage-ui-three/scenes/scene/directional-light/color', '#fffbf5')
+  const directionalLightColor = useModelScopedSetting('three', 'stage-ui-three.scenes.scene.directional-light.color', '#fffbf5')
 
-  const hemisphereSkyColor = useLocalStorage('settings/stage-ui-three/scenes/scene/hemisphere-light/sky-color', '#FFFFFF')
-  const hemisphereGroundColor = useLocalStorage('settings/stage-ui-three/scenes/scene/hemisphere-light/ground-color', '#222222')
-  const hemisphereLightIntensity = useLocalStorage('settings/stage-ui-three/scenes/scene/hemisphere-light/intensity', 0.4)
+  const hemisphereSkyColor = useModelScopedSetting('three', 'stage-ui-three.scenes.scene.hemisphere-light.sky-color', '#FFFFFF')
+  const hemisphereGroundColor = useModelScopedSetting('three', 'stage-ui-three.scenes.scene.hemisphere-light.ground-color', '#222222')
+  const hemisphereLightIntensity = useModelScopedSetting('three', 'stage-ui-three.scenes.scene.hemisphere-light.intensity', 0.4)
 
-  const ambientLightColor = useLocalStorage('settings/stage-ui-three/scenes/scene/ambient-light/color', '#FFFFFF')
-  const ambientLightIntensity = useLocalStorage('settings/stage-ui-three/scenes/scene/ambient-light/intensity', 0.6)
+  const ambientLightColor = useModelScopedSetting('three', 'stage-ui-three.scenes.scene.ambient-light.color', '#FFFFFF')
+  const ambientLightIntensity = useModelScopedSetting('three', 'stage-ui-three.scenes.scene.ambient-light.intensity', 0.6)
 
   // Rendering quality
-  const renderScale = useLocalStorage('settings/stage-ui-three/renderScale', Math.min(window.devicePixelRatio, 2))
-  const multisampling = useLocalStorage('settings/stage-ui-three/multisampling', 4)
+  const renderScale = useDeviceSetting('three.render-scale', Math.min(window.devicePixelRatio, 2))
+  const multisampling = useDeviceSetting('three.multisampling', 4)
 
   // environment related setting
-  const envSelect = useLocalStorage('settings/stage-ui-three/envEnabled', 'hemisphere' as 'hemisphere' | 'skyBox')
-  const skyBoxSrc = useLocalStorage('settings/stage-ui-three/skyBoxUrl', defaultSkyBoxSrc)
-  const skyBoxIntensity = useLocalStorage('settings/stage-ui-three/skyBoxIntensity', 0.1)
+  const envSelect = useModelScopedSetting('three', 'stage-ui-three.envEnabled', 'hemisphere' as 'hemisphere' | 'skyBox')
+  const skyBoxSrc = useModelScopedSetting('three', 'stage-ui-three.skyBoxUrl', defaultSkyBoxSrc)
+  const skyBoxIntensity = useModelScopedSetting('three', 'stage-ui-three.skyBoxIntensity', 0.1)
 
   return {
     scenePhase,
@@ -234,6 +253,7 @@ export const useModelStore = defineStore('modelStore', () => {
     sceneMutationLocked,
 
     lastCommittedModelId,
+    savedViewModelId,
 
     modelSize,
     modelOrigin,

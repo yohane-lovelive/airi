@@ -70,6 +70,7 @@ Each app has one host for the relay.
 
 - A test in a hidden Electron 43 window proved the desktop path: a page on an `http` origin posted JSON with an `Authorization` header to the custom scheme and read the reply in chunks.
 - The `server.proxy` entries of both Vite configs are removed.
+- The chat client builds each URL from the origin of its base URL, and the origin of the custom scheme can be `null`. So the provider builds its requests for the server, and its `fetch` sends them to the relay.
 - A static deployment of the web build has no relay. A route on the API server can give one later.
 
 ### A decision model beside the chat model

@@ -1,10 +1,10 @@
-import type { ChatRequestOptions, GenerationRequest } from '@proj-airi/provider-inference'
+import type { ChatRequestOptions, OpenAICompatibleProviderOptions } from '@proj-airi/provider-inference'
 
 import type { ModelInfo, ProviderDefinition } from '../../types'
 
+import { createOpenAICompatibleProvider } from '@proj-airi/provider-inference'
 import { isStageCapacitor, isStageTamagotchi } from '@proj-airi/stage-shared'
 import { providerRelayBaseUrl } from '@proj-airi/stage-shared/provider-relay'
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { array, number, object, optional, parse, string } from 'valibot'
 import { z } from 'zod'
 
@@ -53,17 +53,18 @@ const reasoningForms: Record<string, 'effort' | 'thinking' | 'effort-minimal'> =
   'minimax-m3.1-flash': 'effort-minimal',
 }
 
-function reasoningFieldsOf(model: string, options: ChatRequestOptions | undefined) {
+/** The provider options that ask a model for the reasoning of a turn. */
+function reasoningOptionsOf(model: string, options: ChatRequestOptions | undefined): Pick<OpenAICompatibleProviderOptions, 'extraBody' | 'reasoningEffort'> {
   if (!options)
     return {}
   const enabled = options.reasoning === 'enabled'
   switch (reasoningForms[model]) {
     case 'effort':
-      return { reasoningEffort: enabled ? options.effort ?? 'medium' : 'none' }
+      return { reasoningEffort: () => enabled ? options.effort ?? 'medium' : 'none' }
     case 'effort-minimal':
-      return { reasoningEffort: enabled ? options.effort ?? 'medium' : 'minimal' }
+      return { reasoningEffort: () => enabled ? options.effort ?? 'medium' : 'minimal' }
     case 'thinking':
-      return { thinking: { type: options.reasoning } }
+      return { extraBody: { thinking: { type: options.reasoning } } }
     default:
       return {}
   }
@@ -72,6 +73,25 @@ function reasoningFieldsOf(model: string, options: ChatRequestOptions | undefine
 /** The page reaches the server through the relay of its host, because a browser cannot call the server. */
 function relayBaseUrl() {
   return providerRelayBaseUrl('opencode-go', isStageTamagotchi() ? 'desktop' : { origin: globalThis.location.origin })
+}
+
+/** The API of the server. Requests are built for it, and {@link fetchThroughRelay} sends them. */
+const SERVER_URL = 'https://opencode.ai/zen/go/v1/'
+
+/**
+ * Sends a request of the server through the relay of the host.
+ *
+ * The chat client cannot use the relay URL as its base URL. It builds each URL from `URL.origin`, and the origin of the
+ * custom scheme of the desktop relay can be `null`.
+ */
+async function fetchThroughRelay(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init)
+  return await fetch(`${relayBaseUrl()}${request.url.slice(SERVER_URL.length)}`, {
+    method: request.method,
+    headers: request.headers,
+    body: request.method === 'POST' ? await request.arrayBuffer() : undefined,
+    signal: request.signal,
+  })
 }
 
 /**
@@ -149,15 +169,11 @@ export const providerOpenCodeGo = defineProvider<Config, 'opencode-go'>({
     }),
   }),
   createProvider(config) {
-    const provider = createOpenAI(config.apiKey, relayBaseUrl())
+    const connection = { apiKey: config.apiKey, baseURL: SERVER_URL, fetch: fetchThroughRelay }
     return {
-      model: provider.model,
-      generation(model: string, options?: ChatRequestOptions): GenerationRequest {
-        return {
-          protocol: 'chat-completions',
-          config: { ...provider.chat(model), ...reasoningFieldsOf(model, options) },
-        }
-      },
+      model: createOpenAICompatibleProvider(connection).model,
+      generation: (model: string, options?: ChatRequestOptions) =>
+        createOpenAICompatibleProvider({ ...connection, ...reasoningOptionsOf(model, options) }).generation(model, options),
     }
   },
 

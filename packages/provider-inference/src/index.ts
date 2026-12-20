@@ -18,6 +18,8 @@ export function listProviders() {
 
 export { portableProviderDefinitions }
 export * from './generation'
+export { listDiscoveredModels } from './model-catalog'
+export type { DiscoveredModel } from './model-catalog'
 export { createWebSpeechAPIProvider, streamWebSpeechAPITranscription } from './providers/local/browser-web-speech-api'
 export * from './providers/local/irodori-tts'
 export { createSherpawTranscriptionDefinition, executeSherpawStream, SHERPAW_TRANSCRIPTION_PROVIDER_ID } from './providers/local/sherpaw-transcription'
@@ -27,3 +29,4 @@ export { joinTranscriptSegments } from './providers/local/sherpaw-transcription/
 export * from './providers/registry'
 export * from './types'
 export * from './validators'
+export * from './xsai'

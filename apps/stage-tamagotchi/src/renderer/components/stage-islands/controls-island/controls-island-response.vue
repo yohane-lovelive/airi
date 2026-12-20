@@ -1,14 +1,11 @@
 <script setup lang="ts">
 import { useAutomaticResponseStore } from '@proj-airi/stage-ui/stores/automatic-response'
+import { DockButton } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import ControlButtonTooltip from './control-button-tooltip.vue'
-import ControlButton from './control-button.vue'
-
 defineProps<{
-  buttonStyle: string
   iconClass: string
 }>()
 
@@ -22,26 +19,13 @@ const label = computed(() => enabled.value
 </script>
 
 <template>
-  <ControlButtonTooltip side="inward" as-child>
-    <ControlButton
-      data-testid="controls-island-response"
-      :button-style
-      :aria-label="label"
-      :aria-pressed="enabled"
-      @click="automaticResponse.toggle()"
-    >
-      <!-- The face sleeps while the character starts nothing on its own. -->
-      <div
-        :class="[
-          iconClass,
-          enabled
-            ? 'i-solar:smile-circle-outline text-primary-600 dark:text-primary-300'
-            : 'i-solar:sleeping-circle-outline text-neutral-800 dark:text-neutral-300',
-        ]"
-      />
-    </ControlButton>
-    <template #tooltip>
-      {{ label }}
-    </template>
-  </ControlButtonTooltip>
+  <DockButton
+    data-testid="controls-island-response"
+    :label="label"
+    :pressed="enabled"
+    @click="automaticResponse.toggle()"
+  >
+    <!-- The moon shows while the character starts nothing on its own. -->
+    <span :class="[enabled ? 'i-mingcute:emoji-line' : 'i-mingcute:sleep-line', iconClass]" />
+  </DockButton>
 </template>

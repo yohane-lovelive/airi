@@ -1,9 +1,7 @@
-import type { SpeechProvider } from '@xsai-ext/providers/utils'
-
 import type { IrodoriTtsConfig } from '.'
-import type { ProviderTranslator } from '../../../types'
+import type { ProviderTranslator, SpeechProvider } from '../../../types'
 
-import { generateSpeech } from '@xsai/generate-speech'
+import { generateSpeech } from '@xsai/audio'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
@@ -61,7 +59,7 @@ const config: IrodoriTtsConfig = {
 
 async function speak(voice: string, overrides: Partial<IrodoriTtsConfig> = {}) {
   const provider = await providerIrodoriTts.createProvider({ ...config, ...overrides }) as SpeechProvider
-  return await generateSpeech({ ...provider.speech('irodori-tts'), input: 'こんにちは', voice })
+  return await generateSpeech(provider.speech('irodori-tts'), { input: 'こんにちは', voice })
 }
 
 function speechBody(calls: ServerCall[]) {

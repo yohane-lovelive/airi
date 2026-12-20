@@ -4,13 +4,17 @@ import type { MissionRecord } from '../database/repos/missions.repo'
 
 import { errorMessageFrom } from '@moeru/std'
 import { activeCommentary, activeForegroundMission, activeSmallTalk, activeWatch, createCommentary, createReminder, createSmallTalk, createWatch, isMissionActive, recordWatchCheck, settleMissionRun, stopMission } from '@proj-airi/core-agent'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { useBroadcastChannel } from '@vueuse/core'
 import { nanoid } from 'nanoid'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 
 import { missionsRepo } from '../database/repos/missions.repo'
+
+// The settings that this module reads and writes.
+defineDeviceSetting('missions', 'enabled')
+defineDeviceSetting('missions', 'missed-age-limit-hours')
 
 export type { CommentaryRequest, MissionInstance, ReminderRequest, SmallTalkRequest, WatchRequest } from '@proj-airi/core-agent'
 
@@ -31,9 +35,9 @@ export type { CommentaryRequest, MissionInstance, ReminderRequest, SmallTalkRequ
 export const useMissionsStore = defineStore('missions', () => {
   const records = ref<MissionRecord[]>([])
   /** Whether the character can create missions, and whether the leader runs them. Off by default. */
-  const enabled = useLocalStorageManualReset<boolean>('missions/enabled', false)
+  const enabled = useDeviceSetting<boolean>('missions.enabled', false)
   /** A reminder that the app missed for longer than this gets no notice. Its state changes only. */
-  const missedAgeLimitHours = useLocalStorageManualReset<number>('missions/missed-age-limit-hours', 24)
+  const missedAgeLimitHours = useDeviceSetting<number>('missions.missed-age-limit-hours', 24)
   /**
    * Whether this app runs missions. The mission runner sets it when an app initializes it. An app without a runner,
    * for example the mobile app, offers no mission tools, so the model never creates a reminder that never runs.

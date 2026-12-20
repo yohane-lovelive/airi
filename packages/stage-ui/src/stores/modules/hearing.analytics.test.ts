@@ -1,3 +1,5 @@
+import type { TranscriptionProvider } from '@proj-airi/provider-inference'
+
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -5,9 +7,6 @@ const analyticsMock = vi.hoisted(() => ({
   allowComposableCall: true,
   trackMicrophonePermissionDenied: vi.fn(),
   trackSttFailed: vi.fn(),
-  trackSttSucceeded: vi.fn(),
-  trackVoiceInputCancelled: vi.fn(),
-  trackVoiceInputStarted: vi.fn(),
 }))
 
 const transcriptionMock = vi.hoisted(() => ({
@@ -22,16 +21,17 @@ vi.mock('../../composables/use-analytics', () => ({
     return {
       trackMicrophonePermissionDenied: analyticsMock.trackMicrophonePermissionDenied,
       trackSttFailed: analyticsMock.trackSttFailed,
-      trackSttSucceeded: analyticsMock.trackSttSucceeded,
-      trackVoiceInputCancelled: analyticsMock.trackVoiceInputCancelled,
-      trackVoiceInputStarted: analyticsMock.trackVoiceInputStarted,
     }
   },
 }))
 
-vi.mock('@xsai/generate-transcription', () => ({
-  generateTranscription: transcriptionMock.generateTranscription,
-}))
+vi.mock('@xsai/audio', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@xsai/audio')>()
+  return {
+    ...actual,
+    generateTranscription: transcriptionMock.generateTranscription,
+  }
+})
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
@@ -46,9 +46,6 @@ describe('useHearingStore analytics lifecycle', () => {
     analyticsMock.allowComposableCall = true
     analyticsMock.trackMicrophonePermissionDenied.mockReset()
     analyticsMock.trackSttFailed.mockReset()
-    analyticsMock.trackSttSucceeded.mockReset()
-    analyticsMock.trackVoiceInputCancelled.mockReset()
-    analyticsMock.trackVoiceInputStarted.mockReset()
     transcriptionMock.generateTranscription.mockReset()
     transcriptionMock.generateTranscription.mockResolvedValue({ text: 'hello' })
   })
@@ -65,22 +62,15 @@ describe('useHearingStore analytics lifecycle', () => {
     const result = await hearingStore.transcription(
       'openai-compatible-audio-transcription',
       {
-        transcription: () => ({}),
-      } as any,
+        transcription: () => async () => new ReadableStream(),
+      } as unknown as TranscriptionProvider,
       'FunAudioLLM/SenseVoiceSmall',
       new File(['hello'], 'recording.wav', { type: 'audio/wav' }),
     )
 
     expect(result.text).toBe('hello')
-    expect(analyticsMock.trackVoiceInputStarted).toHaveBeenCalledWith({
-      stt_provider_id: 'openai-compatible-audio-transcription',
-    })
-    expect(analyticsMock.trackSttSucceeded).toHaveBeenCalledWith({
-      provider: 'openai-compatible-audio-transcription',
-      latency_ms: expect.any(Number),
-      char_count: 5,
-      stream: false,
-    })
+    // A successful transcription is counted by its message round, so it sends no event of its own.
+    expect(analyticsMock.trackSttFailed).not.toHaveBeenCalled()
   }, 10000)
 
   /**
@@ -96,8 +86,8 @@ describe('useHearingStore analytics lifecycle', () => {
     await expect(hearingStore.transcription(
       'openai-compatible-audio-transcription',
       {
-        transcription: () => ({}),
-      } as any,
+        transcription: () => async () => new ReadableStream(),
+      } as unknown as TranscriptionProvider,
       'FunAudioLLM/SenseVoiceSmall',
       new File(['hello'], 'recording.wav', { type: 'audio/wav' }),
     )).rejects.toBe(permissionError)

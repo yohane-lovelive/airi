@@ -16,6 +16,9 @@ interface OriginalSurfaceState {
 /** A loader-owned or a physical MMD surface. Both carry the MMD descriptor, the glow, and the opacity state. */
 type MMDSurfaceMaterial = MMDToonMaterial | MMDPhysicalMaterial
 
+/** The file name of the diffuse texture of each loaded material. A model without material names is known by it. */
+const textureFileNames = new WeakMap<Material, string>()
+
 const originalSurfaceStates = new WeakMap<MMDSurfaceMaterial, OriginalSurfaceState>()
 
 /**
@@ -84,6 +87,25 @@ export function prepareMMDMaterials(root: Object3D, glow = 0.45): void {
   })
 }
 
+/** The part of the parsed model that names the diffuse texture of each material. */
+interface MMDTextureNames {
+  materials: readonly { textureIndex: number }[]
+  textures: readonly string[]
+}
+
+/**
+ * Keeps the diffuse texture file name of each loaded material, for {@link classifyMMDMaterial}. The loaded texture has
+ * only a blob URL for a ZIP import. Call it after the load, while the mesh still has the loaded materials.
+ */
+export function recordMMDTextureNames(mesh: Mesh, model: MMDTextureNames): void {
+  const materials: Material[] = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+  materials.forEach((material, index) => {
+    const name = model.textures[model.materials[index]?.textureIndex ?? -1]
+    if (name)
+      textureFileNames.set(material, name)
+  })
+}
+
 /**
  * Updates AIRI's live albedo-glow setting without modifying outline passes. Physical materials have a black emissive
  * color, so the glow does not change them.
@@ -113,7 +135,7 @@ export function collectMMDMaterials(root: Object3D): { name: string, label: stri
         index,
         kind: classifyMMDMaterial({
           name: material.name,
-          textureFileName: record?.toon[slot].descriptor.mapFileName,
+          textureFileName: textureFileNames.get(material),
           headShare: record?.headShares[slot],
         }),
       })
@@ -177,7 +199,7 @@ export function applyMMDRenderMode(
 
     const slots = record.toon.map((toon, index) => {
       const surface = resolveMMDSurface(
-        { name: toon.name, textureFileName: toon.descriptor.mapFileName, headShare: record.headShares[index] },
+        { name: toon.name, textureFileName: textureFileNames.get(toon), headShare: record.headShares[index] },
         overrides[catalogIndex++],
       )
       if (!usesPhysicalMaterial(mode, surface.kind))
@@ -254,8 +276,9 @@ function isMMDToonMaterial(material: Material): material is MMDToonMaterial {
 
 /** Makes a physical material that keeps the toon material's alpha, sides, blending, glow, and SDEF state. */
 function createPhysicalTwin(toon: MMDToonMaterial): MMDPhysicalMaterial {
-  const physical = new MMDPhysicalMaterial(toon.descriptor)
-  physical.setSdefEnabled(toon.defines?.MMD_USE_SDEF !== 0)
+  const physical = new MMDPhysicalMaterial({ name: toon.name, color: toon.color, map: toon.map, shininess: toon.shininess })
+  // three-mmd sets this shader switch once, when it binds the loaded mesh. A twin comes later, so it copies the value.
+  physical.defines = { ...physical.defines, MMD_USE_SDEF: toon.defines?.MMD_USE_SDEF ?? 1 }
 
   // three-mmd keeps the texture alpha check and the alpha morph flag private, so copy their result.
   const original = originalSurfaceStates.get(toon)

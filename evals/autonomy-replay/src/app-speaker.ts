@@ -1,4 +1,5 @@
 import type { ChatHistoryItem } from '@proj-airi/core-agent'
+import type { JSONSchema7 } from '@xsai/text'
 
 import type { ChatConnection } from './chat'
 import type { SpokenReply, TokenUsage } from './replay'
@@ -84,8 +85,11 @@ export function createAppSpeaker(options: {
   })
   // The runtime adds the rule to each request. A request start of the app was read after that step.
   const systemPrompt = options.requestStart?.systemPrompt.replace(`\n\n${FINAL_ANSWER_RULE}`, '') ?? options.persona
-  const tools = options.requestStart?.tools.map(tool => ({
-    ...tool,
+  const tools = options.requestStart?.tools.map(({ function: definition }) => ({
+    name: definition.name,
+    description: definition.description,
+    inputSchema: { schema: definition.parameters as JSONSchema7 },
+    strict: definition.strict,
     execute: async () => {
       if (current)
         current.toolCalls += 1

@@ -1,36 +1,22 @@
 import { authedFetch } from '../libs/auth-fetch'
-import { SERVER_URL } from '../libs/server'
+import { getCloudUrl, hasCloud } from '../libs/server'
 
-const HOSTED_CLOUD_URL = 'https://cloud.airi.build'
-
-/**
- * The Cloud origin of the signed-in account, or `undefined` when the server has no Cloud.
- *
- * The hosted Cloud accepts only tokens of the hosted server. A token of a self-hosted server gets 401 there, and
- * `authedFetch` then ends the session. So a server outside `airi.build` has no Cloud unless `VITE_CLOUD_URL` names one.
- *
- * @example
- * resolveCloudUrl('https://api.airi.build') // => 'https://cloud.airi.build'
- * resolveCloudUrl('http://localhost:6112') // => undefined
- */
-export function resolveCloudUrl(serverUrl = SERVER_URL): string | undefined {
-  if (import.meta.env.VITE_CLOUD_URL)
-    return import.meta.env.VITE_CLOUD_URL
-  const hostname = new URL(serverUrl).hostname
-  return hostname === 'airi.build' || hostname.endsWith('.airi.build') ? HOSTED_CLOUD_URL : undefined
-}
-
-/** Uses the Cloud origin and shared token refresh. Only same-origin paths can receive credentials. */
+/** Uses the Cloud origin and shared auth transport. Only same-origin paths can receive credentials. */
 export function useCloudFetch() {
-  const cloudUrl = resolveCloudUrl()
+  const baseUrl = new URL(getCloudUrl())
+  const basePath = baseUrl.pathname.replace(/\/+$/, '')
 
   return (path: string, init?: RequestInit): Promise<Response> => {
-    if (!cloudUrl)
+    // A self-hosted server has no Cloud, and its token must not reach the hosted one.
+    if (!hasCloud())
       throw new Error('This server has no Cloud')
-    const baseUrl = new URL(cloudUrl)
-    const url = new URL(path, baseUrl)
-    if (url.origin !== baseUrl.origin || url.username || url.password)
+    const resolved = new URL(path, baseUrl)
+    if (resolved.origin !== baseUrl.origin || resolved.username || resolved.password)
       throw new Error('Cloud requests must use the configured Cloud origin')
+
+    const url = basePath && resolved.pathname !== basePath && !resolved.pathname.startsWith(`${basePath}/`)
+      ? new URL(`${basePath}${resolved.pathname}${resolved.search}${resolved.hash}`, baseUrl.origin)
+      : resolved
 
     return authedFetch(url, init)
   }

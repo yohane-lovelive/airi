@@ -2,6 +2,7 @@ import type { ChatRequestOptions } from '@proj-airi/provider-inference'
 import type {} from 'pinia-plugin-synced'
 import type { InferOutput } from 'valibot'
 
+import { defineProfileSettingFamily, getProfileSettingValue, setProfileSettingValue } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 import { picklist, record, safeParse, string } from 'valibot'
 import { shallowRef } from 'vue'
@@ -41,46 +42,30 @@ function imageInputKey(provider: string, model: string) {
 
 const ImageInputSchema = record(string(), picklist(['reads', 'no-images']))
 
+/** The request policies of the chat model, one setting for each policy, for example `consciousness.reasoning`. */
+const consciousnessSettingKey = defineProfileSettingFamily('consciousness', { syncGroup: 'preferences' })
+
 function loadImageInput(): InferOutput<typeof ImageInputSchema> {
-  if (typeof localStorage === 'undefined')
-    return {}
-  try {
-    const parsed = safeParse(ImageInputSchema, JSON.parse(localStorage.getItem('settings/consciousness/image-input') ?? '{}'))
-    return parsed.success ? parsed.output : {}
-  }
-  catch {
-    // A broken value of an earlier version reads as no choices.
-    return {}
-  }
+  const parsed = safeParse(ImageInputSchema, getProfileSettingValue(consciousnessSettingKey('image-input')))
+  return parsed.success ? parsed.output : {}
 }
 
 function loadEnabled(key: string) {
-  // Non-renderer runtimes have no durable settings owner. They use the product
-  // default until a synchronized renderer snapshot arrives.
-  if (typeof localStorage === 'undefined')
-    return false
-
-  return localStorage.getItem(`settings/consciousness/${key}`) === 'true'
+  const stored = getProfileSettingValue<boolean | string>(consciousnessSettingKey(key))
+  return stored === true || stored === 'true'
 }
 
 function persistEnabled(key: string, value: boolean) {
-  if (typeof localStorage === 'undefined')
-    return
-
-  localStorage.setItem(`settings/consciousness/${key}`, String(value))
+  setProfileSettingValue(consciousnessSettingKey(key), value)
 }
 
 function loadLevel<T extends string>(key: string, levels: readonly T[]): T | undefined {
-  if (typeof localStorage === 'undefined')
-    return undefined
-  const stored = localStorage.getItem(`settings/consciousness/${key}`)
+  const stored = getProfileSettingValue<string>(consciousnessSettingKey(key))
   return levels.find(level => level === stored)
 }
 
 function persistLevel(key: string, value: string) {
-  if (typeof localStorage === 'undefined')
-    return
-  localStorage.setItem(`settings/consciousness/${key}`, value)
+  setProfileSettingValue(consciousnessSettingKey(key), value)
 }
 
 function loadReplyLevel(): ReasoningLevel {
@@ -89,7 +74,7 @@ function loadReplyLevel(): ReasoningLevel {
     return stored
   // NOTICE:
   // The old on and off switch keeps its requests: on was a medium effort, off was disabled.
-  // Source: settings/consciousness/reasoning, written before step 5-0 of ADR 2026-10-28.
+  // Source: consciousness.reasoning, written before step 5-0 of ADR 2026-10-28.
   // Removal condition: the release after the levels ship, when no device keeps the old key.
   return loadEnabled('reasoning') ? 'medium' : 'off'
 }
@@ -137,12 +122,21 @@ export const useConsciousnessSettingsStore = defineStore('consciousness-settings
     persistLevel('reply-length', value)
   }
 
+  function persistImageInput() {
+    setProfileSettingValue(consciousnessSettingKey('image-input'), { ...imageInput.value })
+  }
+
   /** Sets whether a model reads images. `catalog` removes the choice of the owner. */
   async function setImageInput(provider: string, model: string, choice: ImageInputChoice) {
     const { [imageInputKey(provider, model)]: _old, ...rest } = imageInput.value
     imageInput.value = choice === 'catalog' ? rest : { ...rest, [imageInputKey(provider, model)]: choice }
-    if (typeof localStorage !== 'undefined')
-      localStorage.setItem('settings/consciousness/image-input', JSON.stringify(imageInput.value))
+    persistImageInput()
+  }
+
+  /** Replaces the choices for every model, for a backup file. */
+  async function replaceImageInput(choices: InferOutput<typeof ImageInputSchema>) {
+    imageInput.value = { ...choices }
+    persistImageInput()
   }
 
   /** The choice of the owner for a model, or `catalog` without one. */
@@ -181,9 +175,7 @@ export const useConsciousnessSettingsStore = defineStore('consciousness-settings
     await setReasoningLevel('off')
     await setAutonomousReasoningLevel('same')
     await setReplyLength('auto')
-    imageInput.value = {}
-    if (typeof localStorage !== 'undefined')
-      localStorage.setItem('settings/consciousness/image-input', '{}')
+    await replaceImageInput({})
     await setTemperatureEnabled(false)
     await setTopPEnabled(false)
   }
@@ -199,6 +191,7 @@ export const useConsciousnessSettingsStore = defineStore('consciousness-settings
     setAutonomousReasoningLevel,
     setReplyLength,
     setImageInput,
+    replaceImageInput,
     imageInputChoiceOf,
     readsImages,
     setTemperatureEnabled,
@@ -208,7 +201,7 @@ export const useConsciousnessSettingsStore = defineStore('consciousness-settings
   }
 }, {
   synced: {
-    actions: ['resetState', 'setReasoningLevel', 'setAutonomousReasoningLevel', 'setReplyLength', 'setImageInput', 'setTemperatureEnabled', 'setTopPEnabled'],
+    actions: ['resetState', 'setReasoningLevel', 'setAutonomousReasoningLevel', 'setReplyLength', 'setImageInput', 'replaceImageInput', 'setTemperatureEnabled', 'setTopPEnabled'],
     state: true,
   },
 })

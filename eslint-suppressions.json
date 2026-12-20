@@ -1,34 +1,4 @@
 {
-  "apps/component-calling/src/pages/index.vue": {
-    "ts/no-explicit-any": {
-      "count": 3
-    }
-  },
-  "apps/component-calling/src/plugins/plugin-component-calling/index.ts": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "apps/stage-pocket/src/pages/devtools/performance-playground.vue": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "apps/stage-pocket/src/workers/vad/vad.ts": {
-    "ts/no-explicit-any": {
-      "count": 4
-    }
-  },
-  "apps/stage-pocket/vite.config.ts": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "apps/stage-tamagotchi-kirie/src-web/src/renderer/stores/tools/builtin/image-journal.ts": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
   "apps/stage-tamagotchi-kirie/src-web/src/renderer/stores/tools/testing/strict-tool-schema.ts": {
     "ts/no-explicit-any": {
       "count": 1
@@ -76,7 +46,7 @@
   },
   "apps/stage-tamagotchi/src/main/services/airi/widgets/artistry-bridge.ts": {
     "ts/no-explicit-any": {
-      "count": 11
+      "count": 10
     }
   },
   "apps/stage-tamagotchi/src/main/services/airi/widgets/providers/base.ts": {
@@ -110,11 +80,6 @@
     }
   },
   "apps/stage-tamagotchi/src/renderer/pages/widgets.vue": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "apps/stage-tamagotchi/src/renderer/stores/tools/builtin/image-journal.ts": {
     "ts/no-explicit-any": {
       "count": 1
     }
@@ -154,16 +119,6 @@
       "count": 2
     }
   },
-  "apps/stage-web/src/pages/devtools/performance-playground.vue": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "apps/stage-web/src/workers/vad/vad.ts": {
-    "ts/no-explicit-any": {
-      "count": 4
-    }
-  },
   "integrations/discord-bot/src/bots/discord/commands/summon.ts": {
     "ts/no-explicit-any": {
       "count": 6
@@ -196,7 +151,7 @@
   },
   "integrations/minecraft/src/cognitive/conscious/llm-agent.ts": {
     "ts/no-explicit-any": {
-      "count": 2
+      "count": 1
     }
   },
   "integrations/minecraft/src/cognitive/conscious/llmlogic.ts": {
@@ -339,36 +294,6 @@
       "count": 3
     }
   },
-  "integrations/telegram-bot/src/bots/telegram/index.ts": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "integrations/telegram-bot/src/index.ts": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "integrations/telegram-bot/src/models/chat-completions-history.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "integrations/twitter-services/src/adapters/mcp-adapter.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "integrations/twitter-services/src/types/services.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "integrations/twitter-services/src/utils/error.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
   "packages/plugin-sdk/src/channels/index.ts": {
     "ts/no-explicit-any": {
       "count": 6
@@ -417,16 +342,6 @@
   "packages/provider-inference/src/providers/cloud/amazon-bedrock/index.ts": {
     "ts/no-explicit-any": {
       "count": 13
-    }
-  },
-  "packages/provider-inference/src/providers/cloud/anthropic/index.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "packages/provider-inference/src/providers/cloud/azure-openai/index.ts": {
-    "ts/no-explicit-any": {
-      "count": 7
     }
   },
   "packages/provider-inference/src/validators/openai-compatible.ts": {
@@ -496,27 +411,22 @@
   },
   "packages/stage-pages/src/pages/settings/providers/transcription/aliyun-nls-transcription.vue": {
     "ts/no-explicit-any": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/stage-pages/src/pages/settings/providers/transcription/comet-api-transcription.vue": {
     "ts/no-explicit-any": {
-      "count": 3
-    }
-  },
-  "packages/stage-pages/src/pages/settings/providers/transcription/mimo-audio-transcription.vue": {
-    "ts/no-explicit-any": {
       "count": 2
     }
   },
-  "packages/stage-pages/src/pages/settings/providers/transcription/openai-audio-transcription.vue": {
+  "packages/stage-pages/src/pages/settings/providers/transcription/mimo-audio-transcription.vue": {
     "ts/no-explicit-any": {
       "count": 1
     }
   },
   "packages/stage-pages/src/pages/settings/providers/transcription/openai-compatible-audio-transcription.vue": {
     "ts/no-explicit-any": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/stage-pages/src/pages/settings/providers/vision/[providerId].vue": {
@@ -549,24 +459,9 @@
       "count": 1
     }
   },
-  "packages/stage-shared/src/artistry.ts": {
-    "ts/no-explicit-any": {
-      "count": 4
-    }
-  },
-  "packages/stage-shared/src/beat-sync/detector.ts": {
-    "ts/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "packages/stage-shared/src/perf/tracer.ts": {
-    "ts/no-explicit-any": {
-      "count": 5
-    }
-  },
   "packages/stage-ui-live2d/src/components/scenes/live2d/Model.vue": {
     "ts/no-explicit-any": {
-      "count": 9
+      "count": 8
     }
   },
   "packages/stage-ui-live2d/src/composables/live2d/animation.ts": {
@@ -731,17 +626,12 @@
   },
   "packages/stage-ui/src/stores/modules/artistry.ts": {
     "ts/no-explicit-any": {
-      "count": 6
+      "count": 4
     }
   },
   "packages/stage-ui/src/stores/modules/gaming-minecraft.ts": {
     "ts/no-explicit-any": {
       "count": 6
-    }
-  },
-  "packages/stage-ui/src/stores/modules/speech.ts": {
-    "ts/no-explicit-any": {
-      "count": 2
     }
   },
   "packages/stage-ui/src/utils/stream.ts": {

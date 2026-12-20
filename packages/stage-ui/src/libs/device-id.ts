@@ -1,5 +1,7 @@
-/** The `localStorage` key of the device id. The settings sync does not list it, so it never leaves the device. */
-export const DEVICE_ID_KEY = 'airi/device-id'
+import { defineDeviceSetting, getDeviceSettingValue, setDeviceSettingValue } from '@proj-airi/stage-shared/storage'
+
+/** The setting of the device id. It is a device setting, so no sync sends it. */
+export const DEVICE_ID_SETTING = defineDeviceSetting('device-floor', 'device-id')
 
 /**
  * A random id of this app on this device. Every window of the app reads the same one. It says nothing about the device,
@@ -8,11 +10,11 @@ export const DEVICE_ID_KEY = 'airi/device-id'
  * Use when:
  * - The device floor asks the server which device runs autonomous speech.
  */
-export function deviceId(storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage) {
-  const stored = storage.getItem(DEVICE_ID_KEY)
+export function deviceId() {
+  const stored = getDeviceSettingValue<string>(DEVICE_ID_SETTING)
   if (stored)
     return stored
   const id = crypto.randomUUID()
-  storage.setItem(DEVICE_ID_KEY, id)
+  setDeviceSettingValue(DEVICE_ID_SETTING, id)
   return id
 }

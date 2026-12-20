@@ -1,4 +1,4 @@
-import { createServiceUnavailableError } from '@proj-airi/http-error-shared'
+import { createServiceUnavailableError } from '@proj-airi/backend-shared/http'
 import { array, number, object, safeParse } from 'valibot'
 
 /** The kinds of text that the embedder takes. Each kind gets its own prefix there. */

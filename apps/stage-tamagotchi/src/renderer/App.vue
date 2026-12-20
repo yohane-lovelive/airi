@@ -7,8 +7,9 @@ import { themeColorFromValue, useThemeColor } from '@proj-airi/stage-layouts/com
 import { artistrySyncConfig } from '@proj-airi/stage-shared'
 import { ToasterRoot } from '@proj-airi/stage-ui/components'
 import { updateModelAssetStatus, useInferencePreload } from '@proj-airi/stage-ui/composables'
+import { copyArrayBuffer } from '@proj-airi/stage-ui/libs/data-transfer'
 import { usePiniaSynced } from '@proj-airi/stage-ui/libs/pinia'
-import { initializeAnalytics } from '@proj-airi/stage-ui/libs/product-signals'
+import { connectAnalytics, initializeAnalytics } from '@proj-airi/stage-ui/libs/product-signals'
 import { isSherpawModelBundled, setSherpawModelAssetHost } from '@proj-airi/stage-ui/libs/providers/providers/sherpaw/model-assets'
 import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useAutonomySyncStore } from '@proj-airi/stage-ui/stores/autonomy-sync'
@@ -19,7 +20,6 @@ import { useDevicePermissionsStore } from '@proj-airi/stage-ui/stores/device-per
 import { usePluginHostInspectorStore } from '@proj-airi/stage-ui/stores/devtools/plugin-host-debug'
 import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
 import { useInitiativeRunnerStore } from '@proj-airi/stage-ui/stores/initiative-runner'
-import { useMemorySyncStore } from '@proj-airi/stage-ui/stores/memory-sync'
 import { useMemoryWorkStore } from '@proj-airi/stage-ui/stores/memory-work'
 import { useMissionRunnerStore } from '@proj-airi/stage-ui/stores/mission-runner'
 import { useModsServerChannelStore } from '@proj-airi/stage-ui/stores/mods/api/channel-server'
@@ -35,8 +35,8 @@ import { useOnboardingStore } from '@proj-airi/stage-ui/stores/onboarding'
 import { usePerceptionRunnerStore } from '@proj-airi/stage-ui/stores/perception-runner'
 import { usePerfTracerBridgeStore } from '@proj-airi/stage-ui/stores/perf-tracer-bridge'
 import { listProvidersForPluginHost, shouldPublishPluginHostCapabilities } from '@proj-airi/stage-ui/stores/plugin-host-capabilities'
+import { useProfilesStore } from '@proj-airi/stage-ui/stores/profiles'
 import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
-import { useSettingsSyncStore } from '@proj-airi/stage-ui/stores/settings-sync'
 import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage-model'
 import { useWatchRunnerStore } from '@proj-airi/stage-ui/stores/watch-runner'
 import { useTheme } from '@proj-airi/ui'
@@ -57,7 +57,7 @@ import {
   i18nGetLocale,
   i18nSetLocale,
 } from '../shared/eventa'
-import { electronModelAssetCancel, electronModelAssetEnsure, electronModelAssetRemove, electronModelAssetsClear, electronModelAssetsList, electronModelAssetStatusChanged } from '../shared/eventa/model-assets'
+import { electronModelAssetCancel, electronModelAssetEnsure, electronModelAssetRemove, electronModelAssetRestore, electronModelAssetsClear, electronModelAssetsList, electronModelAssetStatusChanged } from '../shared/eventa/model-assets'
 import { motionGeneratorCheck, motionGeneratorGenerate, motionGeneratorGetConfig, motionGeneratorSetConfig } from '../shared/eventa/motion-generator'
 import {
   electronPluginUpdateCapability,
@@ -111,6 +111,7 @@ const listModelAssets = useElectronEventaInvoke(electronModelAssetsList)
 const ensureModelAsset = useElectronEventaInvoke(electronModelAssetEnsure)
 const cancelModelAsset = useElectronEventaInvoke(electronModelAssetCancel)
 const removeModelAsset = useElectronEventaInvoke(electronModelAssetRemove)
+const restoreModelAsset = useElectronEventaInvoke(electronModelAssetRestore)
 const clearModelAssets = useElectronEventaInvoke(electronModelAssetsClear)
 const stopModelAssetStatus = context.value.on(electronModelAssetStatusChanged, (event) => {
   if (event.body && !isSherpawModelBundled(event.body.id))
@@ -125,6 +126,11 @@ setSherpawModelAssetHost({
   ensure: ensureModelAsset,
   cancel: cancelModelAsset,
   remove: removeModelAsset,
+  restore: (id, revision, files) => restoreModelAsset({
+    id,
+    revision,
+    files: Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, copyArrayBuffer(bytes)] as const)),
+  }),
   clear: clearModelAssets,
 })
 // The main process calls Text-To-VRMA, and every window reads its settings through it.
@@ -147,6 +153,8 @@ const syncedPinia = usePiniaSynced()
 const isSpotlightWindow = initialRoutePath === '/spotlight'
 // The floating chat resizes from its own edges, which keep the edges beside the character in place.
 const isFloatingChatWindow = initialRoutePath === '/chat-floating'
+// The app menu window covers the work area, so its edges are the edges of the screen.
+const isControlsMenuWindow = initialRoutePath === '/controls-menu'
 // The fullscreen mode places the main window itself, so its edges offer no resize.
 const { active: mainWindowFullscreen } = storeToRefs(useFullscreenStore())
 // A window that hosts the fullscreen mode can load on a settings route, after a reload for example. So the windows
@@ -195,8 +203,6 @@ function createFullStageRuntime() {
   const initiativeRunnerStore = useInitiativeRunnerStore()
   const perceptionRunnerStore = usePerceptionRunnerStore()
   const watchRunnerStore = useWatchRunnerStore()
-  const settingsSyncStore = useSettingsSyncStore()
-  const memorySyncStore = useMemorySyncStore()
   const deviceFloorStore = useDeviceFloorStore()
   const autonomySyncStore = useAutonomySyncStore()
   const memoryWorkStore = useMemoryWorkStore()
@@ -341,7 +347,13 @@ function createFullStageRuntime() {
   return {
     async initialize() {
       initializeAnalytics()
+      const profilesStore = useProfilesStore()
       await authStore.initialize()
+      if (authStore.isAuthenticated && authStore.isSessionVerified) {
+        const matched = await profilesStore.reconcileSignedInAccount()
+        if (!matched || profilesStore.switching)
+          return
+      }
       await displayModelsStore.initialize()
       await cardStore.initialize()
       registerAuthenticatedSetup()
@@ -370,15 +382,15 @@ function createFullStageRuntime() {
         token: serverChannelConfig.authToken || undefined,
         possibleEvents: ['ui:configure'],
       }).catch(err => console.error('Failed to initialize Mods Server Channel in App.vue:', err))
-      contextBridgeStore.initialize()
+      // Every full-runtime window registers as a chat-ingestion consumer, but chat turns run in the
+      // synced leader. Prefer the leader, so external input and its context updates land where the turn runs.
+      contextBridgeStore.initialize({ consumerPriority: windowContext.leadership === 'leader-only' ? 1 : 0 })
       if (!isWidgetsWindow) {
         characterOrchestratorStore.initialize(syncedPinia)
         missionRunnerStore.initialize(syncedPinia)
         initiativeRunnerStore.initialize(syncedPinia, createElectronOwnerPresenceSource(context.value))
         perceptionRunnerStore.initialize(syncedPinia, createElectronScreenSource(context.value), createElectronPerceptionRecorder(context.value))
         watchRunnerStore.initialize(syncedPinia)
-        settingsSyncStore.initialize(syncedPinia)
-        memorySyncStore.initialize(syncedPinia)
         deviceFloorStore.initialize(syncedPinia)
         autonomySyncStore.initialize(syncedPinia)
         memoryWorkStore.initialize(syncedPinia)
@@ -410,11 +422,17 @@ function createFullStageRuntime() {
 const fullStageRuntime = windowContext.stageRuntime === 'full'
   ? createFullStageRuntime()
   : null
+// A minimal window sends events too. They must follow the account and the consent of the app.
+if (!fullStageRuntime)
+  connectAnalytics()
 // A minimal chat window shows the live reply of the turn that the main window runs.
 // The full runtime starts the whole context bridge, which includes this view.
 const chatStreamView = !fullStageRuntime && (initialRoutePath === '/chat' || isFloatingChatWindow)
   ? useContextBridgeStore()
   : null
+// The conversation list and the character switcher of a minimal chat window show character avatars from the display
+// model list. The full runtime reads that list with the rest of the stage.
+const chatWindowDisplayModels = chatStreamView ? useDisplayModelsStore() : null
 
 const { restore: restoreLocale } = useLanguage(language, getMainLocale, setLocale)
 
@@ -455,6 +473,7 @@ onMounted(async () => {
   await chatStore.initialize(syncedPinia)
 
   await fullStageRuntime?.initialize()
+  await chatWindowDisplayModels?.loadDisplayModelsFromIndexedDB()
   await chatStreamView?.initializeStreamView()
 })
 
@@ -480,7 +499,7 @@ onUnmounted(() => {
   <ToasterRoot @close="id => toast.dismiss(id)">
     <Toaster />
   </ToasterRoot>
-  <ResizeHandler v-if="!isSpotlightWindow && !isFloatingChatWindow && !mainWindowFullscreen" />
+  <ResizeHandler v-if="!isSpotlightWindow && !isFloatingChatWindow && !isControlsMenuWindow && !mainWindowFullscreen" />
   <SettingsWindowFrame :enabled="!windowContext.fullscreenHost">
     <RouterView />
   </SettingsWindowFrame>

@@ -1,4 +1,4 @@
-import type { ProductAnalyticsSink } from '../adapters/openpanel'
+import type { ProductAnalyticsSink } from '../adapters/product-analytics'
 
 import { useLogger } from '@guiiai/logg'
 
@@ -9,7 +9,6 @@ const RESERVED_PRODUCT_METADATA_KEYS = new Set([
   '__deviceId',
   '__identify',
   'profileId',
-  '$session_id',
   'airi_user_id',
   'app_surface',
   'feature',
@@ -17,7 +16,7 @@ const RESERVED_PRODUCT_METADATA_KEYS = new Set([
   'status',
 ])
 
-export type ProductFeature = 'auth' | 'billing'
+export type ProductFeature = 'auth' | 'billing' | 'retention'
 
 export type ProductEventStatus = 'succeeded'
 
@@ -25,10 +24,13 @@ export type ProductEventMetadata = Record<string, string | number | boolean | nu
 
 export type ProductAction
   = | 'user_signed_up'
+    | 'account_deleted'
     | 'checkout_started'
     | 'payment_completed'
+    | 'subscription_cancelled'
+    | 'daily_checkin_completed'
 
-/** Product funnel fact forwarded to OpenPanel from the server. */
+/** Product funnel fact forwarded to the product analytics providers from the server. */
 export interface ProductEventInput {
   /** Authenticated user id used for product attribution. Never emitted as a Prometheus label. */
   userId: string
@@ -56,8 +58,44 @@ export interface ProductEventInput {
  */
 const FORWARDED_ACTIONS: Partial<Record<ProductAction, string>> = {
   user_signed_up: 'signup_completed',
+  account_deleted: 'account_deleted',
   checkout_started: 'checkout_created',
   payment_completed: 'payment_completed',
+  subscription_cancelled: 'subscription_cancelled',
+  daily_checkin_completed: 'daily_checkin_completed',
+}
+
+const ZERO_DECIMAL_CURRENCIES = new Set([
+  'bif',
+  'clp',
+  'djf',
+  'gnf',
+  'jpy',
+  'kmf',
+  'krw',
+  'mga',
+  'pyg',
+  'rwf',
+  'ugx',
+  'vnd',
+  'vuv',
+  'xaf',
+  'xof',
+  'xpf',
+])
+
+/** Converts a major-unit price (for example 9.99 USD or 1500 JPY) to currency minor units. */
+export function majorToMinorCurrencyUnit(amount: number, currency: string): number {
+  return ZERO_DECIMAL_CURRENCIES.has(currency.toLowerCase())
+    ? Math.round(amount)
+    : Math.round(amount * 100)
+}
+
+/** Converts an Apple StoreKit 2 milliunit price (thousandths of a currency unit) to currency minor units. */
+export function milliToMinorCurrencyUnit(amountMilli: number, currency: string): number {
+  return ZERO_DECIMAL_CURRENCIES.has(currency.toLowerCase())
+    ? Math.round(amountMilli / 1000)
+    : Math.round(amountMilli / 10)
 }
 
 function stringMetadata(input: ProductEventInput, key: string): string | undefined {
@@ -66,11 +104,12 @@ function stringMetadata(input: ProductEventInput, key: string): string | undefin
 }
 
 function hasReservedMetadataKey(metadata: ProductEventMetadata | undefined): boolean {
-  return metadata != null && Object.keys(metadata).some(key => RESERVED_PRODUCT_METADATA_KEYS.has(key))
+  // PostHog reserves every `$` key, for example `$anon_distinct_id` and `$session_id`.
+  return metadata != null && Object.keys(metadata).some(key => key.startsWith('$') || RESERVED_PRODUCT_METADATA_KEYS.has(key))
 }
 
 /**
- * Sends confirmed product facts to OpenPanel.
+ * Sends confirmed product facts to the product analytics providers.
  *
  * Use when:
  * - A server has an authenticated user id and confirms a funnel fact.
@@ -94,12 +133,16 @@ export function createProductEventService(sink?: ProductAnalyticsSink | null) {
         return
       }
 
-      const deviceId = stringMetadata(input, 'openpanel_device_id')
+      // The checkout route stores the browser PostHog identity in the metadata.
+      const posthogDistinctId = stringMetadata(input, 'posthog_distinct_id')
+      const posthogSessionId = stringMetadata(input, 'posthog_session_id')
 
       try {
         await sink.capture({
           userId: input.userId,
-          ...(deviceId && { deviceId }),
+          ...(posthogDistinctId && { posthogDistinctId }),
+          ...(posthogSessionId && { posthogSessionId }),
+          ...(input.eventId && { eventId: input.eventId }),
           event: forwardedEvent,
           properties: {
             ...input.metadata,
@@ -113,7 +156,7 @@ export function createProductEventService(sink?: ProductAnalyticsSink | null) {
         })
       }
       catch (err) {
-        logger.withError(err).withFields({ action: input.action }).warn('OpenPanel product analytics capture failed')
+        logger.withError(err).withFields({ action: input.action }).warn('Product analytics capture failed')
       }
     },
   }

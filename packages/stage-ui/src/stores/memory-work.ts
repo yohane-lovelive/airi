@@ -1,3 +1,4 @@
+import type { JSONSchema7 } from '@xsai/text'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { MemoryPair } from '../libs/memory-merge'
@@ -6,8 +7,8 @@ import type { MemoryEntry } from '../types/memory'
 
 import { errorMessageFrom } from '@moeru/std'
 import { bigramSimilarity, scaledCosine } from '@proj-airi/core-agent'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
-import { rawTool } from '@xsai/tool'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
+import { tool } from '@xsai/text'
 import { defineStore } from 'pinia'
 import { safeParse } from 'valibot'
 import { onScopeDispose, readonly, ref } from 'vue'
@@ -25,6 +26,13 @@ import { useMemoryStore } from './memory'
 import { useMemoryRecallStore } from './memory-recall'
 import { useAiriCardStore } from './modules/airi-card'
 import { useOwnerProfileStore } from './owner-profile'
+
+// The settings that this module reads and writes. They stay on this device.
+defineProfileSetting('memory-work', 'enabled', { syncGroup: 'none' })
+defineProfileSetting('memory-work', 'through', { syncGroup: 'none' })
+defineProfileSetting('memory-work', 'merge-checked-at', { syncGroup: 'none' })
+defineProfileSetting('memory-work', 'merge-distinct', { syncGroup: 'none' })
+defineProfileSetting('memory-work', 'recent-merges', { syncGroup: 'none' })
 
 /** The runner looks for a finished conversation this often. */
 const TICK_INTERVAL_MS = 60_000
@@ -68,15 +76,15 @@ export interface RecentMemoryMerge {
  * - Long-term memory and this setting are on. Both are off by default.
  */
 export const useMemoryWorkStore = defineStore('memory-work', () => {
-  const enabled = useLocalStorageManualReset<boolean>('memory/work-enabled', false)
+  const enabled = useProfileSetting<boolean>('memory-work.enabled', false)
   /** The last message that a pass covered, for each conversation. It stays on the device. */
-  const coveredThrough = useLocalStorageManualReset<Record<string, string>>('memory/work-through', {})
+  const coveredThrough = useProfileSetting<Record<string, string>>('memory-work.through', {})
   /** Entries that changed after this time are not checked for copies yet. It stays on the device. */
-  const mergeCheckedAt = useLocalStorageManualReset<number>('memory/merge-checked-at', 0)
+  const mergeCheckedAt = useProfileSetting<number>('memory-work.merge-checked-at', 0)
   /** Pairs of entries that the model judged as different facts, so a merge does not ask about them again. */
-  const distinctPairs = useLocalStorageManualReset<string[]>('memory/merge-distinct', [])
+  const distinctPairs = useProfileSetting<string[]>('memory-work.merge-distinct', [])
   /** The recent merges, newest first, so the owner can see what a merge changed. */
-  const recentMerges = useLocalStorageManualReset<RecentMemoryMerge[]>('memory/recent-merges', [])
+  const recentMerges = useProfileSetting<RecentMemoryMerge[]>('memory-work.recent-merges', [])
   const lastWork = ref<LastMemoryWork>()
 
   const memory = useMemoryStore()
@@ -96,7 +104,9 @@ export const useMemoryWorkStore = defineStore('memory-work', () => {
 
   /** The chat model of a conversation, or undefined when its card has none. */
   function modelOf(sessionId: string) {
-    const characterId = chatSession.sessionMetas[sessionId]?.characterId ?? cardStore.activeCardId
+    const characterId = chatSession.sessionMetas[sessionId]?.characterId
+    if (!characterId)
+      return undefined
     const { provider, model } = cardStore.getModules(characterId).consciousness
     return provider && model ? { providerId: provider, model } : undefined
   }
@@ -106,10 +116,11 @@ export const useMemoryWorkStore = defineStore('memory-work', () => {
     const related = (await memoryRecall.recall(plan.ownerText || plan.transcript.slice(-500), personaId, MEMORY_WORK_LIMITS.relatedCount)).entries
     let report: { entries: { id: string | null, description: string, body: string }[] } | undefined
     const stop = new AbortController()
-    const tool = rawTool({
+    const reportTool = tool({
       name: 'report_memories',
       description: 'Report the lasting facts of the conversation to save. Give an empty list when nothing is worth saving.',
-      parameters: await toJsonSchema(MemoryReportSchema),
+      inputSchema: await toJsonSchema(MemoryReportSchema) as JSONSchema7,
+      strict: true,
       execute: async (input) => {
         const parsed = safeParse(MemoryReportSchema, input)
         if (!parsed.success)
@@ -121,7 +132,7 @@ export const useMemoryWorkStore = defineStore('memory-work', () => {
       },
     })
     try {
-      await generateText(selection, 'memory')(memoryWorkRequest(plan, related), AbortSignal.any([stop.signal, AbortSignal.timeout(CALL_TIMEOUT_MS)]), [tool])
+      await generateText(selection, 'memory')(memoryWorkRequest(plan, related), AbortSignal.any([stop.signal, AbortSignal.timeout(CALL_TIMEOUT_MS)]), [reportTool])
     }
     catch (error) {
       if (!report)
@@ -194,10 +205,11 @@ export const useMemoryWorkStore = defineStore('memory-work', () => {
 
     let report: { pairs: { ids: string[], merged: { description: string, body: string } | null }[] } | undefined
     const stop = new AbortController()
-    const tool = rawTool({
+    const reportTool = tool({
       name: 'merge_memories',
       description: 'Report, for each pair, the merged memory, or null to keep the two memories apart.',
-      parameters: await toJsonSchema(MemoryMergeReportSchema),
+      inputSchema: await toJsonSchema(MemoryMergeReportSchema) as JSONSchema7,
+      strict: true,
       execute: async (input) => {
         const parsed = safeParse(MemoryMergeReportSchema, input)
         if (!parsed.success)
@@ -209,7 +221,7 @@ export const useMemoryWorkStore = defineStore('memory-work', () => {
       },
     })
     try {
-      await generateText(selection, 'memory')(memoryMergeRequest(pairs), AbortSignal.any([stop.signal, AbortSignal.timeout(CALL_TIMEOUT_MS)]), [tool])
+      await generateText(selection, 'memory')(memoryMergeRequest(pairs), AbortSignal.any([stop.signal, AbortSignal.timeout(CALL_TIMEOUT_MS)]), [reportTool])
     }
     catch (error) {
       if (!report)

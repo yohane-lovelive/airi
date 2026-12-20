@@ -23,7 +23,7 @@ const state = vi.hoisted(() => ({
 
 // The chat store owns the model call, and the decision model is a second remote model. Both are the boundary here.
 vi.mock('./chat', () => ({
-  useChatStore: () => ({ notifyConversation: state.notify, cancelTurn: state.cancel, personaOf: () => 'airi', sending: false, activeTurns: [], pendingQueuedSendCount: 0 }),
+  useChatStore: () => ({ deliverNotice: state.notify, cancelTurn: state.cancel, personaOf: () => 'airi', sending: false, activeTurns: [], pendingQueuedSendCount: 0 }),
 }))
 vi.mock('./decision-model', () => ({ useDecisionModelStore: () => ({ configured: true, decide: state.decide }) }))
 vi.mock('./chat/session-store', async () => {
@@ -85,7 +85,6 @@ describe('useInitiativeRunnerStore with the switch for automatic responses', () 
   let runtime: SyncedPiniaRuntime
 
   beforeEach(async () => {
-    localStorage.clear()
     state.commentary = false
     state.frames = []
     state.notify.mockReset()
@@ -105,7 +104,6 @@ describe('useInitiativeRunnerStore with the switch for automatic responses', () 
     useInitiativeRunnerStore().dispose()
     runtime.dispose()
     disposePinia(pinia)
-    localStorage.clear()
   })
 
   // An empty conversation gets a greeting at the first tick, so a turn needs no long wait for the drive.

@@ -5,14 +5,14 @@ import { createPerformMotionTool, PERFORM_MOTION_TOOL_NAME } from './perform-mot
 async function harness(match: string | undefined, generate: { ok: true } | { ok: false, reason: string }) {
   const options = { match: vi.fn(() => match), generate: vi.fn(async () => generate) }
   const [tool] = await createPerformMotionTool(options)
-  return { ...options, tool, run: (input: unknown) => tool.execute(input, { messages: [], toolCallId: 'call-1' }) }
+  return { ...options, tool, run: (input: unknown) => tool.execute(input, { callId: 'call-1' }) }
 }
 
 describe('perform motion tool', () => {
   it('asks for an ACT marker when a gesture fits, so the gesture starts with the speech', async () => {
     const { run, generate, tool } = await harness('wave', { ok: true })
 
-    expect(tool.function.name).toBe(PERFORM_MOTION_TOOL_NAME)
+    expect(tool.name).toBe(PERFORM_MOTION_TOOL_NAME)
     expect(await run({ motion: ' wave hello ' })).toBe('A gesture fits: "wave". Write <|ACT {"motion":"wave"}|> in your reply where you do it.')
     expect(generate).not.toHaveBeenCalled()
   })
@@ -47,7 +47,7 @@ describe('perform motion tool', () => {
   it('asks for the movement in English, because the generator reads English', async () => {
     const { tool } = await harness(undefined, { ok: true })
 
-    const motion = (tool.function.parameters as { properties: { motion: { description: string } } }).properties.motion
+    const motion = (tool.inputSchema.schema as { properties: { motion: { description: string } } }).properties.motion
     expect(motion.description).toContain('English sentence')
     expect(motion.description).toContain('Translate the owner\'s words')
   })

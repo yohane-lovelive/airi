@@ -58,6 +58,19 @@ const relay = createProviderRelay({ sessionId: crypto.randomUUID() })
 const response = await relay('opencode-go', '/chat/completions', request)
 const baseUrl = providerRelayBaseUrl('opencode-go', 'desktop') // airi-relay://opencode-go/
 ```
+The `request-timeout` entrypoint fails a fetch when the response headers do not arrive in time. Renderer requests to the AIRI API use it through `authedFetch`. The Electron main process uses it directly:
+
+```ts
+import { DEFAULT_RESPONSE_TIMEOUT_MS, fetchWithResponseTimeout } from '@proj-airi/stage-shared/request-timeout'
+```
+
+The root entrypoint owns the store rules of a build and the deployment of a running app. Read the store through `isFluxPurchaseDisabled()` and the other helpers, never through `VITE_DISTRIBUTION`:
+
+```ts
+import { getAppDeployment, isFluxPurchaseDisabled } from '@proj-airi/stage-shared'
+```
+
+The [distribution ADR](../../docs/ai/adr/2026-12-08-distribution-and-deployment.md) gives the rules.
 
 ## Do not use this package
 

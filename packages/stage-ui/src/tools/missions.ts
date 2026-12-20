@@ -1,8 +1,8 @@
 import type { CommentaryRequest, MissionInstance, ReminderRepeat, ReminderRequest, ReminderStart, SmallTalkRequest, WatchRequest } from '@proj-airi/core-agent'
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
 import { COMMENTARY_MISSION_LIMITS, formatTimePrefix, isMissionActive, MISSION_TEMPLATES, SMALL_TALK_LIMITS, WATCH_MISSION_LIMITS, WATCH_REGIONS } from '@proj-airi/core-agent'
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { array, boolean, description, integer, maxLength, maxValue, minLength, minValue, number, picklist, pipe, safeParse, strictObject, string, summarize, union } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
@@ -107,13 +107,14 @@ function describeMission(mission: MissionInstance) {
  * Creates the mission tools for one run in the owner's own conversation.
  * The model can only start and stop missions. Code checks each value, and a refusal tells the model what to change.
  */
-export async function createMissionTools(options: CreateMissionToolsOptions): Promise<Tool[]> {
+export async function createMissionTools(options: CreateMissionToolsOptions): Promise<ExecutableTool[]> {
   const templates = MISSION_TEMPLATES.map(template => `- ${template.name}: ${template.description} Values: ${template.values}`).join('\n')
   return [
-    rawTool({
+    tool({
       name: START_MISSION_TOOL_NAME,
       description: `Start a mission when the owner asks for one, for example a reminder, small talk, commentary, or a watch. Use it only for the owner's own request. Templates:\n${templates}`,
-      parameters: await toJsonSchema(startParameters),
+      inputSchema: await toJsonSchema(startParameters) as JSONSchema7,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(startParameters, rawInput)
         if (!parsed.success)
@@ -136,19 +137,21 @@ export async function createMissionTools(options: CreateMissionToolsOptions): Pr
         return `Started mission:\n${describeMission(result.mission)}`
       },
     }),
-    rawTool({
+    tool({
       name: LIST_MISSIONS_TOOL_NAME,
       description: 'List the active missions with their ids.',
-      parameters: await toJsonSchema(listParameters),
+      inputSchema: await toJsonSchema(listParameters) as JSONSchema7,
+      strict: true,
       execute: async () => {
         const active = options.missions().filter(isMissionActive)
         return active.length ? active.map(describeMission).join('\n') : 'No active missions.'
       },
     }),
-    rawTool({
+    tool({
       name: STOP_MISSION_TOOL_NAME,
       description: 'Stop one active mission when the owner asks, for example when the owner wants small talk to end.',
-      parameters: await toJsonSchema(stopParameters),
+      inputSchema: await toJsonSchema(stopParameters) as JSONSchema7,
+      strict: true,
       execute: async (rawInput) => {
         const parsed = safeParse(stopParameters, rawInput)
         if (!parsed.success)

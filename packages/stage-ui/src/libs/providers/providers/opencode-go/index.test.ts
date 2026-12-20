@@ -1,4 +1,4 @@
-import type { GenerationProvider } from '@proj-airi/provider-inference'
+import type { GenerationProvider, GenerationRequest } from '@proj-airi/provider-inference'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -12,7 +12,22 @@ async function generationOf(model: string, options?: Parameters<GenerationProvid
   const request = provider.generation(model, options)
   if (request.protocol !== 'chat-completions')
     throw new Error('OpenCode Go uses the chat completions protocol.')
-  return request.config
+  return request
+}
+
+/** What a generation request sends, with the reasoning option that the chat runtime passes on. */
+async function sentBy(request: GenerationRequest) {
+  const network = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } }))
+  const stream = await request.model({ input: [{ role: 'user', content: 'hello' }], reasoningEffort: request.config.reasoningEffort })
+  // The request starts with the first read.
+  await stream.getReader().read().catch(() => {})
+  const [url, init] = network.mock.lastCall!
+  network.mockRestore()
+  return { url, headers: new Headers(init?.headers), body: await new Response(init?.body).json() as Record<string, unknown> }
+}
+
+async function bodyOf(request: GenerationRequest) {
+  return (await sentBy(request)).body
 }
 
 describe('providerOpenCodeGo', () => {
@@ -27,39 +42,37 @@ describe('providerOpenCodeGo', () => {
   })
 
   it('sends each request to the relay with the key of the owner', async () => {
-    const request = await generationOf('gpt-6-luna')
+    const { url, headers, body } = await sentBy(await generationOf('gpt-6-luna'))
 
-    expect(String(request.baseURL)).toBe('airi-relay://opencode-go/')
-    expect(request.apiKey).toBe('test-key')
-    expect(request.model).toBe('gpt-6-luna')
+    expect(url).toBe('airi-relay://opencode-go/chat/completions')
+    expect(headers.get('Authorization')).toBe('Bearer test-key')
+    expect(body.model).toBe('gpt-6-luna')
   })
 
   it('turns reasoning off with the field that each model reads', async () => {
     const off = { reasoning: 'disabled' } as const
 
-    expect(await generationOf('gpt-6-luna', off)).toMatchObject({ reasoningEffort: 'none' })
-    expect(await generationOf('deepseek-v4.1-flash', off)).toMatchObject({ thinking: { type: 'disabled' } })
-    expect(await generationOf('minimax-m3.1-flash', off)).toMatchObject({ reasoningEffort: 'minimal' })
+    expect(await bodyOf(await generationOf('gpt-6-luna', off))).toMatchObject({ reasoning_effort: 'none' })
+    expect(await bodyOf(await generationOf('deepseek-v4.1-flash', off))).toMatchObject({ thinking: { type: 'disabled' } })
+    expect(await bodyOf(await generationOf('minimax-m3.1-flash', off))).toMatchObject({ reasoning_effort: 'minimal' })
   })
 
   it('asks for the effort of the owner when reasoning is on', async () => {
-    expect(await generationOf('gpt-6-luna', { reasoning: 'enabled', effort: 'high' })).toMatchObject({ reasoningEffort: 'high' })
-    expect(await generationOf('gpt-6-luna', { reasoning: 'enabled' })).toMatchObject({ reasoningEffort: 'medium' })
-    expect(await generationOf('mimo-v2.6-pro', { reasoning: 'enabled', effort: 'high' })).toMatchObject({ thinking: { type: 'enabled' } })
+    expect(await bodyOf(await generationOf('gpt-6-luna', { reasoning: 'enabled', effort: 'high' }))).toMatchObject({ reasoning_effort: 'high' })
+    expect(await bodyOf(await generationOf('gpt-6-luna', { reasoning: 'enabled' }))).toMatchObject({ reasoning_effort: 'medium' })
+    expect(await bodyOf(await generationOf('mimo-v2.6-pro', { reasoning: 'enabled', effort: 'high' }))).toMatchObject({ thinking: { type: 'enabled' } })
   })
 
   // A wrong reasoning field gives HTTP 400, so a model with an unknown field gets none.
   it('sends no reasoning field for a model that is not in its list', async () => {
-    const request = await generationOf('kimi-k3', { reasoning: 'disabled' })
+    const body = await bodyOf(await generationOf('kimi-k3', { reasoning: 'disabled' }))
 
-    expect(request).not.toHaveProperty('reasoningEffort')
-    expect(request).not.toHaveProperty('thinking')
+    expect(body).not.toHaveProperty('reasoning_effort')
+    expect(body).not.toHaveProperty('thinking')
   })
 
   it('sends no reasoning field when the caller gives no reasoning choice', async () => {
-    const request = await generationOf('gpt-6-luna')
-
-    expect(request).not.toHaveProperty('reasoningEffort')
+    expect(await bodyOf(await generationOf('gpt-6-luna'))).not.toHaveProperty('reasoning_effort')
   })
 
   it('reads from the model list which models read images', async () => {

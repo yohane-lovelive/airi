@@ -8,7 +8,7 @@ import factorioIcon from '../assets/factorio-simple.png'
 
 import { useHistorySummaryStore } from '../stores/history-summary'
 import { useInitiativeStore } from '../stores/initiative'
-import { useMemoryStore } from '../stores/memory'
+import { useMcpStore } from '../stores/mcp'
 import { useMissionsStore } from '../stores/missions'
 import { useArtistryStore } from '../stores/modules/artistry'
 import { useConsciousnessStore } from '../stores/modules/consciousness'
@@ -17,9 +17,9 @@ import { useFactorioStore } from '../stores/modules/gaming-factorio'
 import { useMinecraftStore } from '../stores/modules/gaming-minecraft'
 import { useHearingStore } from '../stores/modules/hearing'
 import { useHomeAssistantStore } from '../stores/modules/home-assistant'
+import { usePhotonStore } from '../stores/modules/photon'
 import { useSpeechStore } from '../stores/modules/speech'
 import { useStickersStore } from '../stores/modules/stickers'
-import { useTwitterStore } from '../stores/modules/twitter'
 import { useVisionStore } from '../stores/modules/vision'
 import { useWebSearchStore } from '../stores/modules/web-search'
 import { usePerceptionStore } from '../stores/perception'
@@ -47,13 +47,13 @@ export function useModulesList() {
   const hearingStore = useHearingStore()
   const visionStore = useVisionStore()
   const discordStore = useDiscordStore()
-  const twitterStore = useTwitterStore()
+  const photonStore = usePhotonStore()
   const webSearchStore = useWebSearchStore()
   const minecraftStore = useMinecraftStore()
   const factorioStore = useFactorioStore()
   const homeAssistantStore = useHomeAssistantStore()
   const artistryStore = useArtistryStore()
-  const memoryStore = useMemoryStore()
+  const mcpStore = useMcpStore()
   const missionsStore = useMissionsStore()
   const initiativeStore = useInitiativeStore()
   const perceptionStore = usePerceptionStore()
@@ -138,15 +138,6 @@ export function useModulesList() {
       category: 'essential',
     },
     {
-      id: 'memory-long-term',
-      name: t('settings.pages.modules.memory-long-term.title'),
-      description: t('settings.pages.modules.memory-long-term.description'),
-      icon: 'i-solar:book-bookmark-bold-duotone',
-      to: '/settings/modules/memory-long-term',
-      configured: memoryStore.enabled,
-      category: 'essential',
-    },
-    {
       id: 'motions',
       name: t('settings.pages.modules.motions.title'),
       description: t('settings.pages.modules.motions.description'),
@@ -202,12 +193,12 @@ export function useModulesList() {
       category: 'messaging',
     },
     {
-      id: 'x',
-      name: t('settings.pages.modules.x.title'),
-      description: t('settings.pages.modules.x.description'),
-      icon: 'i-simple-icons:x',
-      to: '/settings/modules/x',
-      configured: twitterStore.configured,
+      id: 'messaging-photon',
+      name: t('settings.pages.modules.messaging-photon.title'),
+      description: t('settings.pages.modules.messaging-photon.description'),
+      icon: 'i-simple-icons:imessage',
+      to: '/settings/modules/messaging-photon',
+      configured: photonStore.configured,
       category: 'messaging',
     },
     {
@@ -243,7 +234,7 @@ export function useModulesList() {
       description: t('settings.pages.modules.mcp-server.description'),
       icon: 'i-solar:server-bold-duotone',
       to: '/settings/modules/mcp',
-      configured: false,
+      configured: mcpStore.connected,
       category: 'essential',
     },
     ...(beatSyncSupported

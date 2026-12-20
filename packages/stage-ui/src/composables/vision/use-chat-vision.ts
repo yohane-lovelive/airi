@@ -1,3 +1,5 @@
+import type { ModelInfo } from '@proj-airi/provider-inference'
+
 import type { DescribeToolImage } from '../../stores/ai/chat-llm/tool-images'
 
 import { useChatSessionStore } from '../../stores/chat/session-store'
@@ -7,6 +9,11 @@ import { useConsciousnessSettingsStore } from '../../stores/modules/consciousnes
 import { useVisionStore } from '../../stores/modules/vision'
 import { useProviderStore } from '../../stores/providers/provider'
 import { useVisionInference } from './use-vision-inference'
+
+/** Accepts explicit image support from either provider catalogs or model-bank metadata. */
+export function modelDeclaresImageInput(model?: Pick<ModelInfo, 'inputModalities' | 'metadata'>) {
+  return model?.metadata?.abilities?.vision === true || model?.inputModalities?.includes('image') === true
+}
 
 /** The chat model that gets the images of a turn, and the vision model that can read them in its place. */
 export interface ChatVisionSelection {
@@ -62,8 +69,8 @@ export function useChatVision() {
    * catalogs omit image input, so a model of an OpenAI-compatible server needs the choice of the owner.
    */
   function declaresImageInput(chat: ChatVisionSelection['chat']) {
-    const catalogVision = providersStore.getModelsForProvider(chat.provider).find(candidate => candidate.id === chat.model)?.metadata?.abilities?.vision
-    return consciousnessSettings.readsImages(chat.provider, chat.model, catalogVision)
+    const model = providersStore.getModelsForProvider(chat.provider).find(candidate => candidate.id === chat.model)
+    return consciousnessSettings.readsImages(chat.provider, chat.model, modelDeclaresImageInput(model))
   }
 
   function needsVisionModel(selection: ChatVisionSelection) {

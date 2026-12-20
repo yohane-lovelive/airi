@@ -1,10 +1,10 @@
 import type { ModelInfo } from '../../../types'
 
-import { createChatProvider, createModelProvider, merge } from '@xsai-ext/providers/utils'
 import { z } from 'zod'
 
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const anthropicConfigSchema = z.object({
@@ -19,22 +19,11 @@ const anthropicConfigSchema = z.object({
 type AnthropicConfig = z.input<typeof anthropicConfigSchema>
 
 function createAnthropic(apiKey: string, baseURL: string = 'https://api.anthropic.com/v1/') {
-  const anthropicFetch = async (input: any, init: any) => {
-    init.headers ??= {}
-    if (Array.isArray(init.headers))
-      init.headers.push(['anthropic-dangerous-direct-browser-access', 'true'])
-    else if (init.headers instanceof Headers)
-      init.headers.append('anthropic-dangerous-direct-browser-access', 'true')
-    else
-      init.headers['anthropic-dangerous-direct-browser-access'] = 'true'
-
-    return fetch(input, init)
-  }
-
-  return merge(
-    createChatProvider({ apiKey, fetch: anthropicFetch, baseURL }),
-    createModelProvider({ apiKey, fetch: anthropicFetch, baseURL }),
-  )
+  return createOpenAICompatibleProvider({
+    apiKey,
+    baseURL,
+    headers: { 'anthropic-dangerous-direct-browser-access': 'true' },
+  })
 }
 
 export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
@@ -68,22 +57,32 @@ export const providerAnthropic = defineProvider<AnthropicConfig, 'anthropic'>({
   extraMethods: {
     listModels: async () => ([
       {
-        id: 'claude-haiku-4-5-20251001',
-        name: 'Claude Haiku 4.5',
+        id: 'claude-haiku-5-5',
+        name: 'Claude Haiku 5.5',
         provider: 'anthropic',
-        description: 'Anthropic fastest model with near-frontier intelligence',
+        description: 'Fastest and lowest-cost Claude model',
+        contextLength: 1_000_000,
       },
       {
-        id: 'claude-sonnet-4-5-20250929',
-        name: 'Claude Sonnet 4.5',
+        id: 'claude-sonnet-5-5',
+        name: 'Claude Sonnet 5.5',
         provider: 'anthropic',
-        description: 'Anthropic smartest model for complex agents and coding',
+        description: 'Balance of speed and capability for everyday chat and agents',
+        contextLength: 1_000_000,
       },
       {
-        id: 'claude-opus-4-1-20250805',
-        name: 'Claude Opus 4.1',
+        id: 'claude-opus-5-5',
+        name: 'Claude Opus 5.5',
         provider: 'anthropic',
-        description: 'Exceptional model for specialized reasoning tasks',
+        description: 'Strong model for complex reasoning, coding, and agents',
+        contextLength: 1_000_000,
+      },
+      {
+        id: 'claude-fable-5-2',
+        name: 'Claude Fable 5.2',
+        provider: 'anthropic',
+        description: 'Most capable widely released Claude model, at a higher price',
+        contextLength: 1_000_000,
       },
     ] satisfies ModelInfo[]),
   },

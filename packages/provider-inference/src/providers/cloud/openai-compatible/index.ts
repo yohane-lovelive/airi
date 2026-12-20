@@ -1,11 +1,11 @@
-import type { ChatRequestOptions, GenerationRequest, ResponsesConfig } from '../../../types'
+import type { ChatRequestOptions, GenerationRequest } from '../../../types'
 
-import { createOpenAI } from '@xsai-ext/providers/create'
 import { z } from 'zod'
 
 import { compatibleProtocols, generationProtocolOptions } from '../../../generation'
 import { ProviderValidationCheck } from '../../../types'
 import { createOpenAICompatibleValidators } from '../../../validators'
+import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const configSchema = z.object({
@@ -67,34 +67,25 @@ export const providerOpenAICompatible = defineProvider<Config, 'openai-compatibl
     }),
   }),
   createProvider(config) {
-    const provider = createOpenAI(config.apiKey ?? '', config.baseUrl)
-    return {
-      model: provider.model,
-      generation(model: string, options?: ChatRequestOptions): GenerationRequest {
-        const request = provider.chat(model)
-        const control = options ? config.reasoningControl ?? 'none' : 'none'
-        const effort = options?.reasoning === 'enabled' ? options.effort ?? 'medium' : 'none'
-        switch (config.api ?? compatibleProtocols.defaultProtocol) {
-          case 'responses': {
-            const responseConfig: ResponsesConfig = { ...request }
-            // The Responses API has only the effort form.
-            if (control !== 'none')
-              responseConfig.reasoning = { effort }
-            return { protocol: 'responses', config: responseConfig, webSearch: false }
-          }
-          case 'chat-completions':
-            return {
-              protocol: 'chat-completions',
-              config: {
-                ...request,
-                // DeepSeek-style servers switch thinking on and off. OpenAI-style servers read an effort.
-                ...(control === 'thinking' && options ? { thinking: { type: options.reasoning } } : {}),
-                ...(control === 'reasoning-effort' ? { reasoningEffort: effort } : {}),
-              },
-            }
-        }
-      },
-    }
+    const protocol = config.api ?? compatibleProtocols.defaultProtocol
+    const control = config.reasoningControl ?? 'none'
+    const createInstance = (extraBody?: Record<string, unknown>) => createOpenAICompatibleProvider({
+      apiKey: config.apiKey ?? '',
+      baseURL: config.baseUrl ?? 'https://api.openai.com/v1',
+      extraBody,
+      protocol,
+      // The Responses API has only the effort form, so it also takes the choice of a DeepSeek-style server.
+      reasoningEffort: (_model, options) => options && (control === 'reasoning-effort' || (control === 'thinking' && protocol === 'responses'))
+        ? options.reasoning === 'enabled' ? options.effort ?? 'medium' : 'none'
+        : undefined,
+    })
+    const provider = createInstance()
+    // DeepSeek-style servers switch thinking on and off with a field of the body.
+    const generation = (model: string, options?: ChatRequestOptions): GenerationRequest =>
+      control === 'thinking' && protocol === 'chat-completions' && options
+        ? createInstance({ thinking: { type: options.reasoning } }).generation(model, options)
+        : provider.generation(model, options)
+    return { ...provider, chat: generation, generation }
   },
 
   validationRequiredWhen(config) {

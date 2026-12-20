@@ -46,7 +46,7 @@ A replay measures speed and cache only when its requests have the size of the re
 - `AUTONOMY_REPLAY_REQUEST_START` names one such file for every recording. Use it for an imported video, which has no file of its own.
 - Without a request start, the system prompt is a short persona and the request has no tools. The time to the first text is then shorter than in the app.
 - The chat runtime ends each system prompt with its final answer rule, and it cuts a reply at its end marker. The replay gets both, as the app does.
-- `AUTONOMY_REPLAY_REQUEST_FIELDS` adds body fields for each model, as JSON. The provider of the app turns reasoning off for autonomous speech, for example `{"gpt-6-luna":{"reasoningEffort":"none"}}`.
+- `AUTONOMY_REPLAY_REQUEST_FIELDS` adds body fields for each model, as JSON. The provider of the app turns reasoning off for autonomous speech, for example `{"gpt-6-luna":{"reasoning_effort":"none"}}`.
 - The replay answers each tool call with a fixed text. No tool runs, so a replay changes no memory and no mission.
 - `AUTONOMY_REPLAY_MAX_OUTPUT_TOKENS` limits the output of one model request. The app sets no limit, so leave it empty to measure the app. Set it when a model does not stop: one such line cost 129,000 output tokens and about 10 minutes on 2026-11-15.
 

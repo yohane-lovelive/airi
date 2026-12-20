@@ -11,7 +11,9 @@ import type { PerceptionRecorderService } from '../../services/airi/perception-r
 import type { UnityStageManager } from '../../services/airi/unity-stage'
 import type { AutoUpdater } from '../../services/electron/auto-updater'
 import type { GlobalShortcutService } from '../../services/electron/global-shortcut'
+import type { OpenAnnouncementsWindow } from '../announcements'
 import type { ChatWindowManager } from '../chat'
+import type { ControlsMenuWindowManager } from '../controls-menu'
 import type { DevtoolsWindowManager } from '../devtools'
 import type { EditorWindowManager } from '../editor'
 import type { NoticeWindowManager } from '../notice'
@@ -21,10 +23,12 @@ import type { FullscreenPlace } from '../shared/fullscreen'
 import type { SpotlightWindowManager } from '../spotlight'
 import type { WidgetsWindowManager } from '../widgets'
 
+import { argv } from 'node:process'
+
 import { useLogg } from '@guiiai/logg'
 import { defineInvoke, defineInvokeHandler } from '@moeru/eventa'
 import { initScreenCaptureForWindow } from '@proj-airi/electron-screen-capture/main'
-import { isRendererUnavailable } from '@proj-airi/electron-vueuse/main'
+import { isRendererUnavailable, onWindowClosed } from '@proj-airi/electron-vueuse/main'
 import { animate, cubicBezier, utils } from 'animejs'
 import { defu } from 'defu'
 import { BrowserWindow, ipcMain, screen } from 'electron'
@@ -60,6 +64,8 @@ const appConfigSchema = object({
 type AppConfig = InferOutput<typeof appConfigSchema>
 
 export async function setupMainWindow(params: {
+  /** The app menu of the controls island, which opens in a window of its own. */
+  controlsMenuWindow: ControlsMenuWindowManager
   editorWindow: EditorWindowManager
   settingsWindow: SettingsWindowManager
   chatWindow: ChatWindowManager
@@ -77,6 +83,8 @@ export async function setupMainWindow(params: {
   perceptionRecorder: PerceptionRecorderService
   globalShortcut: GlobalShortcutService
   inlayWindow: () => Promise<BrowserWindow>
+  /** Opens the announcements window. The stage opens it by itself only for an announcement marked to open on desktop. */
+  openAnnouncementsWindow: OpenAnnouncementsWindow
   devtoolsWindow: DevtoolsWindowManager
   spotlightWindow: SpotlightWindowManager
   /**
@@ -230,11 +238,15 @@ export async function setupMainWindow(params: {
   }
   applyPin()
 
-  window.on('ready-to-show', () => showWindow(window!))
+  window.on('ready-to-show', () => {
+    if (!argv.includes('--start-hidden'))
+      showWindow(window!)
+  })
   protectPrivilegedWindowNavigation(window)
 
   await setupMainWindowElectronInvokes({
     window,
+    controlsMenu: params.controlsMenuWindow,
     editorWindow: params.editorWindow,
     settingsWindow: params.settingsWindow,
     chatWindow: params.chatWindow,
@@ -251,21 +263,24 @@ export async function setupMainWindow(params: {
     perceptionRecorder: params.perceptionRecorder,
     inlayWindow: params.inlayWindow,
     globalShortcut: params.globalShortcut,
+    openAnnouncementsWindow: params.openAnnouncementsWindow,
     setPinned,
     center: centerWindow,
   })
 
   await load(window, withHashRoute(baseUrl(getRendererRoot()), '/', {
     // The main window page hosts the fullscreen mode, so it routes the fullscreen surfaces under its own page.
-    query: { 'synced-leader': 'true', 'fullscreen-host': 'main-window' },
+    query: { 'synced-leader': 'true', 'fullscreen-host': 'main-window', ...(argv.includes('--start-hidden') ? { 'start-hidden': 'true' } : {}) },
   }))
 
   // The inlay loads once and stays shown, so the first speech does not wait for a window and a page load.
   // It is transparent and click-through until speech starts. Showing it inactive keeps focus in the main window.
   void params.inlayWindow().then((inlay) => {
-    if (!inlay.isDestroyed())
+    if (!inlay.isDestroyed() && !argv.includes('--start-hidden'))
       inlay.showInactive()
   }).catch(error => console.error('Failed to prepare the inlay window', error))
+  // The app menu loads once and stays hidden until the user opens it, so the menu opens without a page load.
+  void params.controlsMenuWindow.prepare().catch(error => console.error('Failed to prepare the controls menu window', error))
 
   /**
    * This is a know issue (or expected behavior maybe) to Electron.
@@ -295,7 +310,7 @@ export async function setupMainWindow(params: {
     const { context } = createWindowContext(window)
     const cleanUpWindowDraggingInvokeHandler = defineInvokeHandler(context, electronStartDraggingWindow, handleStartDraggingWindow)
 
-    window.on('closed', () => {
+    onWindowClosed(window, () => {
       cleanUpWindowDraggingInvokeHandler()
     })
   }
@@ -466,7 +481,7 @@ export async function setupMainWindow(params: {
       stopFullscreenGlide()
   })
   window.webContents.on('render-process-gone', (_, details) => leaveFullscreen(`the renderer stopped (${details.reason})`))
-  window.on('closed', () => stopFullscreenGlide())
+  onWindowClosed(window, () => stopFullscreenGlide())
 
   initScreenCaptureForWindow(window)
 

@@ -583,6 +583,7 @@ async function syncMotions() {
   if (!animation || !mesh)
     return
 
+  const registeredNow = new Set<string>()
   for (const descriptor of availableMotions.value) {
     if (registeredMotions.has(descriptor.name))
       continue
@@ -599,6 +600,7 @@ async function syncMotions() {
         const clip = await loadMMDAnimationClip(url, mesh)
         animation.registerClip(descriptor.name, clip)
         registeredMotions.add(descriptor.name)
+        registeredNow.add(descriptor.name)
         if (clip.tracks.length === 0) {
           console.warn(
             `[mmd] motion "${descriptor.name}" loaded but has 0 tracks matching this model. `
@@ -616,7 +618,9 @@ async function syncMotions() {
     }
   }
 
-  applyIdleMotion()
+  // Starting the idle motion again fades out a gesture that plays now, so do it only when its clip just loaded.
+  if (idleMotionName.value && registeredNow.has(idleMotionName.value))
+    applyIdleMotion()
 }
 
 /** Plays the chosen VMD idle, or the default idle while none is chosen or the chosen one is not loaded. */
@@ -893,6 +897,11 @@ watch(oneShotAction, (request) => {
 watch(availableMotions, () => {
   void syncMotions()
 }, { deep: true })
+
+// The account sync brought motion files that were missing.
+watch(() => mmdStore.motionFilesRevision, () => {
+  void syncMotions()
+})
 
 // Idle-motion selection from the settings panel.
 watch(idleMotionName, applyIdleMotion)

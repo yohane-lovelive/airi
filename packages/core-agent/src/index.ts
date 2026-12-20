@@ -1,24 +1,36 @@
 export * from './autonomy'
 export type { AgentContextPort } from './contracts/context-port'
-export type { ChatHookRegistry } from './contracts/hook-types'
+export type { ChatHookRegistry, ChatToolCallRerunContext } from './contracts/hook-types'
 export type { AgentLLMPort } from './contracts/llm-port'
 export type { AgentSessionPort } from './contracts/session-port'
 export type { AgentForegroundStreamPort } from './contracts/stream-port'
 export { createGeminiDecisionClient, DecisionRequestError } from './decision/gemini-decision'
 export type { DecisionModelAnswer, DecisionModelInput, DecisionModelResult, GeminiDecisionClient } from './decision/gemini-decision'
 export { chatContentToInputSegments, chatMessagesToTurns, conversationToChatMessages } from './messages/chat-completions'
+export type { ContextCompactionContract } from './messages/compaction-contract'
+export type { ContextBudget, ContextBudgetLimits, ContextTokenBudget } from './messages/context-budget'
+export { DEFAULT_CONTEXT_SOFT_LIMIT_BYTES, measureContextBudget, resolveContextBudgetLimits, resolveContextTokenBudget } from './messages/context-budget'
 export {
   buildContextPromptMessage,
   formatContextPromptText,
 } from './messages/context-prompt'
 export type { ContextSnapshot } from './messages/context-prompt'
+export { createOpenAiInputTokenCounter } from './messages/context-token-counters'
+export type { ContextTokenCounter, ContextTokenSource, ContextTokenUsage, LocalTokenTokenizer } from './messages/context-token-usage'
+export { assertRetainedContextFits, ContextAdmissionError, createContextTokenCountCache, estimateContextTokenUsage, fitsContextWindow, measureRequestTokenUsage } from './messages/context-token-usage'
+export type { CompactMode, CompactOptions, CompactRequest } from './messages/conversation-compact'
+export { ConversationCompact } from './messages/conversation-compact'
 
 export { formatTimePrefix, withoutTimePrefix } from './messages/datetime-prefix'
 export { renderConversationPreview } from './messages/preview'
-export type { AssistantTurn, Citation, ContentSegment, Conversation, GenerationRound, ProviderContinuation, SystemTurn, ToolExecution, ToolInvocation, Turn, UserTurn } from './messages/types'
+export { assertTaskRoundProvenance, projectTaskProviderContext } from './messages/task-provider-context'
+export type { TaskCompactJournal } from './messages/task-scoped-compact'
+export { TaskScopedCompact } from './messages/task-scoped-compact'
+export type { AssistantTurn, Citation, ContentSegment, Conversation, GenerationRound, ModelDecisionRecord, ProviderContinuation, SystemTurn, ToolExecution, ToolInvocation, Turn, UserTurn } from './messages/types'
 export { createChatHooks } from './runtime/agent-hooks'
 export type {
   ChatAttachment,
+  ChatInputMode,
   ChatOrchestratorLifecycleRecord,
   ChatOrchestratorLLMPort,
   ChatOrchestratorPromptProjection,
@@ -34,6 +46,7 @@ export type {
 export { createChatOrchestratorRuntime } from './runtime/chat-orchestrator-runtime'
 export type { ContextHistoryEntry, ContextIngestResult, ContextRegistry } from './runtime/context-registry'
 export { createContextRegistry } from './runtime/context-registry'
+export { ChatSetupError, classifyFailure, NetworkFailure } from './runtime/failure'
 export { FINAL_ANSWER_RULE } from './runtime/final-answer-rule'
 export { useLlmmarkerParser } from './runtime/llm-marker-parser'
 export {
@@ -42,8 +55,8 @@ export {
   modelKey,
   streamFrom,
 } from './runtime/llm-service'
-export { decisionOptions, isBackgroundRecipe, judgeDecision, matchKeywordRecipes, MODEL_DECIDES_STEPS, usableRecipes } from './runtime/recipe'
-export type { DecisionAction, DecisionOption, DecisionQuestion, Recipe, RecipeDecision } from './runtime/recipe'
+export { decisionOptions, isBackgroundRecipe, judgeDecision, matchKeywordRecipes, MODEL_DECIDES_STEPS, RECIPE_PERMISSION_KINDS, repeatedPermissionKinds, usableRecipes } from './runtime/recipe'
+export type { DecisionAction, DecisionOption, DecisionQuestion, Recipe, RecipeCard, RecipeContent, RecipeDecision, RecipeHostLane, RecipePermission } from './runtime/recipe'
 export {
   categorizeResponse,
   createStreamingCategorizer,
@@ -55,12 +68,20 @@ export type {
 } from './runtime/response-categoriser'
 export { mergeLoadedSessionMessages } from './session/merge-loaded-session-messages'
 export type {
+  AssistantMessage,
   ChatAssistantMessage,
+  ChatCardSnapshot,
+  ChatChoice,
+  ChatFailure,
   ChatHistoryItem,
   ChatInvokedSkill,
   ChatMessage,
+  ChatPartWake,
+  ChatQuestion,
   ChatSlices,
   ChatSlicesCard,
+  ChatSlicesChoices,
+  ChatSlicesPart,
   ChatSlicesSticker,
   ChatSlicesText,
   ChatSlicesToolCall,
@@ -68,10 +89,23 @@ export type {
   ChatSlicesToolContent,
   ChatStreamEvent,
   ChatStreamEventContext,
+  ChatToolCall,
   ChatToolReference,
+  CommonContentPart,
+  CompletionToolCall,
   ContextMessage,
+  DeveloperMessage,
   ErrorMessage,
+  FileContentPart,
+  ImageContentPart,
+  InputAudioContentPart,
+  Message,
+  RefusalContentPart,
   StreamingAssistantMessage,
+  SystemMessage,
+  TextContentPart,
+  ToolMessage,
+  UserMessage,
 } from './types/chat'
 
 export type {

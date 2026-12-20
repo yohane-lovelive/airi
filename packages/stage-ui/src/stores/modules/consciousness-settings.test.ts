@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { getProfileSettingValue, seedProfileSetting } from '@proj-airi/stage-shared/storage'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 
@@ -7,7 +8,6 @@ import { chatRequestOptionsOf, useConsciousnessSettingsStore } from './conscious
 
 describe('consciousness settings store', () => {
   beforeEach(() => {
-    localStorage.clear()
     setActivePinia(createPinia())
   })
 
@@ -20,7 +20,7 @@ describe('consciousness settings store', () => {
   })
 
   it('reads the old switch as the level that sends the same request', () => {
-    localStorage.setItem('settings/consciousness/reasoning', 'true')
+    seedProfileSetting('consciousness.reasoning', true)
 
     expect(useConsciousnessSettingsStore().reasoningLevel).toBe('medium')
   })
@@ -32,8 +32,8 @@ describe('consciousness settings store', () => {
 
     expect(store.levelFor('reply')).toBe('high')
     expect(store.levelFor('autonomous')).toBe('off')
-    expect(localStorage.getItem('settings/consciousness/reasoning-level')).toBe('high')
-    expect(localStorage.getItem('settings/consciousness/autonomous-reasoning-level')).toBe('off')
+    expect(getProfileSettingValue('consciousness.reasoning-level')).toBe('high')
+    expect(getProfileSettingValue('consciousness.autonomous-reasoning-level')).toBe('off')
 
     await store.resetState()
 
@@ -57,7 +57,7 @@ describe('consciousness settings store', () => {
     expect(store.replyLength).toBe('auto')
 
     await store.setReplyLength('short')
-    expect(localStorage.getItem('settings/consciousness/reply-length')).toBe('short')
+    expect(getProfileSettingValue('consciousness.reply-length')).toBe('short')
     setActivePinia(createPinia())
     expect(useConsciousnessSettingsStore().replyLength).toBe('short')
 
@@ -81,7 +81,7 @@ describe('consciousness settings store', () => {
     await store.setImageInput('openai', 'gpt-5.1', 'no-images')
     expect(store.readsImages('openai-compatible', 'deepseek-v4.1-flash', undefined)).toBe(true)
     expect(store.readsImages('openai', 'gpt-5.1', true)).toBe(false)
-    expect(JSON.parse(localStorage.getItem('settings/consciousness/image-input')!)).toEqual({ 'openai-compatible/deepseek-v4.1-flash': 'reads', 'openai/gpt-5.1': 'no-images' })
+    expect(getProfileSettingValue('consciousness.image-input')).toEqual({ 'openai-compatible/deepseek-v4.1-flash': 'reads', 'openai/gpt-5.1': 'no-images' })
 
     await store.setImageInput('openai', 'gpt-5.1', 'catalog')
     expect(store.imageInputChoiceOf('openai', 'gpt-5.1')).toBe('catalog')
@@ -89,11 +89,11 @@ describe('consciousness settings store', () => {
   })
 
   it('reads the stored choices, and ignores a broken value', () => {
-    localStorage.setItem('settings/consciousness/image-input', JSON.stringify({ 'a/b': 'reads', 'c/d': 'maybe' }))
+    seedProfileSetting('consciousness.image-input', { 'a/b': 'reads', 'c/d': 'maybe' })
     expect(useConsciousnessSettingsStore().imageInputChoiceOf('a', 'b')).toBe('catalog')
 
     setActivePinia(createPinia())
-    localStorage.setItem('settings/consciousness/image-input', JSON.stringify({ 'a/b': 'reads' }))
+    seedProfileSetting('consciousness.image-input', { 'a/b': 'reads' })
     expect(useConsciousnessSettingsStore().imageInputChoiceOf('a', 'b')).toBe('reads')
   })
 })

@@ -10,6 +10,7 @@ while production deployment configuration remains in `proj-airi/airi-railway`.
 - `apps/auth`: standalone Better Auth and OIDC service.
 - `apps/embedder`: local-only text embedder for the memory search, with EmbeddingGemma 2.
 - `packages/auth-shared`: Auth-owned database schema and principal contracts.
+- `packages/backend-shared`: shared backend infrastructure (`./http`, `./internal-auth`, `./redis-stream`).
 - `packages/server-sdk-shared`: Eventa contracts for the hosted chat WebSocket.
 - `dev/caddy`: local-only public edge routing for the shared Auth/API origin.
 - `docker-compose.yaml`: complete local API + Auth + embedder + PostgreSQL + Redis + Caddy stack.
@@ -74,13 +75,14 @@ through your own server. The steps use the local stack above.
    ```
 
 6. Sign in on each device with the same account. Chats sync at once.
-7. In Settings > System > Experimental Features, turn on the sync features
-   that you want: character cards, models, and settings.
+7. In Settings > System > Experimental Features, turn on the account sync and
+   the memory sync. A self-hosted server has them as local switches, off by
+   default.
 
 A self-hosted server has no AIRI Cloud, so notifications and server feature
 policies are off. Local experiments still work.
-Settings sync leaves API keys and the settings of one device on that device.
-`server/docs/ai/adr/2026-10-31-settings-sync.md` lists the rules.
+The sync sends the settings of the profile. Settings of one device, for
+example audio devices and autonomous speech, stay on that device.
 Sign in on your main device first. A new device takes the server settings
 on its first run.
 
@@ -103,8 +105,8 @@ context. The project-level Railway configuration lives in
 
 | Service | Public role | Private dependency |
 | --- | --- | --- |
-| Resource API | Product and resource API | Auth issuer and JWKS |
-| Auth | Better Auth and OIDC issuer | Resource API deletion endpoint |
+| Resource API | Product and resource API | Auth issuer, JWKS, and `/internal/auth/*` |
+| Auth | Better Auth and OIDC issuer | None (PostgreSQL and Redis only) |
 
 The Infrastructure as Code file pins each Dockerfile, start command,
 `/readyz` healthcheck, and watch patterns. Run the Railway plan from the
@@ -114,19 +116,22 @@ deployment repository before you apply a change.
 
 Share database, Redis, and observability variables using Railway reference
 variables rather than copying secret values between services. Configure the
-two directional private links as follows:
+unidirectional `API -> Auth` private link as follows:
 
 | Consumer | Variable | Value source | Purpose |
 | --- | --- | --- | --- |
 | Resource API | `AUTH_SERVER_URL` | Auth's canonical public issuer URL | JWT issuer, audience, and public JWKS identity |
-| Resource API | `AUTH_SERVER_INTERNAL_URL` | Auth's Railway private domain | Private JWKS fetch; it does not change issuer validation |
+| Resource API | `AUTH_SERVER_INTERNAL_URL` | Auth's Railway private domain | Private JWKS, session lookup, and deletion calls |
+| Resource API | `INTERNAL_AUTH_PRIVATE_KEY` | Private Ed25519 JWK JSON with `kid` | Signs `/internal/auth/*` requests to Auth |
 | Auth | `PUBLIC_URL` | Auth's canonical public issuer URL | Better Auth and OIDC issuer URL; must equal API `AUTH_SERVER_URL` |
-| Auth | `RESOURCE_SERVER_URL` | API's Railway private domain | Private call before deleting a user's business data |
+| Auth | `INTERNAL_AUTH_PUBLIC_JWKS` | Public Ed25519 JWKS JSON matching API's signing key | Zero-trust verification on `/internal/auth/*` |
 
 Set `RATE_LIMIT_TRUSTED_PROXY=railway` only for services directly receiving
-Railway proxy traffic. Keep `/internal/*` private: Auth calls the API over its
-private domain, and public routing must not expose the API's internal Auth
-routes.
+Railway proxy traffic. Keep `/internal/*` blocked at the public edge as
+defense in depth: Resource API signs `GET /internal/auth/session` and
+`POST /internal/auth/delete-account` over Auth's private domain with short-lived
+request-bound Ed25519 JWTs, and Auth publishes `user.deleted` and
+`user.signed_up` directly to Redis Streams.
 
 The API remains the shared database migration owner. Do not add a Railway
 pre-deploy migration command to Auth, and do not make Auth startup run shared

@@ -1,4 +1,5 @@
 import type { Conversation, WatchMission } from '@proj-airi/core-agent'
+import type { JSONSchema7 } from '@xsai/text'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { CapturedFrame } from '../libs/perception/frame-ring'
@@ -7,7 +8,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { encodeBase64 } from '@moeru/std/base64'
 import { deliverReminder, regionBox, shouldCheckWatch, WATCH_LIMITS, watchCheckInstruction, watchNoticeText } from '@proj-airi/core-agent'
 import { regionDiff } from '@proj-airi/stage-shared/perception'
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { defineStore } from 'pinia'
 import { boolean, description, maxLength, pipe, safeParse, strictObject, string } from 'valibot'
 import { onScopeDispose } from 'vue'
@@ -111,16 +112,19 @@ export const useWatchRunnerStore = defineStore('watch-runner', () => {
 
   /** Sends one check turn. Resolves to the answer of the model, or `undefined` without one. */
   async function askModel(watch: WatchMission, crop: Blob) {
-    const characterId = chatSession.sessionMetas[watch.sessionId]?.characterId ?? cardStore.activeCardId
+    const characterId = chatSession.sessionMetas[watch.sessionId]?.characterId
+    if (!characterId)
+      return undefined
     const { provider, model } = cardStore.getModules(characterId).consciousness
     if (!provider || !model)
       return undefined
     let answer: { holds: boolean, seen: string } | undefined
     const stop = new AbortController()
-    const report = rawTool({
+    const report = tool({
       name: 'report_watch',
       description: 'Report whether the condition of the watch holds in the image.',
-      parameters: await toJsonSchema(reportParameters),
+      inputSchema: await toJsonSchema(reportParameters) as JSONSchema7,
+      strict: true,
       execute: async (input) => {
         const parsed = safeParse(reportParameters, input)
         if (!parsed.success)
@@ -165,7 +169,7 @@ export const useWatchRunnerStore = defineStore('watch-runner', () => {
 
     const sessionId = targetSession(watch)
     await deliverReminder(
-      notice => chat.notifyConversation(sessionId, { ...notice, mustSpeak: true }),
+      notice => chat.deliverNotice(sessionId, { ...notice, mustSpeak: true }),
       watchNoticeText(watch, answer.seen),
       t('stage.missions.fixed-watch', { condition: watch.values.condition }),
       'mission:watch',

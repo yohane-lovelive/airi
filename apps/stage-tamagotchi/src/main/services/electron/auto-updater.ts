@@ -14,6 +14,7 @@ import { activeBundle, updater as ergosphereUpdater } from '@ergosphere-it/elect
 import { useLogg } from '@guiiai/logg'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { tryCatch } from '@moeru/std'
+import { onWindowClosed } from '@proj-airi/electron-vueuse/main'
 import { errorMessageFromValue } from '@proj-airi/stage-shared'
 import { app } from 'electron'
 import { isWindows } from 'std-env'
@@ -154,6 +155,7 @@ export interface AutoUpdater {
   state: AutoUpdaterState
   checkForUpdates: () => Promise<void>
   downloadUpdate: () => Promise<void>
+  cancelDownload: () => Promise<void>
   quitAndInstall: () => Promise<void>
   /** Main started every module. With the page of the main window, the running bundle reports healthy. */
   markMainReady: () => void
@@ -222,6 +224,7 @@ function createDisabledAutoUpdater(options: AutoUpdaterOptions): AutoUpdater {
     state,
     async checkForUpdates() {},
     async downloadUpdate() {},
+    async cancelDownload() {},
     async quitAndInstall() {},
     markMainReady() {},
     markMainPageMounted() {},
@@ -410,6 +413,12 @@ export function setupAutoUpdater(options: AutoUpdaterOptions = {}): AutoUpdater 
       // The updater does nothing when no update is available.
       await updater.downloadUpdate().catch(error => broadcastUpdaterError(error, 'downloadUpdate() failed'))
     },
+    async cancelDownload() {
+      if (updater.status.status === 'disabled')
+        return
+
+      await updater.cancelDownload().catch(error => broadcastUpdaterError(error, 'cancelDownload() failed'))
+    },
     async quitAndInstall() {
       if (!applying && updater.status.status !== 'ready')
         return
@@ -439,8 +448,10 @@ export function setupAutoUpdater(options: AutoUpdaterOptions = {}): AutoUpdater 
       storedPreferredLane = lane
       options.setStoredUpdateLane?.(lane)
       const next = getChosenUpdateLane(lane) ?? channelOfVersion(activeBundle.version)
-      if (updater.status.status !== 'disabled' && follow(next))
-        await updater.checkForUpdates().catch(error => broadcastUpdaterError(error, 'checkForUpdates() failed'))
+      if (updater.status.status !== 'disabled' && follow(next)) {
+        // Start the check without waiting for an automatic download to finish, so the channel selector stays responsive.
+        void updater.checkForUpdates().catch(error => broadcastUpdaterError(error, 'checkForUpdates() failed'))
+      }
     },
     getAutoDownload() {
       return updater.autoDownload
@@ -497,6 +508,10 @@ export function createAutoUpdaterService(params: { context: ReturnType<typeof cr
       await service.downloadUpdate()
       return service.state
     }),
+    defineInvokeHandler(context, autoUpdaterEventa.cancelDownload, async () => {
+      await service.cancelDownload()
+      return service.state
+    }),
     defineInvokeHandler(context, electronGetUpdaterPreferences, async () => ({
       autoDownload: service.getAutoDownload(),
       channel: service.getPreferredUpdateLane(),
@@ -522,6 +537,6 @@ export function createAutoUpdaterService(params: { context: ReturnType<typeof cr
       fn()
   }
 
-  window.on('closed', cleanup)
+  onWindowClosed(window, cleanup)
   return cleanup
 }

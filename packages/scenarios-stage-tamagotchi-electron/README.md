@@ -53,6 +53,48 @@ pnpm exec vishot capture \
 
 Set `AIRI_DISPLAY_MODEL_FORMAT` to `live2d`, `vrm`, or `mmd`. The scenario skips first-run onboarding in the capture profile, imports and selects the supplied file through the model chooser, captures the main stage, then restores persisted state and removes the imported fixture.
 
+### Check the app menu window
+
+The app menu of the Controls Island opens in a window of its own. This scenario opens and closes it in each way and checks the handoff between the windows:
+
+```bash
+APP_IGNORE_FOCUS=1 \
+pnpm exec vishot capture \
+  ./packages/scenarios-stage-tamagotchi-electron/src/scenarios/controls-menu-window.ts \
+  --target electron \
+  --app-entrypoint ./apps/stage-tamagotchi \
+  --cwd . \
+  --settle-ms 2500 \
+  --output-dir ./.vishot/controls-menu-window
+```
+
+Quit a running `dev:tamagotchi` first. The app directory shares its single-instance lock, and the capture app quits at once.
+
+Expected result:
+
+- The run ends without an error. Each step waits for the window that answers it, so a broken handoff stops the run.
+- `controls-menu-open` shows the menu beside the more button. `controls-menu-main-window` shows the Island at that time.
+- `controls-menu-hearing` shows Hearing controls in the main window.
+
+With `APP_IGNORE_FOCUS=1`, the menu window never takes focus. Check by hand that a click in another app closes the menu.
+
+### Capture approval modes
+
+Run this scenario after the Stage Tamagotchi build. It captures the approval picker. When Auto is enabled, it also captures the result of selecting Auto.
+
+```bash
+pnpm -F @proj-airi/stage-tamagotchi build
+pnpm exec vishot capture \
+  ./packages/scenarios-stage-tamagotchi-electron/src/scenarios/approval-mode-picker.ts \
+  --target electron \
+  --app-entrypoint ./apps/stage-tamagotchi \
+  --cwd . \
+  --settle-ms 2500 \
+  --output-dir ./.vishot/approval-mode-picker
+```
+
+The Auto result shows either the confirmation or an inline message when AIRI cannot establish an Auto scope. The scenario stops after the picker when Auto is disabled.
+
 ## Scenario Authoring
 
 ```ts
@@ -128,3 +170,17 @@ If the chess plugin appears in dev but not in Vishot (`Discovered 0` or `Plugin 
 mkdir -p "$HOME/Library/Application Support/Electron/plugins/v1"
 ln -sfn "/absolute/path/to/airi-plugin-game-chess/dist" "$HOME/Library/Application Support/Electron/plugins/v1/airi-plugin-game-chess"
 ```
+
+### Check billing and usage
+
+`settings-billing-and-usage` opens the real shared settings pages with fixed HTTP fixtures.
+It captures ready and receipt error states, activates receipts with Enter and Space, and checks pagination and receipt cache reuse.
+Usage fixtures cover credits, debits, grants, balance adjustments, and speech records in the transaction history.
+Payment API tests cover ownership, payment status, processor destinations, and nullable fields. Formatter tests cover currency units.
+
+```bash
+pnpm exec vishot capture ./packages/scenarios-stage-tamagotchi-electron/src/scenarios/settings-billing-and-usage.ts --target electron --app-entrypoint ./apps/stage-tamagotchi --cwd . --settle-ms 2500 --output-dir ./.vishot/billing-usage
+```
+
+The exported `checkBillingAndUsage` function also accepts a web Playwright page and its route navigation callback.
+The scenario uses reserved fixture identities and never creates a purchase.

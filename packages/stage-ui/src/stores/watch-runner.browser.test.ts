@@ -24,7 +24,7 @@ const state = vi.hoisted(() => ({
 }))
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
-vi.mock('./chat', () => ({ useChatStore: () => ({ notifyConversation: state.notify }) }))
+vi.mock('./chat', () => ({ useChatStore: () => ({ deliverNotice: state.notify }) }))
 vi.mock('./chat/session-store', () => ({ useChatSessionStore: () => ({ sessionMetas: { 'session-1': { characterId: 'airi' } }, activeSessionId: 'session-1' }) }))
 vi.mock('./modules/airi-card', () => ({ useAiriCardStore: () => ({ activeCardId: 'airi', getModules: () => ({ consciousness: { provider: 'provider', model: 'model' } }) }) }))
 vi.mock('./timeline', () => ({ useTimelineStore: () => ({ addNotes: state.notes }) }))
@@ -36,7 +36,7 @@ vi.mock('../composables/text-generation', () => ({
     // The model answers with the tool at once, like a real check turn.
     generateText: () => async (conversation: unknown, _signal: AbortSignal, tools: Array<{ execute: (input: unknown, options: unknown) => Promise<unknown> }>) => {
       state.generate(conversation)
-      await tools[0].execute(state.answer, { messages: [], toolCallId: 'call-1' })
+      await tools[0].execute(state.answer, { callId: 'call-1' })
       return ''
     },
   }),
@@ -54,7 +54,6 @@ async function frame(color: string): Promise<CapturedFrame> {
 
 describe('useWatchRunnerStore', () => {
   beforeEach(async () => {
-    localStorage.clear()
     await missionsRepo.clear()
     const pinia = createPinia()
     runtime = createSyncedPiniaPlugin({ callTimeout: 1000, leadership: 'leader-only', namespace: `watch:${crypto.randomUUID()}` })

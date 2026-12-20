@@ -1,7 +1,7 @@
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 import type { MaybeRefOrGetter, WatchSource } from 'vue'
 
-import type { AppliedLocalChanges, DocumentFields, DocumentSyncClient, LocalDocumentChanges } from '../libs/document-sync'
+import type { AppliedLocalChanges, DocumentFields, DocumentSyncClient, LocalDocumentChanges, SyncState } from '../libs/document-sync'
 
 import { errorMessageFrom } from '@moeru/std'
 import { useDebounceFn, useDocumentVisibility } from '@vueuse/core'
@@ -31,8 +31,21 @@ export interface LeaderDocumentSyncOptions {
   /** Waits for the reads of the local records, so the run never reads a missing record as a deletion. */
   prepare?: () => Promise<void>
   readLocal: () => Record<string, DocumentFields>
+  /**
+   * The ids of the records that this device deleted. Without it, a record that the last run knew and this device does
+   * not have now is a deletion, except when every record is gone: then the data of the device was lost, and the run
+   * brings it back from the server.
+   */
+  readDeleted?: (state: SyncState) => ReadonlySet<string>
   /** Writes the changes of a round. It must write the local records before it awaits anything. */
   applyLocal: (changes: LocalDocumentChanges) => Promise<AppliedLocalChanges>
+}
+
+/** The default of `readDeleted`: the records of the last run that are missing now. */
+function missingRecords(state: SyncState, local: Record<string, DocumentFields>): ReadonlySet<string> {
+  if (Object.keys(local).length === 0)
+    return new Set()
+  return new Set(Object.keys(state.documents).filter(id => !(id in local)))
 }
 
 /**
@@ -72,6 +85,7 @@ export function useLeaderDocumentSync(options: LeaderDocumentSyncOptions) {
       saveState: state => documentSyncRepo.saveState(options.name, ownerId, state),
       isCurrent: () => toValue(options.userId) === ownerId,
       readLocal: options.readLocal,
+      readDeleted: state => options.readDeleted?.(state) ?? missingRecords(state, options.readLocal()),
       applyLocal: options.applyLocal,
     })
     if (refused.length > 0)

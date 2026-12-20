@@ -4,7 +4,7 @@ import type { LoadingManager, SkinnedMesh } from 'three'
 import type { MMDLoadedAssets, MMDModelFormat } from './mmd-zip-loader'
 
 import { createMMDLoaderContext, loadMMD } from '../composables/mmd/loader'
-import { prepareMMDMaterials } from './mmd-materials'
+import { prepareMMDMaterials, recordMMDTextureNames } from './mmd-materials'
 import { loadMMDZip } from './mmd-zip-loader'
 import { OPFSCache } from './opfs-loader'
 
@@ -104,6 +104,7 @@ export async function loadMMDModelFromSource(src: string, options: LoadMMDOption
       const { loader, manager } = createMMDLoaderContext(assets.urlModifier)
       mmd = await loadMMD(loader, assets.modelBlobUrl)
       prepareMMDMaterials(mmd.mesh)
+      recordMMDTextureNames(mmd.mesh, mmd.pmx)
       if (options.waitForTextures)
         await waitForManagerIdle(manager)
       if (options.cacheKey && !cachedSource)
@@ -129,6 +130,7 @@ export async function loadMMDModelFromSource(src: string, options: LoadMMDOption
   const { loader, manager } = createMMDLoaderContext()
   const mmd = await loadMMD(loader, src)
   prepareMMDMaterials(mmd.mesh)
+  recordMMDTextureNames(mmd.mesh, mmd.pmx)
   if (options.waitForTextures)
     await waitForManagerIdle(manager)
   return {

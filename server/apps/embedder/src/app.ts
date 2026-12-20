@@ -2,7 +2,7 @@ import type { Logger } from '@guiiai/logg'
 
 import type { TextEmbedder } from './model'
 
-import { createBadRequestError, createErrorHandler } from '@proj-airi/http-error-shared'
+import { createBadRequestError, createErrorHandler } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 import { array, maxLength, minLength, object, picklist, pipe, safeParse, string } from 'valibot'
 

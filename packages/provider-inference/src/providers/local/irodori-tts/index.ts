@@ -1,3 +1,5 @@
+import type { SpeechModel } from '@xsai/audio'
+
 import type { VoiceInfo } from '../../../types'
 import type { IrodoriServerConfig, IrodoriSynthesisOptions } from './server'
 
@@ -5,7 +7,7 @@ import { errorMessageFrom } from '@moeru/std'
 import { z } from 'zod'
 
 import { defineProvider } from '../../registry'
-import { absoluteUrlError, readSpeechRequest } from '../speech-engine'
+import { absoluteUrlError } from '../speech-engine'
 import {
   fetchIrodoriHealth,
   fetchIrodoriModels,
@@ -22,12 +24,6 @@ const DEFAULT_BASE_URL = 'http://localhost:8088/v1/'
 
 /** The model id of the server when `IRODORI_MODEL_NAME` is not set. */
 const DEFAULT_MODEL = 'irodori-tts'
-
-/**
- * `generateSpeech` builds a URL from this before it calls the injected `fetch`.
- * The adapter ignores the URL, so the value only has to parse.
- */
-const SENTINEL_BASE_URL = 'http://irodori-tts.invalid/v1/'
 
 /** Voice ids of AIRI reference voices start with this prefix. A server voice id has no colon. */
 export const IRODORI_REFERENCE_VOICE_PREFIX = 'reference:'
@@ -123,22 +119,18 @@ export const providerIrodoriTts = defineProvider<IrodoriTtsConfig, 'irodori-tts'
   createProviderConfig: () => irodoriConfigSchema,
   createProvider(config) {
     return {
-      speech: () => ({
-        baseURL: SENTINEL_BASE_URL,
-        fetch: async (_input: RequestInfo | URL, init?: RequestInit) => {
-          const { input, model, voice } = readSpeechRequest(init)
-          const signal = init?.signal ?? undefined
-          const resolved = await resolveIrodoriVoice(config, voice, signal)
+      speech: (model?: string): SpeechModel => async ({ input, signal, voice }) => {
+        if (!voice)
+          throw new Error('No voice selected. Pick a voice in the speech settings.')
+        const resolved = await resolveIrodoriVoice(config, voice, signal)
 
-          return await synthesizeIrodoriSpeech(irodoriServerConfigOf(config), {
-            input,
-            model: model || DEFAULT_MODEL,
-            speed: config.voiceSettings?.speed ?? 1,
-            ...resolved,
-          }, { signal })
-        },
-        model: DEFAULT_MODEL,
-      }),
+        return await synthesizeIrodoriSpeech(irodoriServerConfigOf(config), {
+          input: input ?? '',
+          model: model || DEFAULT_MODEL,
+          speed: config.voiceSettings?.speed ?? 1,
+          ...resolved,
+        }, { signal })
+      },
     }
   },
   validationRequiredWhen: config => Boolean(config.baseUrl?.trim()),

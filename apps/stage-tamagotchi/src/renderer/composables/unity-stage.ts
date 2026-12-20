@@ -7,11 +7,11 @@ import type { ElectronStageSidecarStatus } from '../../shared/eventa'
 import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
 import { gestureRotationTracks } from '@proj-airi/stage-shared/body-motion'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { animations } from '@proj-airi/stage-ui-three/assets/vrm'
 import { DisplayModelFormat } from '@proj-airi/stage-ui/stores/display-models'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
 import { useStageSidecarStore } from '@proj-airi/stage-ui/stores/stage-sidecar'
-import { useLocalStorage } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -267,7 +267,7 @@ export function useUnityStageBridge() {
 }
 
 /** Where the Unity stage shows the character. This device keeps the choice, because only it has the display. */
-export const UNITY_STAGE_OUTPUT_STORAGE_KEY = 'settings/unity-stage/output'
+export const UNITY_STAGE_OUTPUT_SETTING = defineDeviceSetting('unity-stage', 'output')
 
 /**
  * The switch of the Unity stage, for Settings.
@@ -286,7 +286,7 @@ export function useUnityStageSwitch(stopOtherStage: () => Promise<unknown>) {
   const status = ref<ElectronStageSidecarStatus>({ state: 'stopped', pid: null, updatedAt: 0 })
   const switching = ref(false)
   const switchError = ref<string>()
-  const output = useLocalStorage<StageOutput>(UNITY_STAGE_OUTPUT_STORAGE_KEY, 'window')
+  const output = useDeviceSetting<StageOutput>(UNITY_STAGE_OUTPUT_SETTING, 'window')
 
   /** True also while an attached sidecar has not connected, so the owner can cancel the wait. */
   const active = computed(() => status.value.state === 'starting' || status.value.state === 'running')

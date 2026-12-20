@@ -34,8 +34,8 @@ export function usePerceptionIndicator() {
     if (recording.value)
       return 'i-solar:record-circle-bold'
     if (!enabled.value || paused.value)
-      return 'i-solar:eye-closed-outline'
-    return needsStart.value ? 'i-solar:eye-scan-outline' : 'i-solar:eye-outline'
+      return 'i-mingcute:eye-close-line'
+    return needsStart.value ? 'i-mingcute:eye-2-line' : 'i-mingcute:eye-line'
   })
   const label = computed(() => {
     if (recording.value)

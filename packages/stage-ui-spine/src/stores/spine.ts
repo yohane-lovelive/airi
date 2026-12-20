@@ -1,4 +1,4 @@
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { useModelScopedSetting } from '@proj-airi/stage-shared/storage'
 import { useBroadcastChannel } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
@@ -75,37 +75,41 @@ export const useSpine = defineStore('spine', () => {
   })
 
   /** Currently active idle animation (track 0). */
-  const currentAnimation = useLocalStorageManualReset<SpineCurrentAnimation>(
-    'settings/spine/current-animation',
+  const currentAnimation = useModelScopedSetting<SpineCurrentAnimation>(
+    'spine',
+    'spine.current-animation',
     () => ({ ...defaultSpineAnimation }),
   )
 
   /** All animations discovered on the loaded skeleton. */
-  const availableAnimations = useLocalStorageManualReset<SpineAnimationDescriptor[]>(
-    'settings/spine/available-animations',
+  const availableAnimations = useModelScopedSetting<SpineAnimationDescriptor[]>(
+    'spine',
+    'spine.available-animations',
     () => [],
   )
 
   /** All skins discovered on the loaded skeleton. */
-  const availableSkins = useLocalStorageManualReset<SpineSkinDescriptor[]>(
-    'settings/spine/available-skins',
+  const availableSkins = useModelScopedSetting<SpineSkinDescriptor[]>(
+    'spine',
+    'spine.available-skins',
     () => [],
   )
 
   /** Active skin name. Empty string means use the model's default skin. */
-  const currentSkin = useLocalStorageManualReset<string>('settings/spine/current-skin', '')
+  const currentSkin = useModelScopedSetting<string>('spine', 'spine.current-skin', '')
 
   /** All skeleton variants discovered in the ZIP. */
-  const availableVariants = useLocalStorageManualReset<SpineVariantDescriptor[]>(
-    'settings/spine/available-variants',
+  const availableVariants = useModelScopedSetting<SpineVariantDescriptor[]>(
+    'spine',
+    'spine.available-variants',
     () => [],
   )
 
   /** Active variant name. Empty string means use the default (first) variant. */
-  const currentVariant = useLocalStorageManualReset<string>('settings/spine/current-variant', '')
+  const currentVariant = useModelScopedSetting<string>('spine', 'spine.current-variant', '')
 
   /** Animation playback speed multiplier (1.0 = normal). */
-  const animationSpeed = useLocalStorageManualReset<number>('settings/spine/animation-speed', 1)
+  const animationSpeed = useModelScopedSetting<number>('spine', 'spine.animation-speed', 1)
 
   // NOTICE:
   // Premultiplied-alpha, default-mix, idle-enabled, and max-fps live in

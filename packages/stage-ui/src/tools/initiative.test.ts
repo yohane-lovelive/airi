@@ -15,7 +15,7 @@ import {
 type Tools = Awaited<ReturnType<typeof createIntentionTools>>
 
 function runner(tools: Tools) {
-  return (name: string, input: unknown) => tools.find(tool => tool.function.name === name)!.execute(input, { messages: [], toolCallId: 'call-1' })
+  return (name: string, input: unknown) => tools.find(tool => tool.name === name)!.execute(input, { callId: 'call-1' })
 }
 
 async function createIntentionHarness() {

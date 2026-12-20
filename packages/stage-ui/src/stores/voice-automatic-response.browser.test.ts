@@ -23,7 +23,6 @@ const cleanups: (() => void)[] = []
 
 afterEach(() => {
   cleanups.splice(0).forEach(cleanup => cleanup())
-  localStorage.clear()
 })
 
 it('ignores heard speech while automatic responses are off, except in a call that the owner starts', async () => {

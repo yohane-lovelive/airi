@@ -5,12 +5,13 @@ import type { ChatHistoryItem, ChatStreamEventContext } from '../types/chat'
 import type { StreamOptions } from '../types/llm'
 import type { ChatOrchestratorRuntimeDeps } from './chat-orchestrator-runtime'
 
+import { chat } from '@xsai/text-chat'
 import { describe, expect, it, vi } from 'vitest'
 
 import { createChatOrchestratorRuntime } from './chat-orchestrator-runtime'
 
 const provider: GenerationProvider = {
-  generation: model => ({ protocol: 'chat-completions', config: { model, baseURL: 'https://example.com/' } }),
+  generation: model => ({ protocol: 'chat-completions', model: chat({ model, baseURL: 'https://example.com/' }), config: { model, baseURL: 'https://example.com/' } }),
 }
 
 type Stream = (model: string, chatProvider: GenerationProvider, conversation: Conversation, options?: StreamOptions) => Promise<void>
@@ -45,6 +46,14 @@ function createHarness(options: Partial<Pick<ChatOrchestratorRuntimeDeps, 'getSy
 }
 
 describe('chat orchestrator host options', () => {
+  it('forwards the decision-step budget to the Core Agent stream', async () => {
+    const harness = createHarness()
+
+    await harness.runtime.ingest('Continue the task.', { model: 'test', chatProvider: provider, maxSteps: 12 })
+
+    expect(harness.stream.mock.calls[0]?.[3]?.maxSteps).toBe(12)
+  })
+
   // A notice tells the conversation about earlier work. History keeps it marked as a notice, never as owner speech.
   it('stores a notice with its source, marks it in every prompt, and marks the reply as proactive', async () => {
     const harness = createHarness()
@@ -61,6 +70,7 @@ describe('chat orchestrator host options', () => {
     // A later turn still knows the result, and only the request that delivered the notice offers silence.
     expect(harness.prompt(1)).toContain('[Notice from recipe:Research, not a message from the owner.]')
     expect(harness.prompt(1)).not.toContain('Speak about this notice only if it fits now')
+    expect(harness.stream.mock.calls[1]?.[2].turns.find(turn => turn.type === 'user' && turn.notice)).toMatchObject({ notice: { source: 'recipe:Research' } })
   })
 
   // An autonomous turn runs often. A stored notice for each turn fills history, so only the request reads it.
@@ -237,19 +247,26 @@ describe('chat orchestrator host options', () => {
     expect(harness.messages['session-1']?.[1]).toMatchObject({ slices: [{ type: 'sticker', stickerId: 'wave' }] })
   })
 
-  // The owner hears local replies. A scene reply returns as text, and background work stays silent.
-  it('speaks only the replies to the owner', async () => {
+  // The owner hears local replies and notice replies. A scene reply returns as text, and background work stays silent.
+  // The context marks a notice, so the host can tell it from a reply to the owner.
+  it('speaks only the replies to the owner, and marks a notice reply', async () => {
     const harness = createHarness()
-    const speaks: ChatStreamEventContext['speaks'][] = []
+    const replies: Array<Pick<ChatStreamEventContext, 'speaks'> & { notice?: unknown }> = []
     harness.runtime.hooks.onBeforeSend(async (_message, context) => {
-      speaks.push(context.speaks)
+      replies.push({ speaks: context.speaks, notice: context.message.role === 'user' ? context.message.notice : undefined })
     })
 
     await harness.runtime.ingest('local', { model: 'test', chatProvider: provider })
     await harness.runtime.ingest('scene', { model: 'test', chatProvider: provider, scene: true }, 'scene-session')
     await harness.runtime.ingest('task', { model: 'test', chatProvider: provider, background: true }, 'recipe-session')
+    await harness.runtime.ingest('The task finished.', { model: 'test', chatProvider: provider, notice: { source: 'recipe:Research' } })
 
-    expect(speaks).toEqual([true, false, false])
+    expect(replies).toEqual([
+      { speaks: true, notice: undefined },
+      { speaks: false, notice: undefined },
+      { speaks: false, notice: undefined },
+      { speaks: true, notice: { source: 'recipe:Research' } },
+    ])
   })
 
   // The character notes the screen with markers. A reply with markers only stays silent, and its markers still count.

@@ -1,3 +1,5 @@
+import type { SpeechModel, SpeechModelOptions } from '@xsai/audio'
+
 import { GoogleGenAI } from '@google/genai'
 import { toWavFromPCM16 } from '@proj-airi/audio/encoding'
 import { z } from 'zod'
@@ -5,7 +7,7 @@ import { z } from 'zod'
 import { defineProvider } from '../../registry'
 
 const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/'
-const DEFAULT_MODEL = 'gemini-2.5-flash-preview-tts'
+const DEFAULT_MODEL = 'gemini-3.8-flash-tts'
 
 const googleGeminiSpeechConfigSchema = z.object({
   apiKey: z.string(),
@@ -15,9 +17,8 @@ const googleGeminiSpeechConfigSchema = z.object({
 type GoogleGeminiSpeechConfig = z.input<typeof googleGeminiSpeechConfigSchema>
 
 const googleGeminiTtsModels = [
-  'gemini-2.5-flash-preview-tts',
-  'gemini-2.5-pro-preview-tts',
-  'gemini-3.1-flash-tts-preview',
+  'gemini-3.8-flash-tts',
+  'gemini-3.8-flash-lite-tts',
 ] as const
 
 const googleGeminiTtsVoices: Array<[string, string]> = [
@@ -66,37 +67,35 @@ function decodeBase64(base64: string) {
   return bytes
 }
 
-function createAudioFetch(apiKey: string, baseUrl: string) {
+function createSpeechModel(
+  apiKey: string,
+  baseUrl: string,
+  resolvedModel: string,
+  extraOptions?: Record<string, unknown>,
+): SpeechModel {
   const client = new GoogleGenAI({
     apiKey,
     // baseUrl already includes the API version path, so apiVersion is empty to avoid appending it twice.
     httpOptions: { apiVersion: '', baseUrl },
   })
 
-  return async (_input: RequestInfo | URL, init?: RequestInit) => {
-    if (!init?.body || typeof init.body !== 'string')
-      throw new Error('Invalid request body')
-
-    const body = JSON.parse(init.body) as {
-      input?: string
-      model?: string
-      voice?: string
-      temperature?: number
-    }
-    if (!body.input)
+  return async (options: SpeechModelOptions) => {
+    if (!options.input)
       throw new Error('Missing input text for Gemini TTS')
-    if (!body.model)
+    if (!resolvedModel)
       throw new Error('Missing model for Gemini TTS')
 
+    const isGemini38 = resolvedModel.startsWith('gemini-3.8')
+    const temperature = typeof extraOptions?.temperature === 'number' ? extraOptions.temperature : undefined
     const response = await client.models.generateContent({
-      model: body.model,
-      contents: [{ parts: [{ text: body.input }] }],
+      model: resolvedModel,
+      contents: [{ parts: [{ text: options.input }] }],
       config: {
         responseModalities: ['AUDIO'],
         speechConfig: {
-          voiceConfig: { prebuiltVoiceConfig: { voiceName: body.voice || 'Kore' } },
+          voiceConfig: { prebuiltVoiceConfig: { voiceName: options.voice || 'Kore' } },
         },
-        ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
+        ...(!isGemini38 && temperature !== undefined ? { temperature } : {}),
       },
     })
 
@@ -104,7 +103,11 @@ function createAudioFetch(apiKey: string, baseUrl: string) {
     if (!audio)
       throw new Error('Gemini TTS response missing audio data')
 
-    return new Response(toWavFromPCM16(decodeBase64(audio), 24000), {
+    const decoded = decodeBase64(audio)
+    const isWav = decoded.length >= 4 && decoded[0] === 0x52 && decoded[1] === 0x49 && decoded[2] === 0x46 && decoded[3] === 0x46
+    const wavBytes = isWav ? decoded : toWavFromPCM16(decoded, 24000)
+
+    return new Response(wavBytes, {
       status: 200,
       headers: { 'Content-Type': 'audio/wav' },
     })
@@ -125,12 +128,10 @@ export const providerGoogleGeminiAudioSpeech = defineProvider<GoogleGeminiSpeech
     const apiKey = config.apiKey.trim()
     const baseUrl = normalizeBaseUrl(config.baseUrl)
     return {
-      speech: (model?: string, options?: Record<string, unknown>) => ({
-        baseURL: baseUrl,
-        fetch: createAudioFetch(apiKey, baseUrl),
-        ...options,
-        model: model || (typeof options?.model === 'string' ? options.model : DEFAULT_MODEL),
-      }),
+      speech: (model?: string, options?: Record<string, unknown>) => {
+        const resolvedModel = model || (typeof options?.model === 'string' ? options.model : DEFAULT_MODEL)
+        return createSpeechModel(apiKey, baseUrl, resolvedModel, options)
+      },
     }
   },
   validationRequiredWhen: config => Boolean(config.apiKey?.trim()),

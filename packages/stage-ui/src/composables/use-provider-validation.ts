@@ -33,8 +33,8 @@ export function useProviderValidation(providerId: string) {
   const providersStore = useProviderStore()
   const providerStore = useProviderConfigStore()
   const {
+    trackProviderConfigured,
     trackProviderConnectionTestCompleted,
-    trackProviderConnectionTestStarted,
   } = useAnalytics()
   const { configs: providers } = storeToRefs(providerStore) as { configs: RemovableRef<Record<string, any>> }
 
@@ -134,6 +134,9 @@ export function useProviderValidation(providerId: string) {
 
       // A successful settings check makes providers with default configs selectable too, such as LM Studio.
       if (isValid.value) {
+        // The check runs again on every edit. Only the change from not added to added is a setup result.
+        if (!providerStore.addedProviders[providerId])
+          trackProviderConfigured(providerConnectionTestAnalyticsBase())
         providerStore.markProviderAdded(providerId)
       }
     }
@@ -158,7 +161,6 @@ export function useProviderValidation(providerId: string) {
     isManualTesting.value = true
     manualTestMessage.value = ''
     const startedAt = performance.now()
-    trackProviderConnectionTestStarted(providerConnectionTestAnalyticsBase())
 
     try {
       const result = await providersStore.validateProviderConfig(providerId, configToValidate(), {

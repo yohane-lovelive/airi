@@ -9,7 +9,9 @@ import type { PerceptionRecorderService } from '../../../services/airi/perceptio
 import type { UnityStageManager } from '../../../services/airi/unity-stage'
 import type { AutoUpdater } from '../../../services/electron/auto-updater'
 import type { GlobalShortcutService } from '../../../services/electron/global-shortcut'
+import type { OpenAnnouncementsWindow } from '../../announcements'
 import type { ChatWindowManager } from '../../chat'
+import type { ControlsMenuWindowManager } from '../../controls-menu'
 import type { EditorWindowManager } from '../../editor'
 import type { NoticeWindowManager } from '../../notice'
 import type { OnboardingWindowManager } from '../../onboarding'
@@ -17,13 +19,18 @@ import type { SettingsWindowManager } from '../../settings'
 import type { WidgetsWindowManager } from '../../widgets'
 
 import { defineInvokeHandler } from '@moeru/eventa'
+import { onWindowClosed } from '@proj-airi/electron-vueuse/main'
 import { ipcMain } from 'electron'
 
 import {
   electronCenterMainWindow,
   electronChatButtonStateChanged,
+  electronChatMagnetChanged,
+  electronControlsMenuOpen,
   electronGetChatButtonState,
   electronMainPageMounted,
+  electronMainWindowRefreshUnread,
+  electronOpenAnnouncements,
   electronOpenChat,
   electronOpenEditor,
   electronOpenInlay,
@@ -45,6 +52,8 @@ import { setupBaseWindowElectronInvokes } from '../../shared/window'
 
 export async function setupMainWindowElectronInvokes(params: {
   window: BrowserWindow
+  /** The app menu of the controls island. It opens in its own window, so it can extend past this one. */
+  controlsMenu: ControlsMenuWindowManager
   editorWindow: EditorWindowManager
   settingsWindow: SettingsWindowManager
   chatWindow: ChatWindowManager
@@ -61,6 +70,8 @@ export async function setupMainWindowElectronInvokes(params: {
   perceptionRecorder: PerceptionRecorderService
   inlayWindow: () => Promise<BrowserWindow>
   globalShortcut: GlobalShortcutService
+  /** Opens the announcements window, when an operator marked an unread announcement to open by itself on desktop. */
+  openAnnouncementsWindow: OpenAnnouncementsWindow
   /** Owns the main window's pin, which fullscreen mode overrides. */
   setPinned: (pinned: boolean) => void
   /** Centers the main window on its display, and returns its new bounds. Fullscreen mode centers the bounds it returns to. */
@@ -86,8 +97,8 @@ export async function setupMainWindowElectronInvokes(params: {
   createAuthService({ context, window: params.window })
   const stopIOTraceRecording = registerIOTraceRecording(context, params.ioTraceRecording)
   const stopPerceptionRecorder = registerPerceptionRecorder(context, params.perceptionRecorder)
-  params.window.once('closed', stopIOTraceRecording)
-  params.window.once('closed', stopPerceptionRecorder)
+  onWindowClosed(params.window, stopIOTraceRecording)
+  onWindowClosed(params.window, stopPerceptionRecorder)
 
   defineInvokeHandler(context, electronCenterMainWindow, () => params.center())
   defineInvokeHandler(context, electronOpenMainDevtools, () => params.window.webContents.openDevTools({ mode: 'detach' }))
@@ -99,9 +110,15 @@ export async function setupMainWindowElectronInvokes(params: {
       inlay.showInactive()
   })
   defineInvokeHandler(context, electronOpenSettings, payload => params.settingsWindow.openWindow(payload?.route))
+  defineInvokeHandler(context, electronOpenAnnouncements, payload => params.openAnnouncementsWindow(payload?.announcementId))
   defineInvokeHandler(context, electronOpenChat, () => params.chatWindow.toggle())
   defineInvokeHandler(context, electronGetChatButtonState, () => params.chatWindow.getButtonState())
   const stopChatButtonState = params.chatWindow.onButtonStateChange(state => context.emit(electronChatButtonStateChanged, state))
-  params.window.once('closed', stopChatButtonState)
+  onWindowClosed(params.window, stopChatButtonState)
+  const stopChatMagnet = params.chatWindow.onMagnetChange(state => context.emit(electronChatMagnetChanged, state))
+  onWindowClosed(params.window, stopChatMagnet)
   defineInvokeHandler(context, noticeWindowEventa.openWindow, payload => params.noticeWindow.open(payload))
+  defineInvokeHandler(context, electronControlsMenuOpen, request => params.controlsMenu.open(request))
+  const stopControlsMenuRead = params.controlsMenu.onNotificationsRead(() => context.emit(electronMainWindowRefreshUnread, undefined))
+  onWindowClosed(params.window, stopControlsMenuRead)
 }

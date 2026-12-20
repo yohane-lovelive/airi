@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SpeechProvider } from '@xsai-ext/providers/utils'
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 
 import { Alert, Button, FieldRange, FieldTextArea } from '@proj-airi/ui'
 import { computed, watch } from 'vue'

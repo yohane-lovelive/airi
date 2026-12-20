@@ -2,10 +2,10 @@ import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 
 import { useAuthStore } from './auth'
 import { useDeviceFloorStore } from './device-floor'
-import { useFeatureFlagsStore } from './feature-flags'
 
 const { authedFetch } = vi.hoisted(() => ({
   authedFetch: vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(),
@@ -39,10 +39,15 @@ function answerFloor(held: boolean | 'down') {
   })
 }
 
+// The sync of the memories has its own tests. Here it only turns the feature on.
+const sync = reactive({ active: false, lastSyncedAt: undefined as number | undefined })
+vi.mock('./memory-sync', () => ({ useMemorySyncStore: () => sync }))
+
 describe('device floor store', () => {
   let pinia: ReturnType<typeof createPinia>
 
   beforeEach(() => {
+    sync.active = false
     authedFetch.mockReset()
     answerFloor(true)
     pinia = createPinia()
@@ -56,7 +61,7 @@ describe('device floor store', () => {
 
   function signInWithMemorySync() {
     useAuthStore().user = { id: 'user-1', name: 'user-1', email: 'user-1@example.test', emailVerified: true, createdAt: new Date(), updatedAt: new Date() }
-    useFeatureFlagsStore().setPreference('memory-sync', true)
+    sync.active = true
   }
 
   it('holds the floor without asking while the memory sync is off', async () => {

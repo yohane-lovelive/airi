@@ -2,6 +2,7 @@ import type { GenerationProvider } from '@proj-airi/provider-inference'
 
 import type { TokenUsage } from './replay'
 
+import { createOpenAICompatibleProvider } from '@proj-airi/provider-inference'
 import { array, nullish, number, object, parse, safeParse, string } from 'valibot'
 
 /** One part of a user message: text, or a JPEG as base64. */
@@ -122,8 +123,8 @@ export interface ObservedRequest {
  * The speaking model as a provider of the app, so the chat runtime of the app can call it.
  *
  * - Every request carries the headers of the connection.
- * - `requestFields` go into the request body as they are, for example `{ reasoningEffort: 'none' }`. The provider of
- *   the app adds the same field from its settings. xsAI writes a camelCase key as snake_case.
+ * - `requestFields` go into the request body as they are, for example `{ reasoning_effort: 'none' }`. The provider of
+ *   the app adds the same field from its settings.
  * - `onRequest` hears of each request. The usage of xsAI leaves out the cached input tokens, so the provider reads them
  *   from a copy of the stream.
  */
@@ -143,17 +144,11 @@ export function speakingProvider(connection: ChatConnection, options: {
     options.onRequest?.({ usage: streamedUsage(forUsage).catch(() => undefined) })
     return new Response(forCaller, { status: response.status, statusText: response.statusText, headers: response.headers })
   }
-  return {
-    generation: model => ({
-      protocol: 'chat-completions',
-      config: {
-        ...options.requestFields,
-        apiKey: connection.apiKey,
-        baseURL: `${connection.baseURL.replace(/\/+$/, '')}/`,
-        model,
-        headers: { ...connection.headers },
-        fetch: observedFetch,
-      },
-    }),
-  }
+  return createOpenAICompatibleProvider({
+    apiKey: connection.apiKey,
+    baseURL: `${connection.baseURL.replace(/\/+$/, '')}/`,
+    extraBody: { ...options.requestFields },
+    headers: { ...connection.headers },
+    fetch: observedFetch,
+  })
 }

@@ -1,8 +1,8 @@
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
 import type { OwnerMotionRequestResult } from '../stores/motion-generation'
 
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { description, maxLength, minLength, pipe, safeParse, strictObject, string, summarize } from 'valibot'
 import { toJsonSchema } from 'xsschema'
 
@@ -38,11 +38,12 @@ interface CreatePerformMotionToolOptions {
  * Returns:
  * - One tool. Its result tells the model what to write.
  */
-export async function createPerformMotionTool(options: CreatePerformMotionToolOptions): Promise<Tool[]> {
-  return [rawTool({
+export async function createPerformMotionTool(options: CreatePerformMotionToolOptions): Promise<ExecutableTool[]> {
+  return [tool({
     name: PERFORM_MOTION_TOOL_NAME,
     description: 'Call this first when the owner asks you to do or show a movement, for example "swing a sword", "剣を振るところを見せて", or "踊って". It tells you how to do it. For small gestures of your own while you talk, write ACT markers instead.',
-    parameters: await toJsonSchema(performParameters),
+    inputSchema: await toJsonSchema(performParameters) as JSONSchema7,
+    strict: true,
     execute: async (input) => {
       const parsed = safeParse(performParameters, input)
       if (!parsed.success)

@@ -1,8 +1,9 @@
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { hasCloud } from '../libs/server'
 import { useAuthStore } from '../stores/auth'
-import { resolveCloudUrl, useCloudFetch } from './cloud'
+import { useCloudFetch } from './cloud'
 
 describe('cloud request boundary', () => {
   let pinia: ReturnType<typeof createPinia>
@@ -29,7 +30,10 @@ describe('cloud request boundary', () => {
     expect(String(url)).toBe('https://cloud.example.test/v1/feature-flags')
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer test-access-token')
     expect(init?.credentials).toBe('omit')
-    expect(init?.signal).toBe(controller.signal)
+    // The response timeout combines its own signal with the caller's. Cancelling the caller still cancels the request.
+    expect(init?.signal?.aborted).toBe(false)
+    controller.abort()
+    expect(init?.signal?.aborted).toBe(true)
   })
 
   it('supports anonymous requests and does not invent a bearer', async () => {
@@ -48,12 +52,12 @@ describe('cloud request boundary', () => {
   it('gives a self-hosted server no Cloud unless one is configured', () => {
     vi.stubEnv('VITE_CLOUD_URL', '')
 
-    expect(resolveCloudUrl('https://api.airi.build')).toBe('https://cloud.airi.build')
-    expect(resolveCloudUrl('http://localhost:6112')).toBeUndefined()
-    expect(resolveCloudUrl('https://airi.build.example.test')).toBeUndefined()
+    expect(hasCloud('https://api.airi.build')).toBe(true)
+    expect(hasCloud('http://localhost:6112')).toBe(false)
+    expect(hasCloud('https://airi.build.example.test')).toBe(false)
 
     vi.stubEnv('VITE_CLOUD_URL', 'https://cloud.example.test')
-    expect(resolveCloudUrl('http://localhost:6112')).toBe('https://cloud.example.test')
+    expect(hasCloud('http://localhost:6112')).toBe(true)
   })
 
   it('rejects off-origin URLs before sending account credentials', () => {

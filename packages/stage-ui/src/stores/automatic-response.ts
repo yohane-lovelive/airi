@@ -1,5 +1,8 @@
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
+
+// The settings that this module reads and writes.
+defineDeviceSetting('automatic-response', 'enabled')
 
 /**
  * Whether the character may call a model without a request from the owner. The stage has one button for it, so the app
@@ -15,7 +18,7 @@ import { defineStore } from 'pinia'
  */
 export const useAutomaticResponseStore = defineStore('automatic-response', () => {
   /** On by default. The features that call a model have their own settings, and this switch pauses all of them. */
-  const enabled = useLocalStorageManualReset<boolean>('automatic-response/enabled', true)
+  const enabled = useDeviceSetting<boolean>('automatic-response.enabled', true)
 
   function toggle() {
     enabled.value = !enabled.value

@@ -1,9 +1,9 @@
-import type { Tool, ToolExecuteOptions } from '@xsai/shared-chat'
+import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 import type { InferOutput } from 'valibot'
 
 import type { McpToolRuntime } from './mcp'
 
-import { rawTool } from '@xsai/tool'
+import { tool } from '@xsai/text'
 import { toJsonSchema } from 'xsschema'
 import { z } from 'zod/v4'
 
@@ -386,7 +386,7 @@ export function webSearchRefusalOf(turn: { readsScreen?: boolean, autonomous: bo
  * @param options.timeoutMs - Request timeout in milliseconds. Defaults to 15000.
  * @param options.refuse - Checks each call. A returned reason goes to the model in place of a search.
  */
-export async function createWebSearchTools(options: { provider: WebSearchProvider, apiKey: string, mcp?: WebSearchMcp, timeoutMs?: number, refuse?: () => string | undefined }): Promise<Tool[]> {
+export async function createWebSearchTools(options: { provider: WebSearchProvider, apiKey: string, mcp?: WebSearchMcp, timeoutMs?: number, refuse?: () => string | undefined }): Promise<ExecutableTool[]> {
   const { provider, apiKey, mcp, timeoutMs = DEFAULT_TIMEOUT_MS, refuse } = options
 
   // NOTICE:
@@ -399,19 +399,22 @@ export async function createWebSearchTools(options: { provider: WebSearchProvide
         ...deepSeekParameters.entries,
         query: v.pipe(v.string(), v.minLength(1), v.maxLength(128), v.description(deepSeekQueryDescription)),
       })
-    : provider === 'mcp' ? mcpSearchParameters : webSearchParameters)
+    // A strict schema needs `additionalProperties: false`. A plain Zod object leaves it out, and the request gets HTTP 400.
+    : (provider === 'mcp' ? mcpSearchParameters : webSearchParameters).strict()) as JSONSchema7
 
   return [
-    rawTool({
+    tool({
       // The chat widget recognizes this name across both search services.
       name: WEB_SEARCH_TOOL_NAME,
       description: 'Search the web for current or unfamiliar information and return a list of results with source URLs. Use this when the user asks, when the answer needs up-to-date facts, or when you are not sure about a fact.',
-      parameters,
-      execute: async (rawInput, { abortSignal }: ToolExecuteOptions) => {
+      inputSchema: parameters,
+      strict: true,
+      execute: async (rawInput, executeOptions) => {
         const refusal = refuse?.()
         if (refusal)
           return refusal
 
+        const abortSignal = executeOptions?.signal
         // Compose the caller's abort (turn cancelled) with our own timeout so
         // either can cancel the outbound fetch.
         const timeout = AbortSignal.timeout(timeoutMs)
@@ -434,7 +437,7 @@ export async function createWebSearchTools(options: { provider: WebSearchProvide
         }
 
         const input = rawInput as WebSearchInput
-        // rawTool does not validate Tavily input, so enforce the result-count bounds here.
+        // The JSON Schema does not validate Tavily input at runtime, so enforce the result-count bounds here.
         const maxResults = Math.min(Math.max(MIN_MAX_RESULTS, Math.trunc(input.max_results ?? DEFAULT_MAX_RESULTS)), MAX_MAX_RESULTS)
         const results = await searchTavily(apiKey, input, maxResults, signal)
         return formatResults(input.query, results)

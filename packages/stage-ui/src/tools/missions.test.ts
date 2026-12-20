@@ -40,7 +40,7 @@ async function createHarness() {
   })
   const stop = vi.fn(async (id: string) => missions.some(mission => mission.id === id))
   const tools = await createMissionTools({ missions: () => missions, addReminder, addSmallTalk, addCommentary, addWatch, stop })
-  const run = (name: string, input: unknown) => tools.find(tool => tool.function.name === name)!.execute(input, { messages: [], toolCallId: 'call-1' })
+  const run = (name: string, input: unknown) => tools.find(tool => tool.name === name)!.execute(input, { callId: 'call-1' })
   return { missions, addReminder, addSmallTalk, addCommentary, addWatch, stop, run }
 }
 
@@ -146,7 +146,7 @@ describe('mission tools', () => {
   it('offers every value shape in the parameter schema', async () => {
     const harness = await createHarness()
     const tools = await createMissionTools({ missions: () => harness.missions, addReminder: harness.addReminder, addSmallTalk: harness.addSmallTalk, addCommentary: harness.addCommentary, addWatch: harness.addWatch, stop: harness.stop })
-    const parameters = tools.find(tool => tool.function.name === START_MISSION_TOOL_NAME)!.function.parameters
+    const parameters = tools.find(tool => tool.name === START_MISSION_TOOL_NAME)!.inputSchema.schema
 
     expect(parameters).toMatchObject({ properties: { values: { anyOf: [
       expect.objectContaining({ required: ['text', 'start', 'repeat'] }),

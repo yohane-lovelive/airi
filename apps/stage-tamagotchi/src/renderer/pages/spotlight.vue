@@ -70,8 +70,8 @@ async function handleSend() {
   }
   catch (error) {
     await showResultNotification({
-      body: t('tamagotchi.spotlight.errors.prefix', {
-        message: errorMessageFrom(error) ?? t('tamagotchi.spotlight.errors.unknown'),
+      body: t('tamagotchi.settings.spotlight.errors.prefix', {
+        message: errorMessageFrom(error) ?? t('tamagotchi.settings.spotlight.errors.unknown'),
       }),
     })
   }

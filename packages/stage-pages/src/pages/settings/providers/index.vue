@@ -4,7 +4,6 @@ import type { Ref } from 'vue'
 
 import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { IconStatusItem, RippleGrid } from '@proj-airi/stage-ui/components'
-import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useRippleGridState } from '@proj-airi/stage-ui/composables/use-ripple-grid-state'
 import { providerSettingsRouteOf } from '@proj-airi/stage-ui/libs/providers/metadata'
 import { useArtistryStore } from '@proj-airi/stage-ui/stores/modules/artistry'
@@ -47,7 +46,6 @@ const providersStore = useProviderStore()
 const providerConfigStore = useProviderConfigStore()
 const artistryStore = useArtistryStore()
 const { lastClickedIndex, setLastClickedIndex } = useRippleGridState()
-const { trackProviderClick } = useAnalytics()
 
 const {
   allChatProvidersMetadata,
@@ -55,6 +53,7 @@ const {
   allAudioTranscriptionProvidersMetadata,
   allVisionProvidersMetadata,
 } = storeToRefs(providersStore)
+// A quiet state shows nothing. Only a provider that is known not to sync gets a mark.
 const { replicaSyncState } = storeToRefs(providerConfigStore)
 
 const allArtistryProvidersMetadata = computed<ProviderSourceCard[]>((): ProviderSourceCard[] => {
@@ -298,11 +297,10 @@ const providerBlocks = computed(() => {
           :icon-image="provider.iconImage"
           :to="providerSettingsRouteOf(provider)"
           :configured="provider.configured"
-          :sync-state="replicaSyncState[provider.id]"
+          :sync-state="replicaSyncState[provider.id] === 'not-uploaded' ? 'not-uploaded' : undefined"
           :pricing="provider.pricing"
           :deployment="provider.deployment"
           :beginner-recommended="provider.beginnerRecommended"
-          @click="trackProviderClick(provider.id, provider.category)"
         />
       </template>
     </RippleGrid>

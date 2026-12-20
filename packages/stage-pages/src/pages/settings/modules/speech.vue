@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import type { SpeechProvider } from '@proj-airi/provider-inference'
 import type { VoiceType } from '@proj-airi/stage-ui/composables'
-import type { SpeechProviderWithExtraOptions } from '@xsai-ext/providers/utils'
 
 import { errorMessageFrom } from '@moeru/std'
 import {
@@ -10,9 +10,9 @@ import {
   VoiceCardManySelect,
 } from '@proj-airi/stage-ui/components'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
-import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID } from '@proj-airi/stage-ui/libs/providers/providers/official'
+import { OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_SPEECH_STREAMING_PROVIDER_ID, OFFICIAL_VOICE_PACK_MODEL_ID } from '@proj-airi/stage-ui/libs/providers/providers/official'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores'
-import { useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
+import { toSpeechRequestOptions, useSpeechStore } from '@proj-airi/stage-ui/stores/modules/speech'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import {
@@ -24,7 +24,7 @@ import {
   Skeleton,
   Textarea,
 } from '@proj-airi/ui'
-import { generateSpeech } from '@xsai/generate-speech'
+import { generateSpeech } from '@xsai/audio'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -56,10 +56,6 @@ const {
 } = storeToRefs(speechStore)
 
 const {
-  trackProviderClick,
-  trackOfficialTtsExposed,
-  trackOfficialTtsPreviewStarted,
-  trackOfficialTtsPreviewSucceeded,
   trackTtsProviderSelected,
   trackVoicePreviewPlayed,
   trackVoiceSelected,
@@ -73,7 +69,6 @@ const isGenerating = ref(false)
 const audioUrl = ref('')
 const audioPlayer = ref<HTMLAudioElement | null>(null)
 const errorMessage = ref('')
-let lastOfficialTtsExposureKey = ''
 let previewCancellation = new AbortController()
 
 watch(() => speechStore.enabled, (enabled) => {
@@ -140,11 +135,28 @@ function modelIdFromStreamingOptionId(optionId: string) {
     : null
 }
 
+/**
+ * Adds the localized price to an option description when the server bills the option above the base price.
+ * The server sends the multiplier as data, so the label follows the interface language.
+ */
+function describeWithCost(description: string | undefined, costMultiplier: number | undefined) {
+  if (costMultiplier === undefined || costMultiplier === 1)
+    return description
+  const cost = t('settings.pages.modules.speech.sections.section.provider-voice-selection.cost_multiplier', { multiplier: costMultiplier })
+  return description ? `${description} · ${cost}` : cost
+}
+
 const displayedProviderModels = computed(() => {
   if (!isOfficialSpeechSourceSelected.value)
     return providerModels.value
 
-  const regularModels = providersStore.getModelsForProvider(OFFICIAL_SPEECH_PROVIDER_ID)
+  const regularModels = providersStore.getModelsForProvider(OFFICIAL_SPEECH_PROVIDER_ID).map(model => model.id === OFFICIAL_VOICE_PACK_MODEL_ID
+    ? {
+        ...model,
+        name: t('settings.pages.modules.speech.sections.section.voice-pack.title'),
+        description: t('settings.pages.modules.speech.sections.section.voice-pack.description'),
+      }
+    : { ...model, description: describeWithCost(model.description, model.costMultiplier) })
   const streamingModels = providersStore.getModelsForProvider(OFFICIAL_SPEECH_STREAMING_PROVIDER_ID)
   return [
     ...regularModels,
@@ -152,7 +164,7 @@ const displayedProviderModels = computed(() => {
       ...model,
       id: streamingModelOptionId(model.id),
       name: model.name,
-      description: model.description || 'Low-latency streaming TTS',
+      description: model.description || t('settings.pages.modules.speech.sections.section.provider-voice-selection.streaming_model_description'),
     })),
   ]
 })
@@ -207,7 +219,7 @@ const displayedVoiceOptions = computed(() => {
     .map(voice => ({
       id: voice.id,
       name: voice.name,
-      description: voice.description,
+      description: describeWithCost(voice.description, voice.costMultiplier),
       previewURL: voice.previewURL,
       customizable: false,
     }))
@@ -270,24 +282,20 @@ function voiceAnalyticsPayload(
 /**
  * Adds server-side TTS analytics metadata to official preview requests.
  */
-function withManualPreviewAnalytics<TProviderConfig extends Record<string, unknown> | undefined>(
-  providerConfig: TProviderConfig,
+function withManualPreviewAnalytics(
+  providerConfig: Record<string, unknown> | undefined,
   providerId: string,
   voiceType: VoiceType,
-): TProviderConfig | Record<string, unknown> {
+): Record<string, unknown> {
   if (providerId !== OFFICIAL_SPEECH_PROVIDER_ID && providerId !== OFFICIAL_SPEECH_STREAMING_PROVIDER_ID)
-    return providerConfig
+    return providerConfig ?? {}
 
-  const baseConfig: Record<string, unknown> = providerConfig ?? {}
   return {
-    ...baseConfig,
-    extraBody: {
-      ...(baseConfig.extraBody as Record<string, unknown> | undefined),
-      airi_analytics: {
-        trigger: 'manual',
-        source: 'manual_preview',
-        voice_type: voiceType,
-      },
+    ...providerConfig,
+    airi_analytics: {
+      source: 'manual_preview',
+      trigger: 'manual',
+      voice_type: voiceType,
     },
   }
 }
@@ -337,25 +345,6 @@ async function selectSpeechModel(modelOptionId: string) {
   await speechStore.selectProviderModel(nextProvider, nextModel)
 }
 
-/**
- * Tracks that the settings page has shown an official TTS route to the user.
- */
-function trackOfficialTtsExposure(providerId = activeSpeechProvider.value, modelId = currentTtsModelId()) {
-  if (!providerId || !isOfficialTtsProvider(providerId))
-    return
-
-  const exposureKey = `${providerId}:${modelId}`
-  if (lastOfficialTtsExposureKey === exposureKey)
-    return
-
-  lastOfficialTtsExposureKey = exposureKey
-  trackOfficialTtsExposed({
-    tts_provider_id: providerId,
-    tts_model_id: modelId,
-    source: 'settings',
-  })
-}
-
 /** Applies provider defaults in the leader without a follower state proposal. */
 async function syncOpenAICompatibleSettings() {
   if (!speechStore.enabled || activeSpeechProvider.value !== 'openai-compatible-audio-speech')
@@ -375,7 +364,6 @@ onMounted(async () => {
     await providersStore.loadModelsForConfiguredProviders()
     await speechStore.loadVoicesForProvider(activeSpeechProvider.value, activeSpeechModel.value || undefined)
     await syncOpenAICompatibleSettings()
-    trackOfficialTtsExposure()
   }
   catch (error) {
     // Closing a renderer rejects pending RPCs even after its page unmounts.
@@ -394,7 +382,6 @@ watch(activeSpeechProvider, async (newProvider) => {
     await speechStore.loadVoicesForProvider(newProvider, activeSpeechModel.value || undefined)
     if (newProvider !== activeSpeechProvider.value)
       return
-    trackOfficialTtsExposure(newProvider, currentTtsModelId())
 
     await syncOpenAICompatibleSettings()
   }
@@ -403,13 +390,6 @@ watch(activeSpeechProvider, async (newProvider) => {
     if (newProvider === activeSpeechProvider.value)
       errorMessage.value = errorMessageFrom(error) ?? 'An unknown error occurred'
   }
-})
-
-watch(activeSpeechModel, () => {
-  if (!activeSpeechProvider.value)
-    return
-
-  trackOfficialTtsExposure(activeSpeechProvider.value, currentTtsModelId())
 })
 
 // Function to generate speech
@@ -423,7 +403,7 @@ async function generateTestSpeech() {
   if (useSSML.value && !ssmlText.value.trim())
     return
 
-  const provider = await providersStore.getProviderInstance<SpeechProviderWithExtraOptions<string, Record<string, unknown>>>(activeSpeechProvider.value)
+  const provider = await providersStore.getProviderInstance<SpeechProvider>(activeSpeechProvider.value)
   if (signal.aborted)
     return
   if (!provider) {
@@ -495,38 +475,20 @@ async function generateTestSpeech() {
           supportsSSML: speechStore.supportsSSML,
         })
 
-    if (isOfficialTtsProvider(previewProvider)) {
-      trackOfficialTtsPreviewStarted({
-        tts_provider_id: previewProvider,
-        tts_model_id: previewModel,
-        ...previewAnalytics,
-        source: 'manual_preview',
-      })
-    }
-
-    const response = await generateSpeech({
-      ...provider.speech(
-        model,
-        withManualPreviewAnalytics(speechRequest.providerConfig, previewProvider, previewAnalytics.voice_type),
-      ),
+    const { extraOptions, providerOptions } = toSpeechRequestOptions(
+      withManualPreviewAnalytics(speechRequest.providerConfig, previewProvider, previewAnalytics.voice_type),
+    )
+    const blob = await generateSpeech(provider.speech(model, extraOptions), {
       input: speechRequest.input,
+      providerOptions,
+      signal,
       voice: voice.id,
-      abortSignal: signal,
     })
 
     signal.throwIfAborted()
 
-    // Convert the response to a blob and create an object URL
-    audioUrl.value = URL.createObjectURL(new Blob([response]))
-    if (isOfficialTtsProvider(previewProvider)) {
-      trackOfficialTtsPreviewSucceeded({
-        tts_provider_id: previewProvider,
-        tts_model_id: previewModel,
-        ...previewAnalytics,
-        source: 'manual_preview',
-        duration_ms: Math.round(performance.now() - previewStartedAt),
-      })
-    }
+    audioUrl.value = URL.createObjectURL(blob)
+    const previewDurationMs = Math.round(performance.now() - previewStartedAt)
 
     // Play the audio
     setTimeout(() => {
@@ -538,6 +500,8 @@ async function generateTestSpeech() {
               tts_model_id: previewModel,
               ...previewAnalytics,
               source: 'manual_preview',
+              is_official: isOfficialTtsProvider(previewProvider),
+              duration_ms: previewDurationMs,
             })
           })
           .catch(() => {})
@@ -652,7 +616,6 @@ async function handleDeleteProvider(providerId: string) {
               :value="source.id"
               :title="source.title"
               :description="source.description"
-              @click="trackProviderClick(source.providerId || source.id, 'speech')"
             >
               <template #topRight>
                 <button

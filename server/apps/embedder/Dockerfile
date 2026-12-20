@@ -15,7 +15,7 @@ RUN corepack enable
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
 COPY patches/ ./patches/
 COPY server/apps/embedder server/apps/embedder
-COPY server/packages/http-error-shared server/packages/http-error-shared
+COPY server/packages/backend-shared server/packages/backend-shared
 
 # onnxruntime-node ships its CPU binaries in the package. Its install script only adds CUDA, so scripts stay off.
 RUN --mount=type=cache,id=pnpm-store,target=/root/.pnpm-store \

@@ -1,90 +1,133 @@
 import type { MemoryEntry } from '../../types/memory'
-import type { DocumentFields, LocalDocumentChanges } from '../document-sync'
+import type { DocumentFields, LocalDocumentChanges, SyncState } from '../document-sync'
 
-import { maxLength, minLength, optional, pipe, safeParse, strictObject, string } from 'valibot'
+import { isEqual } from 'es-toolkit'
+import { number, object, optional, safeParse, string } from 'valibot'
 
-/**
- * The fields of one memory on the server. They follow the limits of the memory tools, and the server checks the same
- * limits. Values come from other devices, so this is a trust boundary.
- */
-const MemoryFieldsSchema = strictObject({
-  description: optional(pipe(string(), maxLength(150)), ''),
-  body: pipe(string(), minLength(1), maxLength(2_000)),
-  persona: optional(pipe(string(), minLength(1), maxLength(128))),
+/** The document of the memories that belong to no card. Card ids are nanoids, which never contain `~`. */
+export const GENERAL_MEMORY_DOCUMENT_ID = '~general'
+
+/** The synchronized part of one memory. The document id holds the card, and the field key holds the id. */
+const memoryValueSchema = object({
+  description: string(),
+  body: string(),
+  date: optional(string()),
+  updatedAt: number(),
 })
 
-/**
- * Splits an entry into the fields that devices sync separately. A general entry has no `persona` field.
- * `updatedAt` stays on the device, so an edit on two devices does not conflict on the time alone.
- */
-export function memoryToFields(entry: MemoryEntry): DocumentFields {
-  return {
-    description: entry.description,
-    body: entry.body,
-    ...(entry.persona ? { persona: entry.persona } : {}),
+/** The document that holds the memories of a card, or the general memories. */
+export function memoryDocumentId(persona: string | undefined) {
+  return persona ?? GENERAL_MEMORY_DOCUMENT_ID
+}
+
+function personaOf(documentId: string) {
+  return documentId === GENERAL_MEMORY_DOCUMENT_ID ? undefined : documentId
+}
+
+/** Splits the memories into one document for each card and one for the general memories. One field is one memory. */
+export function splitMemories(entries: readonly MemoryEntry[]): Record<string, DocumentFields> {
+  const documents: Record<string, DocumentFields> = {}
+  for (const entry of entries) {
+    const documentId = memoryDocumentId(entry.persona)
+    documents[documentId] ??= {}
+    documents[documentId][`/${entry.id}`] = {
+      description: entry.description,
+      body: entry.body,
+      ...(entry.date ? { date: entry.date } : {}),
+      updatedAt: entry.updatedAt,
+    }
   }
-}
-
-/** Joins the fields from another device into an entry, or undefined when they are invalid. */
-export function memoryFromFields(id: string, fields: DocumentFields, updatedAt: number): MemoryEntry | undefined {
-  const parsed = safeParse(MemoryFieldsSchema, fields)
-  if (!parsed.success)
-    return undefined
-  const { description, body, persona } = parsed.output
-  return { id, description, body, ...(persona ? { persona } : {}), updatedAt }
+  return documents
 }
 
 /**
- * The creation time in a UUIDv7: its first 48 bits are milliseconds since 1970. An entry that reaches this device for
- * the first time takes it, so a new device lists the entries in the order that they were made.
- */
-export function createdAtOfId(id: string, fallback: number) {
-  const hex = id.replaceAll('-', '').slice(0, 12)
-  const time = /^[0-9a-f]{12}$/i.test(hex) && id.charAt(14) === '7' ? Number.parseInt(hex, 16) : Number.NaN
-  return Number.isFinite(time) && time <= fallback ? time : fallback
-}
-
-/** The result of one round of the sync on the local entries. */
-export interface AppliedMemoryChanges {
-  /** The live entries after the round, oldest change first. */
-  entries: MemoryEntry[]
-  /** The entries to save, the copies of lost conflicts too. */
-  saved: MemoryEntry[]
-  /** The ids that other devices removed. */
-  removed: string[]
-  /** The ids of upserts with invalid fields. Their local entries stay as they are. */
-  rejected: string[]
-}
-
-/**
- * Applies the changes of one sync round to the local entries.
+ * The memory documents that this device emptied on purpose.
  *
- * - An upsert replaces the entry. An entry that is new on this device takes the time of its id.
- * - A removal drops the entry.
- * - A local entry that lost a conflict becomes a new entry with `newId`, so no fact is lost.
+ * A memory document has no record of its own. It holds the memories of one card, and each memory keeps a record on
+ * this device: a live entry, or a tombstone after a removal. A synchronized document that is gone from `local` counts
+ * as deleted only when this device holds a record of one of its memories. When the device holds none of them, the
+ * memories were lost or never downloaded, and the run takes them from the server.
+ *
+ * @param state The sync state of the run.
+ * @param local The documents that `splitMemories` returns for the live entries.
+ * @param recordIds The ids of every stored memory record, tombstones too.
  */
-export function applyMemoryChanges(current: readonly MemoryEntry[], changes: LocalDocumentChanges, now: number, newId: () => string): AppliedMemoryChanges {
-  const byId = new Map(current.map(entry => [entry.id, entry]))
-  const saved: MemoryEntry[] = []
-  const rejected: string[] = []
-
-  for (const copy of changes.conflictCopies) {
-    const entry = memoryFromFields(newId(), copy.fields, now)
-    if (entry)
-      saved.push(entry)
+export function deletedMemoryDocuments(state: SyncState, local: Record<string, DocumentFields>, recordIds: ReadonlySet<string>): Set<string> {
+  const deleted = new Set<string>()
+  for (const [documentId, document] of Object.entries(state.documents)) {
+    if (local[documentId])
+      continue
+    if (Object.keys(document.fields).some(key => key.startsWith('/') && recordIds.has(key.slice(1))))
+      deleted.add(documentId)
   }
-  for (const [id, fields] of Object.entries(changes.upserts)) {
-    const known = byId.get(id)
-    const entry = memoryFromFields(id, fields, known ? now : createdAtOfId(id, now))
-    if (!entry) {
-      rejected.push(id)
+  return deleted
+}
+
+/**
+ * Joins the fields of one document into memories. A field with another shape is left out and reported, so the caller
+ * can keep the local document instead of losing the memory.
+ */
+export function joinMemories(documentId: string, fields: DocumentFields): { entries: MemoryEntry[], invalid: boolean } {
+  const persona = personaOf(documentId)
+  const entries: MemoryEntry[] = []
+  let invalid = false
+  for (const [key, value] of Object.entries(fields)) {
+    const parsed = safeParse(memoryValueSchema, value)
+    if (!key.startsWith('/') || !parsed.success) {
+      invalid = true
       continue
     }
-    saved.push(entry)
+    const { date, ...memory } = parsed.output
+    entries.push({ id: key.slice(1), ...memory, ...(date ? { date } : {}), ...(persona ? { persona } : {}) })
   }
-  for (const entry of saved)
-    byId.set(entry.id, entry)
-  const removed = changes.removals.filter(id => byId.delete(id))
+  return { entries, invalid }
+}
 
-  return { entries: [...byId.values()].sort((left, right) => left.updatedAt - right.updatedAt), saved, removed, rejected }
+/** The memories that one run writes to the device, by document. */
+export interface MemoryDocumentChange {
+  documentId: string
+  /** The memories of the document after the change. A memory of the document that is not here is removed. */
+  entries: MemoryEntry[]
+  /** Memories from a lost conflict. They are added under new ids, so no fact is lost. */
+  added: Array<Omit<MemoryEntry, 'id'>>
+}
+
+/**
+ * Turns the changes of a run into the memories of each touched document.
+ *
+ * A conflict copy holds the local document that lost. Only its memories that differ from the result come back, as new
+ * memories. The memories that equal the result are the same fact, so a copy of them adds nothing.
+ *
+ * @returns The changes, and the documents whose content is invalid. The caller rejects those documents.
+ */
+export function memoryChangesOf(changes: LocalDocumentChanges): { documents: MemoryDocumentChange[], invalid: string[] } {
+  const documents = new Map<string, MemoryDocumentChange>()
+  const invalid: string[] = []
+
+  for (const [documentId, fields] of Object.entries(changes.upserts)) {
+    const joined = joinMemories(documentId, fields)
+    if (joined.invalid) {
+      invalid.push(documentId)
+      continue
+    }
+    documents.set(documentId, { documentId, entries: joined.entries, added: [] })
+  }
+
+  for (const documentId of changes.removals)
+    documents.set(documentId, { documentId, entries: [], added: [] })
+
+  for (const copy of changes.conflictCopies) {
+    const result = changes.upserts[copy.documentId] ?? {}
+    const lost = Object.fromEntries(Object.entries(copy.fields).filter(([key, value]) => !isEqual(result[key], value)))
+    const { entries } = joinMemories(copy.documentId, lost)
+    if (entries.length === 0)
+      continue
+    const change = documents.get(copy.documentId)
+    // A conflict copy of a document that the run could not read stays out. The rejected document keeps its content.
+    if (!change)
+      continue
+    change.added.push(...entries.map(({ id: _id, ...entry }) => entry))
+  }
+
+  return { documents: [...documents.values()], invalid }
 }

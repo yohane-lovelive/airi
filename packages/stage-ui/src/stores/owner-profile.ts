@@ -1,5 +1,5 @@
 import { errorMessageFrom } from '@moeru/std'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { useBroadcastChannel } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { prefixStorage } from 'unstorage'
@@ -8,6 +8,9 @@ import { computed, ref, watch } from 'vue'
 import { storage } from '../database/storage'
 import { PROFILE_DOCUMENT_ID } from '../libs/autonomy-sync'
 import { MEMORY_WORK_LIMITS } from '../libs/memory-work'
+
+// The settings that this module reads and writes. They stay on this device.
+defineProfileSetting('owner-profile', 'enabled', { syncGroup: 'none' })
 
 /** The owner profile: a short summary of the memories about the owner, and the time of its last change. */
 export interface OwnerProfile {
@@ -27,7 +30,7 @@ const records = prefixStorage(storage, 'owner-profile')
  * - The chat builds the system prompt, the memory work writes the profile, or Settings shows it.
  */
 export const useOwnerProfileStore = defineStore('owner-profile', () => {
-  const enabled = useLocalStorageManualReset<boolean>('memory/owner-profile-enabled', false)
+  const enabled = useProfileSetting<boolean>('owner-profile.enabled', false)
   const profile = ref<OwnerProfile>()
   /** Counts the changes in any window. A sync of other devices does not count. */
   const changeCount = ref(0)

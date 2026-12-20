@@ -1,13 +1,13 @@
 import type { Conversation, StreamOptions } from '@proj-airi/core-agent'
 import type { GenerationProvider } from '@proj-airi/provider-inference'
-import type { Tool } from '@xsai/shared-chat'
+import type { Tool } from '@xsai/text'
 
 import type { RecorderRequestStart } from '../../../libs/perception/recorder'
 import type { UsagePurpose } from '../../../libs/usage'
 import type { DescribeToolImage } from './tool-images'
 
 import { streamFrom as coreStreamFrom, isContentArrayRelatedError, isToolRelatedError, modelKey } from '@proj-airi/core-agent'
-import { listModels } from '@xsai/model'
+import { models as createModelCatalog, listModels } from '@xsai/model'
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 
@@ -49,11 +49,21 @@ export const useLLM = defineStore('llm', () => {
 
   async function stream(model: string, chatProvider: GenerationProvider, context: Conversation, options?: LlmStreamOptions) {
     // Compatibility belongs to the model that received the failing request.
-    // `prepareConversation` runs for every resolved request, so the key follows a step that changes the model.
     let key = modelKey(model, chatProvider.generation(model))
     let toolExecutionStarted = false
     const { tools: customTools, describeToolImage, taskTools, purpose = 'other', ...streamOptions } = options ?? {}
-    const resolveTools = async () => taskTools ?? await resolveLlmTools({ customTools, describeImage: describeToolImage })
+    const correlation = streamOptions.requestCorrelation
+    const attribution = correlation?.conversationId
+      ? {
+          sessionId: correlation.conversationId,
+          turnId: correlation.turnId,
+        }
+      : undefined
+    const resolveTools = async () => taskTools ?? await resolveLlmTools({
+      customTools,
+      describeImage: describeToolImage,
+      attribution,
+    })
     const builtinToolsResolver = resolveTools
     const resolveStep = streamOptions.resolveStep
 
@@ -74,17 +84,24 @@ export const useLLM = defineStore('llm', () => {
             // Core uses only the tools of a resolved step, so each step carries the complete tool list.
             resolveStep: resolveStep
               ? async () => {
-                const step = { ...await resolveStep(), tools: await resolveTools() }
+                const step = await resolveStep()
+                const tools = await resolveTools()
+                const request = step.chatProvider.generation(step.model)
+                // SDK setup can fail before the request projection runs.
+                key = modelKey(step.model, request)
                 if (CHAT_PURPOSES.includes(purpose)) {
                   lastChatRequestStart.value = {
                     model: step.model,
                     purpose,
                     systemPrompt: step.systemPrompt,
                     // The definition only. The code that runs a tool stays in the app.
-                    tools: step.tools.map(tool => ({ type: tool.type, function: tool.function })),
+                    tools: tools.map(tool => ({
+                      type: 'function',
+                      function: { name: tool.name, description: tool.description, parameters: tool.inputSchema.schema, strict: tool.strict },
+                    })),
                   }
                 }
-                return step
+                return { ...step, chatProvider: { generation: () => request }, tools }
               }
               : undefined,
             prepareConversation: async (conversation, target) => {
@@ -151,10 +168,10 @@ export const useLLM = defineStore('llm', () => {
       return []
 
     try {
-      return await listModels({
+      return await listModels(createModelCatalog({
         baseURL: (apiUrl.endsWith('/') ? apiUrl : `${apiUrl}/`) as `${string}/`,
         apiKey,
-      })
+      }))
     }
     catch (err) {
       if (String(err).includes(`Failed to construct 'URL': Invalid URL`))

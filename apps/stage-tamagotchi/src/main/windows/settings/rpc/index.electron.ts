@@ -16,6 +16,7 @@ import type { SpotlightWindowManager } from '../../spotlight'
 import type { WidgetsWindowManager } from '../../widgets'
 
 import { defineInvokeHandler } from '@moeru/eventa'
+import { onWindowClosed } from '@proj-airi/electron-vueuse/main'
 import { ipcMain } from 'electron'
 
 import {
@@ -99,8 +100,8 @@ export async function setupSettingsWindowInvokes(params: {
   createAuthService({ context, window: params.settingsWindow })
   const stopIOTraceRecording = registerIOTraceRecording(context, params.ioTraceRecording)
   const stopPerceptionRecorder = registerPerceptionRecorder(context, params.perceptionRecorder)
-  params.settingsWindow.once('closed', stopIOTraceRecording)
-  params.settingsWindow.once('closed', stopPerceptionRecorder)
+  onWindowClosed(params.settingsWindow, stopIOTraceRecording)
+  onWindowClosed(params.settingsWindow, stopPerceptionRecorder)
 
   // Register the global shortcut service for the settings window.
   params.globalShortcut.registerWindow({ context, window: params.settingsWindow })

@@ -3,7 +3,7 @@ import type { PushedField } from './field-sync'
 
 import { Buffer } from 'node:buffer'
 
-import { createBadRequestError, createPayloadTooLargeError } from '@proj-airi/http-error-shared'
+import { createBadRequestError, createPayloadTooLargeError } from '@proj-airi/backend-shared/http'
 
 import { autonomyRecordFields, autonomyRecords } from '../../schemas/autonomy-records'
 import { createFieldSyncStore } from './field-sync'

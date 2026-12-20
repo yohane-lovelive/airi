@@ -424,7 +424,7 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
     salienceSinceTurn = 0
     let outcome: 'spoke' | 'silent' | 'dropped' | 'failed' = 'failed'
     try {
-      const result = await chat.notifyConversation(sessionId, { source: INITIATIVE_SOURCE, text, transient: true, endMarker: initiativeEndMarker({ solo }), ...(screen?.attachments.length ? { attachments: screen.attachments } : {}), ...(screen?.anchor ? { anchor: screen.anchor } : {}) }, turn.turnId)
+      const result = await chat.deliverNotice(sessionId, { source: INITIATIVE_SOURCE, text, transient: true, endMarker: initiativeEndMarker({ solo }), ...(screen?.attachments.length ? { attachments: screen.attachments } : {}), ...(screen?.anchor ? { anchor: screen.anchor } : {}) }, turn.turnId)
       outcome = turn.dropped ? 'dropped' : result === 'spoke' ? 'spoke' : result === 'failed' ? 'failed' : 'silent'
     }
     catch (error) {
@@ -498,7 +498,7 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       if (turn.dropped)
         return
       perception.recordImages(attachments.length, now)
-      await chat.notifyConversation(sessionId, { source: INITIATIVE_SOURCE, text, transient: true, endMarker: CAST_READ_END_MARKER, attachments }, turn.turnId)
+      await chat.deliverNotice(sessionId, { source: INITIATIVE_SOURCE, text, transient: true, endMarker: CAST_READ_END_MARKER, attachments }, turn.turnId)
     }
     catch (error) {
       console.warn('[initiative] Failed to read the cast of the scene:', errorMessageFrom(error))

@@ -1,6 +1,6 @@
 # Settings synchronization
 
-Status: accepted
+Status: superseded on 2026-12-20 by `2026-12-18-account-documents-and-files.md`. The route, the tables, and the client code of this design are gone. A database of an earlier build keeps the tables, and nothing reads them.
 
 ## Context
 

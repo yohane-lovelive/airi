@@ -1,13 +1,16 @@
 import type { ChatHistoryItem } from '@proj-airi/core-agent'
 
 import { errorMessageFrom } from '@moeru/std'
-import { useLocalStorageManualReset } from '@proj-airi/stage-shared/composables'
+import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 
 import { useTextGeneration } from '../composables/text-generation'
 import { HISTORY_SUMMARY_LIMITS, historySummaryRequest, planHistorySummary, projectSummarizedHistory } from '../libs/history-summary'
 import { useChatSessionStore } from './chat/session-store'
 import { useAiriCardStore } from './modules/airi-card'
+
+// The settings that this module reads and writes. They stay on this device.
+defineProfileSetting('history-summary', 'enabled', { syncGroup: 'none' })
 
 /** A summary request that takes longer than this is given up. The next send tries again. */
 const SUMMARY_TIMEOUT_MS = 120_000
@@ -24,7 +27,7 @@ const SUMMARY_TIMEOUT_MS = 120_000
  * - A send of a session finished. Call `summarize`.
  */
 export const useHistorySummaryStore = defineStore('history-summary', () => {
-  const enabled = useLocalStorageManualReset<boolean>('settings/memory/history-summary', true)
+  const enabled = useProfileSetting<boolean>('history-summary.enabled', true)
   const chatSession = useChatSessionStore()
   const cardStore = useAiriCardStore()
   const { generateText } = useTextGeneration()

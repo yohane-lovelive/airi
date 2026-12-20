@@ -13,8 +13,8 @@ import { array, integer, isoTimestamp, minValue, nonEmpty, number, object, parse
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
 import { isRenderableInboxMessage } from '../components/scenarios/notifications/inbox-presentation'
-import { resolveCloudUrl } from '../composables/cloud'
 import { authedFetch } from '../libs/auth-fetch'
+import { getCloudUrl, hasCloud } from '../libs/server'
 import { useAuthStore } from './auth'
 
 /** Each panel page asks for this many messages. Cloud uses 20 when the limit is zero. */
@@ -48,7 +48,8 @@ const messageSchema = object({
  */
 export const useInboxStore = defineStore('inbox', () => {
   const auth = useAuthStore()
-  const baseUrl = resolveCloudUrl()
+  // A self-hosted server has no Cloud, so its account has no notifications.
+  const baseUrl = hasCloud() ? getCloudUrl() : undefined
 
   const unread = shallowRef(0)
   const messages = shallowRef<InboxMessage[]>([])
@@ -60,8 +61,7 @@ export const useInboxStore = defineStore('inbox', () => {
   /** The list request failed. The panel shows a retry action. */
   const error = shallowRef(false)
 
-  // A self-hosted server has no Cloud, so its account has no notifications.
-  const signedIn = computed(() => !!baseUrl && auth.isAuthenticated && !!auth.token)
+  const signedIn = computed(() => !!baseUrl && auth.isAuthenticated && auth.hasCredentials)
   const hasMore = computed(() => nextCursor.value !== '')
 
   // A session change advances `generation`. A response from an older generation belongs to

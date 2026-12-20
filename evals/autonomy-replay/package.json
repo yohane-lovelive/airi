@@ -27,6 +27,7 @@
     "@proj-airi/core-agent": "workspace:^",
     "@proj-airi/provider-inference": "workspace:^",
     "@proj-airi/stage-shared": "workspace:^",
+    "@xsai/text": "catalog:",
     "valibot": "catalog:"
   },
   "devDependencies": {

@@ -5,11 +5,11 @@ import type { SynchronizeOptions } from '../libs/document-sync'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { prefixStorage } from 'unstorage'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
 
 import { storage } from '../database/storage'
 import { useAuthStore } from './auth'
 import { useAutonomySyncStore } from './autonomy-sync'
-import { useFeatureFlagsStore } from './feature-flags'
 import { useIntentionsStore } from './intentions'
 import { useMissionsStore } from './missions'
 
@@ -38,10 +38,15 @@ function leaderRuntime(): Pick<SyncedPiniaRuntime, 'isLeader' | 'onLeadershipCha
   }
 }
 
+// The sync of the memories has its own tests. Here it only turns the feature on.
+const sync = reactive({ active: false, lastSyncedAt: undefined as number | undefined })
+vi.mock('./memory-sync', () => ({ useMemorySyncStore: () => sync }))
+
 describe('autonomy sync store', () => {
   let pinia: ReturnType<typeof createPinia>
 
   beforeEach(async () => {
+    sync.active = false
     await Promise.all(stores.map(store => store.clear()))
     synchronize.mockClear()
     pinia = createPinia()
@@ -68,7 +73,7 @@ describe('autonomy sync store', () => {
       await options.applyLocal({ upserts: { remote: { kind: 'intention', record: remote } }, removals: [], conflictCopies: [] })
       return { state: { documents: {} }, refused: [] }
     })
-    useFeatureFlagsStore().setPreference('memory-sync', true)
+    sync.active = true
 
     useAutonomySyncStore().initialize(leaderRuntime())
 

@@ -1,5 +1,5 @@
 import type { ChatHistoryItem, Conversation } from '@proj-airi/core-agent'
-import type { Tool } from '@xsai/shared-chat'
+import type { ExecutableTool } from '@xsai/text'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
@@ -16,7 +16,7 @@ const MINUTE = 60_000
 
 const { conversation, generate } = vi.hoisted(() => ({
   conversation: { messages: [] as ChatHistoryItem[] },
-  generate: vi.fn<(request: Conversation, signal?: AbortSignal, tools?: Tool[]) => Promise<string>>(),
+  generate: vi.fn<(request: Conversation, signal?: AbortSignal, tools?: ExecutableTool[]) => Promise<string>>(),
 }))
 
 // The model is the boundary. The fake answers the report tool, or writes the profile.
@@ -59,17 +59,10 @@ describe('memory work store', () => {
 
   beforeEach(async () => {
     await Promise.all(stores.map(store => store.clear()))
-    localStorage.removeItem('automatic-response/enabled')
-    localStorage.removeItem('memory/work-enabled')
-    localStorage.removeItem('memory/work-through')
-    localStorage.removeItem('memory/owner-profile-enabled')
-    localStorage.removeItem('memory/merge-checked-at')
-    localStorage.removeItem('memory/merge-distinct')
-    localStorage.removeItem('memory/recent-merges')
     generate.mockReset()
     generate.mockImplementation(async (_request, _signal, tools) => {
       if (tools?.length)
-        await tools[0].execute({ entries: [{ id: null, description: '旅行の予定', body: '来週、大阪へ旅行する' }] }, { messages: [], toolCallId: 'call-1' })
+        await tools[0].execute({ entries: [{ id: null, description: '旅行の予定', body: '来週、大阪へ旅行する' }] }, { callId: 'call-1' })
       return tools?.length ? '' : '大阪旅行を控えている。'
     })
     conversation.messages = [owner('来週大阪に行くよ', Date.now() - 30 * MINUTE)]
@@ -147,7 +140,7 @@ describe('memory work store', () => {
     const newer = await memory.write({ description: '好きな食べ物', body: 'オーナーはラーメンが大好き' }, 'airi')
     const general = await memory.write({ description: '好きな食べ物', body: 'オーナーはラーメンが好き' }, 'other-card')
     generate.mockImplementation(async (_request, _signal, tools) => {
-      await tools![0].execute({ pairs: [{ ids: [older!.id, newer!.id], merged: { description: '好きな食べ物', body: 'オーナーはラーメンが大好き。' } }] }, { messages: [], toolCallId: 'call-1' })
+      await tools![0].execute({ pairs: [{ ids: [older!.id, newer!.id], merged: { description: '好きな食べ物', body: 'オーナーはラーメンが大好き。' } }] }, { callId: 'call-1' })
       return ''
     })
 
@@ -189,7 +182,7 @@ describe('memory work store', () => {
           ids: lines.map(line => line.slice(2, line.indexOf(' (', 2))),
           merged: { description: 'merged', body: lines[0].slice(lines[0].indexOf('): ') + 3) },
         })),
-      }, { messages: [], toolCallId: 'call-1' })
+      }, { callId: 'call-1' })
       return ''
     })
     const work = useMemoryWorkStore()
@@ -207,7 +200,7 @@ describe('memory work store', () => {
     const first = await memory.write({ description: '週末の予定', body: '土曜日に大阪へ行く' }, 'airi')
     const second = await memory.write({ description: '週末の予定', body: '日曜日に大阪へ行く' }, 'airi')
     generate.mockImplementation(async (_request, _signal, tools) => {
-      await tools![0].execute({ pairs: [{ ids: [first!.id, second!.id], merged: null }] }, { messages: [], toolCallId: 'call-1' })
+      await tools![0].execute({ pairs: [{ ids: [first!.id, second!.id], merged: null }] }, { callId: 'call-1' })
       return ''
     })
     const work = useMemoryWorkStore()

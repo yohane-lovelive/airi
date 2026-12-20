@@ -5,10 +5,10 @@ import type { ProviderMetadata, ProviderValidationPlan } from '../../libs/provid
 import type { ChatRequestOptions, ModelInfo, ProviderDefinition, ProviderInstance, ProviderValidationResult, VoiceInfo } from '../../libs/providers/types'
 
 import { errorMessageFrom } from '@moeru/std'
-import { getGenerationProvider, withReasoning } from '@proj-airi/provider-inference'
+import { getGenerationProvider, listDiscoveredModels, withReasoning } from '@proj-airi/provider-inference'
 import { isCustomProvidersDisabled } from '@proj-airi/stage-shared'
 import { computedAsync, useAsyncState, useIntervalFn } from '@vueuse/core'
-import { listModels } from '@xsai/model'
+import { models } from '@xsai/model'
 import { uniqBy } from 'es-toolkit'
 import { defineStore, getActivePinia } from 'pinia'
 import { computed, onScopeDispose, ref, toRaw, watch } from 'vue'
@@ -673,6 +673,7 @@ export const useProviderStore = defineStore('provider', () => {
     architecture?: { input_modalities?: string[] }
     context_length?: number
     contextLength?: number
+    costMultiplier?: number
     deprecated?: boolean
     description?: string
     display_name?: string
@@ -687,6 +688,7 @@ export const useProviderStore = defineStore('provider', () => {
       name: model.name ?? model.display_name ?? model.id,
       provider: providerId,
       description: model.description ?? '',
+      costMultiplier: model.costMultiplier,
       contextLength: model.contextLength ?? model.context_length ?? 0,
       deprecated: model.deprecated ?? false,
     }))
@@ -714,7 +716,7 @@ export const useProviderStore = defineStore('provider', () => {
       }
 
       if (isModelProvider(provider))
-        return { models: normalizeProviderModels(providerId, await listModels(provider.model())) }
+        return { models: normalizeProviderModels(providerId, await listDiscoveredModels(provider.model())) }
 
       const baseUrl = typeof config.baseUrl === 'string' ? config.baseUrl.trim() : ''
       const apiKey = typeof config.apiKey === 'string' ? config.apiKey.trim() : ''
@@ -722,10 +724,10 @@ export const useProviderStore = defineStore('provider', () => {
         return { models: [] }
 
       return {
-        models: normalizeProviderModels(providerId, await listModels({
+        models: normalizeProviderModels(providerId, await listDiscoveredModels(models({
           baseURL: baseUrl,
           ...(apiKey ? { apiKey } : {}),
-        })),
+        }))),
       }
     }
     finally {
@@ -865,6 +867,7 @@ export const useProviderStore = defineStore('provider', () => {
           id: model.id,
           name: model.name,
           description: model.description,
+          costMultiplier: model.costMultiplier,
           contextLength: model.contextLength,
           deprecated: model.deprecated,
           provider: providerId,
@@ -1032,7 +1035,7 @@ export const useProviderStore = defineStore('provider', () => {
       providerConfigStore.ensureProvider(providerId, definitionId, config)
     }
 
-    if (!config && !noCredentials && (providerId !== 'prompt-api'))
+    if (!config && !noCredentials)
       throw new Error(`Provider credentials for ${providerId} not found`)
 
     // Configuration snapshots can arrive after a follower creates an instance.
@@ -1155,10 +1158,6 @@ export const useProviderStore = defineStore('provider', () => {
     return !!addedProviders.value[providerId] || isProviderConfigDirty(providerId)
   }
 
-  function shouldListProviderForPromptApi(providerId: string) {
-    return providerId === 'prompt-api' && 'LanguageModel' in globalThis
-  }
-
   /** Returns whether a known provider can remain selected after its stored settings are removed. Account-owned providers still require authentication settings. */
   function isProviderAvailableWithoutConfiguration(providerId: string) {
     const definition = findProviderDefinition(providerId)
@@ -1180,7 +1179,7 @@ export const useProviderStore = defineStore('provider', () => {
     if (providerConfiguredBy(providerId) !== 'authentication')
       return true
 
-    return authStore.isAuthenticated && !!authStore.token
+    return authStore.isAuthenticated && authStore.hasCredentials
   }
 
   function isProviderConfiguredForModule(providerId: string) {
@@ -1195,8 +1194,7 @@ export const useProviderStore = defineStore('provider', () => {
     return allChatProvidersMetadata.value.filter(metadata =>
       isProviderConfiguredForModule(metadata.id)
       || (providerConfiguredBy(metadata.id) !== 'authentication' && shouldListProvider(metadata.id))
-      || isProviderAvailableWithoutConfiguration(metadata.id)
-      || shouldListProviderForPromptApi(metadata.id),
+      || isProviderAvailableWithoutConfiguration(metadata.id),
     )
   })
 

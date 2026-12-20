@@ -1,6 +1,13 @@
 # Memory store and search by meaning
 
-Status: proposed
+Status: accepted. The store part is superseded on 2026-12-20 by `2026-12-06-character-memory-sync.md`.
+
+Since 2026-12-20, the memories are fields of `character_memories`, and the search reads them there:
+
+- The table `character_memory_vectors` keeps one vector for each memory field. Its key is the owner, the document, and the field key. It also keeps the revision and the hash of the embedded text.
+- A push does not embed. The next search embeds the new, changed, and missing memories first.
+- The routes are `POST /api/v1/memory-search/search` and `POST /api/v1/memory-search/embed`.
+- The embedder and the score stay as this record tells. The other parts below describe the first build.
 
 ## Context
 
