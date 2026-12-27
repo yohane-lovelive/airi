@@ -1,2 +1,5 @@
 approval:
   hermes-agent: hermes の操作が承認を待っています。
+page-address:
+  title: AIRI を起動できません
+  message: ほかのアプリが {url} を使っています。AIRI は、会話と設定を開くためにこのアドレスを使います。ほかのアプリを終了してから、AIRI をもう一度起動してください。

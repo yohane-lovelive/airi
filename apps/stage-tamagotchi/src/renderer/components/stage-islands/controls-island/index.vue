@@ -4,7 +4,7 @@ import type { ControlsMenuAction } from '../../../../shared/eventa'
 import { defineInvoke } from '@moeru/eventa'
 import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaContext, useElectronEventaInvoke, useElectronMouseInElement } from '@proj-airi/electron-vueuse'
-import { IS_DEV, isElectronWindow } from '@proj-airi/stage-shared'
+import { IS_DEV, isElectronWindow, isLocalBuild } from '@proj-airi/stage-shared'
 import { HearingConfigDialog } from '@proj-airi/stage-ui/components'
 import { backdropSurfaceHostKey, useBackdropSurface } from '@proj-airi/stage-ui/composables/backdrop-surface'
 import { useInboxStore } from '@proj-airi/stage-ui/stores/inbox'
@@ -367,7 +367,7 @@ const startDraggingWindow = linuxWindow ? undefined : defineInvoke(context.value
       <ControlsIslandPerception :icon-class="iconClass" />
 
       <!-- The Unity stage starts only in a development build, so a packaged app has no button for its display. -->
-      <ControlsIslandDisplay v-if="IS_DEV" />
+      <ControlsIslandDisplay v-if="isLocalBuild()" />
 
       <DockButton
         data-testid="controls-island-more"

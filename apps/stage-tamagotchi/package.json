@@ -17,6 +17,7 @@
     "app:dev": "pnpm run dev",
     "app:build": "pnpm run build",
     "start": "install-electron && electron-vite preview",
+    "start:local": "install-electron && tsx scripts/start-local.ts",
     "start:xwayland": "install-electron && electron-vite preview -- --ozone-platform=x11",
     "dev": "install-electron && electron-vite dev",
     "dev:xwayland": "install-electron && electron-vite dev -- --ozone-platform=x11",

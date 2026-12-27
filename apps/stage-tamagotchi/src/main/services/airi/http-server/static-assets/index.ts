@@ -210,12 +210,13 @@ export function createStaticAssetService(options: {
 }
 
 const staticAssetMimeTypeOverrides: Record<string, string> = {
+  '.mjs': 'text/javascript',
   '.wasm': 'application/wasm',
   '.avif': 'image/avif',
   '.heic': 'image/heic',
   '.heif': 'image/heif',
 }
 
-function defaultStaticAssetMimeTypeResolver(ext: string) {
+export function defaultStaticAssetMimeTypeResolver(ext: string) {
   return staticAssetMimeTypeOverrides[ext.toLowerCase()]
 }

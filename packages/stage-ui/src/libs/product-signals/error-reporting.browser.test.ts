@@ -82,4 +82,15 @@ describe('error reporting', () => {
 
     expect(loader).not.toHaveBeenCalled()
   })
+
+  it('does not start in a build that stays on the machine that made it', () => {
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('RUNTIME_ENVIRONMENT', 'electron')
+    vi.stubEnv('VITE_LOCAL_BUILD', 'true')
+    const loader = vi.fn()
+
+    startErrorReporting(createApp({}), () => true, loader)
+
+    expect(loader).not.toHaveBeenCalled()
+  })
 })

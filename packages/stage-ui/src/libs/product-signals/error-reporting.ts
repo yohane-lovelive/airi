@@ -3,7 +3,7 @@ import type { App } from 'vue'
 
 import { errorMessageFrom } from '@moeru/std'
 import { ChatSetupError } from '@proj-airi/core-agent'
-import { getAppDeployment, isUnhostedWebPage } from '@proj-airi/stage-shared'
+import { getAppDeployment, isLocalBuild, isUnhostedWebPage } from '@proj-airi/stage-shared'
 import { createSentryBeforeSend, isAbortError } from '@proj-airi/stage-shared/analytics/sentry'
 import { rawLocalStorage } from '@proj-airi/stage-shared/storage'
 
@@ -75,7 +75,7 @@ class ErrorReporting {
   start(app: App, isEnabled: () => boolean, loader: ErrorReportingAdapterLoader): void {
     // Error reports carry page addresses and server errors. A self-hosted deployment, and a web page outside the
     // hosted domains, keep them.
-    if (import.meta.env.DEV || getAppDeployment() === 'self-hosted' || isUnhostedWebPage())
+    if (isLocalBuild() || getAppDeployment() === 'self-hosted' || isUnhostedWebPage())
       return
 
     this.installVueErrorHandler(app)

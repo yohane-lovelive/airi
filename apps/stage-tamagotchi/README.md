@@ -8,6 +8,14 @@ Shared character behavior belongs in `packages/stage-ui`. Use `stage-web` for br
 From the repository root, run `pnpm install`, then `pnpm dev:tamagotchi`.
 Run `pnpm -F @proj-airi/stage-tamagotchi build` to build the app.
 
+### Normal mode from a checkout
+
+Run `pnpm -F @proj-airi/stage-tamagotchi start:local` to use the app every day from a checkout.
+It has no dev server. It builds first when the sources changed, then starts the app and ends.
+It shows the same chats and settings as the dev mode, because both use `http://localhost:5173`.
+This build sends no product events and does not update itself.
+Close the app before you start the other mode. See the [decision record](../../docs/ai/adr/2026-12-26-local-normal-mode.md).
+
 The root install builds shared packages and the desktop dependency graph, including the Terminal MCP service.
 If you install with `--ignore-scripts`, run `pnpm build:packages` before typecheck, development, or build.
 This generates the MCP package entry point and declarations. Do not copy `dist` from another worktree.

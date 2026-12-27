@@ -23,9 +23,9 @@ import { createContext } from '@moeru/eventa/adapters/electron/main'
 import { hasSelectedScreenCaptureSource, initScreenCaptureForMain } from '@proj-airi/electron-screen-capture/main'
 import { onWindowClosed } from '@proj-airi/electron-vueuse/main'
 import { ExtensionHost } from '@proj-airi/plugin-sdk/plugin-host'
-import { getAppDeployment } from '@proj-airi/stage-shared'
+import { getAppDeployment, isLocalBuild } from '@proj-airi/stage-shared'
 import { PROVIDER_RELAY_SCHEME } from '@proj-airi/stage-shared/provider-relay'
-import { app, ipcMain, protocol, session } from 'electron'
+import { app, dialog, ipcMain, protocol, session } from 'electron'
 import { createLoggLogger, injeca } from 'injeca'
 import { isLinux } from 'std-env'
 
@@ -36,6 +36,7 @@ import { openDebugger, setupDebugger } from './app/debugger'
 import { ErrorReporting } from './app/error-reporting'
 import { nullFileLoggerHandle, setupFileLogger } from './app/file-logger'
 import { resolveIsWayland } from './app/ozone'
+import { PageServer } from './app/page-server'
 import { installSingleInstanceGuard } from './app/single-instance'
 import { installBrokenPipeGuard } from './app/stdout-pipe-guard'
 import { trustSystemCACertificates } from './app/system-ca'
@@ -122,7 +123,7 @@ if (appUserDataPath) {
 const globalAppConfig = createGlobalAppConfig()
 const errorReporting = new ErrorReporting(globalAppConfig)
 // Error reports carry server errors, so a self-hosted deployment keeps them.
-if (!import.meta.env.DEV && getAppDeployment() !== 'self-hosted')
+if (!isLocalBuild() && getAppDeployment() !== 'self-hosted')
   errorReporting.start()
 
 // NOTICE:
@@ -293,6 +294,20 @@ let skipFileLogging = false
 app.whenReady().then(async () => {
   if (!shouldStartMainProcess) {
     return
+  }
+
+  // The dev server serves the pages itself. A built app in the normal mode gets the same address, and serves them here.
+  if (!import.meta.env.DEV && env.ELECTRON_RENDERER_URL) {
+    try {
+      await new PageServer(env.ELECTRON_RENDERER_URL, getRendererRoot).start()
+    }
+    catch (error) {
+      log.withError(error).error('Failed to serve the pages of the app')
+      const { t } = createI18n({ messages, locale: globalAppConfig.get()?.language, fallbackLocale: 'en' })
+      dialog.showErrorBox(t('tamagotchi.electron.notifications.page-address.title'), t('tamagotchi.electron.notifications.page-address.message', { url: env.ELECTRON_RENDERER_URL }))
+      app.exit(1)
+      return
+    }
   }
 
   setupSherpawModelAssetsProtocol(getRendererRoot)

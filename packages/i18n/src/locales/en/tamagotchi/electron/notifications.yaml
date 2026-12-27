@@ -2,3 +2,6 @@ approval:
   command: A command is waiting for approval.
   computer-use: A desktop action is waiting for approval.
   hermes-agent: An action of hermes is waiting for approval.
+page-address:
+  title: AIRI cannot start
+  message: Another program uses {url}. AIRI needs this address to open your chats and settings. Close the other program, then start AIRI again.

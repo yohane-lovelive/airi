@@ -47,6 +47,8 @@ packages:
   - apps/**
   - server/**
   - '!**/dist/**'
+  # The normal mode of the desktop app keeps its builds here, each with a copy of the package.json of the app.
+  - '!**/.cache/**'
   # Unity keeps UPM packages here, each with a package.json that pnpm must not read as a workspace package.
   # Assets holds plugins that a developer imports, for example the Sony plugin, and some have a package.json too.
   - '!engines/stage-tamagotchi-unity/Assets/**'

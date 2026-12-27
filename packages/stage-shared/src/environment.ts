@@ -10,6 +10,17 @@ export enum StageEnvironment {
  */
 export const IS_DEV: boolean = import.meta.env.DEV
 
+/**
+ * Whether this build runs only on the machine that made it: the dev server, or the normal mode of
+ * `apps/stage-tamagotchi/scripts/start-local.ts`. It decides two things:
+ *
+ * - The app sends no product events and no error reports to the AIRI team.
+ * - The app shows the features that need files of the checkout, for example the Unity stage.
+ */
+export function isLocalBuild(): boolean {
+  return import.meta.env.DEV || import.meta.env.VITE_LOCAL_BUILD === 'true'
+}
+
 export function isStageWeb(): boolean {
   return !import.meta.env.RUNTIME_ENVIRONMENT || import.meta.env.RUNTIME_ENVIRONMENT === 'browser'
 }

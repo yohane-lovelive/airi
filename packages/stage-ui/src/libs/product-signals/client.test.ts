@@ -1,8 +1,12 @@
 import type { AnalyticsAdapter } from './client'
 
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { AnalyticsClient } from './client'
+import { AnalyticsClient, isAnalyticsAvailableInBuild } from './client'
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 function createAdapter(): AnalyticsAdapter {
   return {
@@ -15,6 +19,16 @@ function createAdapter(): AnalyticsAdapter {
     setCaptureEnabled: vi.fn(enabled => enabled),
   }
 }
+
+describe('analytics of a build', () => {
+  it('sends product events from a release build, and none from a build that stays on the machine that made it', () => {
+    vi.stubEnv('DEV', false)
+    expect(isAnalyticsAvailableInBuild()).toBe(true)
+
+    vi.stubEnv('VITE_LOCAL_BUILD', 'true')
+    expect(isAnalyticsAvailableInBuild()).toBe(false)
+  })
+})
 
 describe('analytics client', () => {
   it('queues events while a provider adapter is loading and flushes them in order', async () => {
