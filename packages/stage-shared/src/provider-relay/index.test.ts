@@ -138,6 +138,28 @@ describe('createProviderRelay', () => {
 
     await expect(relay('opencode-go', 'models', request)).rejects.toThrow()
   })
+
+  // ROOT CAUSE:
+  //
+  // A commentary stops reading at its end marker, but an Electron protocol handler never aborts its signal.
+  // The unread text filled the shared HTTP/2 window, and later replies stalled.
+  //
+  // We fixed this by ending the upstream request when the page cancels the reply.
+  it('ends the upstream request when the page stops reading the reply', async () => {
+    const { relay, upstream } = setup(() => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: one\n\n'))
+      },
+    })))
+
+    const response = await relay('opencode-go', 'chat/completions', post())
+    const reader = response.body!.getReader()
+    await reader.read()
+    expect(upstream.mock.calls[0][1].signal?.aborted).toBe(false)
+    await reader.cancel()
+
+    expect(upstream.mock.calls[0][1].signal?.aborted).toBe(true)
+  })
 })
 
 describe('providerRelayBaseUrl', () => {

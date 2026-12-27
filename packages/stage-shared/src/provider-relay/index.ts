@@ -34,6 +34,25 @@ const forwardedRequestHeaders = ['authorization', 'content-type', 'accept']
 /** `retry-after` lets the caller wait for the time that the upstream server asks for. */
 const forwardedResponseHeaders = ['content-type', 'cache-control', 'retry-after']
 
+/**
+ * Passes a reply through, and calls `onCancel` when the reader stops before its end.
+ *
+ * A cancel of the reply of Electron `net.fetch` does not end its request. So the caller must end the request itself.
+ */
+function cancellableBody(body: ReadableStream<Uint8Array<ArrayBuffer>>, onCancel: (reason: unknown) => void) {
+  const reader = body.getReader()
+  return new ReadableStream<Uint8Array<ArrayBuffer>>({
+    async pull(controller) {
+      const { done, value } = await reader.read()
+      if (done)
+        controller.close()
+      else
+        controller.enqueue(value)
+    },
+    cancel: onCancel,
+  })
+}
+
 /** The desktop page has another origin than the relay scheme, so each reply allows every origin. */
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -75,7 +94,9 @@ export function createProviderRelay(options: {
    *
    * @param target The target name from the request URL.
    * @param path The path and the query after the target name.
-   * @param request The request of the page. Its abort signal also ends the upstream request.
+   * @param request The request of the page. Its abort signal also ends the upstream request, and so does a cancel of the
+   * returned body. An Electron protocol handler gives a signal that never aborts, so there only the cancel tells that the
+   * page left.
    */
   return async function relay(target: string, path: string, request: Request): Promise<Response> {
     if (request.method === 'OPTIONS')
@@ -98,6 +119,7 @@ export function createProviderRelay(options: {
         headers.set(name, value)
     }
 
+    const pageStopped = new AbortController()
     let response: Response
     try {
       response = await send(url.href, {
@@ -105,7 +127,7 @@ export function createProviderRelay(options: {
         headers,
         // The body is read whole. A chat request with images is a few megabytes at most.
         body: request.method === 'POST' ? await request.arrayBuffer() : undefined,
-        signal: request.signal,
+        signal: AbortSignal.any([request.signal, pageStopped.signal]),
       })
     }
     catch (error) {
@@ -121,7 +143,9 @@ export function createProviderRelay(options: {
       if (value !== null)
         replyHeaders.set(name, value)
     }
-    return new Response(response.body, { status: response.status, statusText: response.statusText, headers: replyHeaders })
+    // An upstream request that goes on without a reader fills the receive window of the connection that all requests share.
+    const body = response.body && cancellableBody(response.body, reason => pageStopped.abort(reason))
+    return new Response(body, { status: response.status, statusText: response.statusText, headers: replyHeaders })
   }
 }
 
