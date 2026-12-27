@@ -46,6 +46,7 @@ import { INITIATIVE_SOURCE } from '../libs/initiative/conversation'
 import { gameAccounts, MEMORY_INDEX_LIMIT, MEMORY_INDEX_LIMIT_WITH_RECALL } from '../libs/memory-index'
 import { composeRecalledMemories, newestUserText, withRecalledMemories } from '../libs/memory-recall'
 import { composeOwnerProfilePrompt } from '../libs/memory-work'
+import { replyScreenOf } from '../libs/perception/screen-turn'
 import { syncedRoles } from '../libs/pinia/synced-context'
 import { createChatAnalyticsHooks, getProviderMode } from '../libs/product-signals/events/chat'
 import {
@@ -1005,6 +1006,16 @@ export const useChatStore = defineStore('chat', () => {
               if (!perception.enabled || !perception.supported)
                 return { ok: false, reason: 'Screen perception is off. The owner can turn it on in Settings > Modules > Screen perception.' }
               return missions.addCommentary({ ...request, app: perceptionRunner.requestedApp(request.app) }, sessionId, perceptionRunner.foregroundApp())
+            },
+            // Screen talk sees the screen like a commentary and speaks through autonomous turns, so it needs both on too.
+            addScreenTalk: async (request) => {
+              if (!automaticResponse.enabled)
+                return { ok: false, reason: AUTOMATIC_RESPONSES_OFF }
+              if (!initiative.enabled || !initiative.supported)
+                return { ok: false, reason: 'Autonomous speech is off. The owner can turn it on in Settings > Modules > Autonomous speech.' }
+              if (!perception.enabled || !perception.supported)
+                return { ok: false, reason: 'Screen perception is off. The owner can turn it on in Settings > Modules > Screen perception.' }
+              return missions.addScreenTalk({ ...request, app: perceptionRunner.requestedApp(request.app) }, sessionId, perceptionRunner.foregroundApp())
             },
             // A watch checks the screen, so it needs screen perception on.
             addWatch: async (request) => {
@@ -2000,10 +2011,28 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  /** Why a turn that this window runs cannot search the web now. */
+  /**
+   * Why a turn that this window runs cannot search the web now. The owner asked for a screen talk to look things up, for
+   * example a game on the screen, so a turn with the screen can search while one runs.
+   */
   function webSearchRefusalOfTurn(sessionId: string, turnId: string) {
     const turn = requests.get(JSON.stringify([sessionId, turnId]))
-    return webSearchRefusalOf({ readsScreen: turn?.readsScreen, autonomous: Boolean(turn && AUTONOMOUS_PURPOSES.includes(turn.purpose)) }, webSearch.takeAutonomousSearch)
+    const readsScreen = Boolean(turn?.readsScreen) && (!missions.enabled || !missions.screenTalkAt(Date.now()))
+    return webSearchRefusalOf({ readsScreen, autonomous: Boolean(turn && AUTONOMOUS_PURPOSES.includes(turn.purpose)) }, webSearch.takeAutonomousSearch)
+  }
+
+  /**
+   * The newest frame of a screen talk for a reply to the owner, in the image budget. Undefined when no screen talk
+   * runs, the window in front is excluded, or no frame is left.
+   */
+  async function replyScreenAt(now: number) {
+    if (!missions.enabled || !missions.screenTalkAt(now) || !perception.enabled || perceptionRunner.excludedNow())
+      return undefined
+    const frame = perceptionRunner.frames().at(-1)
+    if (!frame || perception.budgetAt(now).remaining <= 0)
+      return undefined
+    perception.recordImages(1, now)
+    return replyScreenOf(frame, now, perceptionRunner.foregroundApp())
   }
 
   /** The purpose of a turn that this window runs. */
@@ -2301,6 +2330,9 @@ export const useChatStore = defineStore('chat', () => {
     }
 
     const selectedModel = (await consciousnessStore.getModelsForProvider(providerId)).find(model => model.id === modelId)
+    // A reply to the owner during a screen talk sees the screen, so the owner can ask about it. A notice brings its own frames.
+    const screen = !extra.notice && !scoped && isOwnerSession(payload.sessionId) ? await replyScreenAt(Date.now()) : undefined
+    signal.throwIfAborted()
 
     /**
      * Reads the session character's current consciousness settings and prompt before each model request.
@@ -2356,6 +2388,7 @@ export const useChatStore = defineStore('chat', () => {
       topP,
       systemPromptSupplement,
       ...extra,
+      ...(screen ? { screen } : {}),
       stickers,
       tools: async () => {
         const references = scoped ? payload.tools ?? [] : collectToolReferences(payload.sessionId, payload.tools)

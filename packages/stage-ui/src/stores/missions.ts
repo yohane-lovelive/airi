@@ -1,9 +1,9 @@
-import type { CommentaryRequest, MissionEndReason, ReminderMission, ReminderRequest, SmallTalkRequest, WatchRequest } from '@proj-airi/core-agent'
+import type { CommentaryRequest, ForegroundMission, MissionEndReason, ReminderMission, ReminderRequest, ScreenTalkRequest, SmallTalkRequest, WatchRequest } from '@proj-airi/core-agent'
 
 import type { MissionRecord } from '../database/repos/missions.repo'
 
 import { errorMessageFrom } from '@moeru/std'
-import { activeCommentary, activeForegroundMission, activeSmallTalk, activeWatch, createCommentary, createReminder, createSmallTalk, createWatch, isMissionActive, recordWatchCheck, settleMissionRun, stopMission } from '@proj-airi/core-agent'
+import { activeCommentary, activeForegroundMission, activeScreenTalk, activeSmallTalk, activeWatch, createCommentary, createReminder, createScreenTalk, createSmallTalk, createWatch, isMissionActive, recordWatchCheck, settleMissionRun, stopMission } from '@proj-airi/core-agent'
 import { defineDeviceSetting, useDeviceSetting } from '@proj-airi/stage-shared/storage'
 import { useBroadcastChannel } from '@vueuse/core'
 import { nanoid } from 'nanoid'
@@ -16,10 +16,11 @@ import { missionsRepo } from '../database/repos/missions.repo'
 defineDeviceSetting('missions', 'enabled')
 defineDeviceSetting('missions', 'missed-age-limit-hours')
 
-export type { CommentaryRequest, MissionInstance, ReminderRequest, SmallTalkRequest, WatchRequest } from '@proj-airi/core-agent'
+export type { CommentaryRequest, MissionInstance, ReminderRequest, ScreenTalkRequest, SmallTalkRequest, WatchRequest } from '@proj-airi/core-agent'
 
 /**
- * Missions that the model created from the owner's words, for example reminders, small talk, commentary, and watches.
+ * Missions that the model created from the owner's words, for example reminders, small talk, screen talk, commentary, and
+ * watches.
  * IndexedDB keeps the instances. After each change, the other windows read them again.
  *
  * Use when:
@@ -131,6 +132,20 @@ export const useMissionsStore = defineStore('missions', () => {
     return result
   }
 
+  /**
+   * Starts screen talk on one window in an owner conversation. An empty app takes `appInFront`. On a refusal, `reason`
+   * tells the model what to change.
+   */
+  async function addScreenTalk(request: ScreenTalkRequest, sessionId: string, appInFront?: string) {
+    const stored = (await missionsRepo.list()).map(record => record.mission)
+    const result = createScreenTalk({ id: nanoid(), sessionId, request, ...(appInFront ? { appInFront } : {}), now: Date.now(), missions: stored })
+    if (!result.ok)
+      return result
+    await missionsRepo.add(result.mission)
+    await publish([result.mission.id])
+    return result
+  }
+
   /** Starts a watch in an owner conversation. An empty app takes `appInFront`. On a refusal, `reason` tells the model what to change. */
   async function addWatch(request: WatchRequest, sessionId: string, appInFront?: string) {
     const stored = (await missionsRepo.list()).map(record => record.mission)
@@ -177,11 +192,16 @@ export const useMissionsStore = defineStore('missions', () => {
     return activeCommentary(missions.value, now)
   }
 
+  /** The screen talk that runs now, if any. */
+  function screenTalkAt(now: number) {
+    return activeScreenTalk(missions.value, now)
+  }
+
   /**
    * Ends the foreground mission that runs now, for example on a request for quiet. With `only`, it ends that template
    * only, for example small talk when the owner leaves. Resolves to whether one ended.
    */
-  async function endForeground(reason: MissionEndReason, only?: 'small-talk' | 'commentary') {
+  async function endForeground(reason: MissionEndReason, only?: ForegroundMission['template']) {
     const running = activeForegroundMission(missions.value, Date.now())
     return running && (!only || running.template === only) ? stop(running.id, reason) : false
   }
@@ -233,9 +253,11 @@ export const useMissionsStore = defineStore('missions', () => {
     addSmallTalk,
     stop,
     addCommentary,
+    addScreenTalk,
     addWatch,
     smallTalkAt,
     commentaryAt,
+    screenTalkAt,
     watchAt,
     recordCheck,
     endForeground,

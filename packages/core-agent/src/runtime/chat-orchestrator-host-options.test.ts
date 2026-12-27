@@ -327,4 +327,17 @@ describe('chat orchestrator host options', () => {
     expect(conversation?.turns[1]).toMatchObject({ id: 'notice-anchor', type: 'user', content: [{ type: 'tagged-text', text: 'The anchor of the current scene' }, { type: 'image', url: 'data:image/jpeg;base64,AAAA' }] })
     expect(JSON.stringify(harness.messages['session-1'] ?? [])).not.toContain('AAAA')
   })
+
+  // A screen talk lets a reply see the screen. A frame of the screen must stay off the disk, like the frames of a notice.
+  it('adds the screen of a request to the owner message of that request only, and keeps it out of history', async () => {
+    const harness = createHarness()
+
+    await harness.runtime.ingest('What is this?', { model: 'test', chatProvider: provider, screen: { text: 'The owner\'s screen', image: 'data:image/jpeg;base64,BBBB' } })
+    await harness.runtime.ingest('And now?', { model: 'test', chatProvider: provider })
+
+    const first = harness.stream.mock.calls[0]?.[2]
+    expect(first?.turns.at(-1)).toMatchObject({ type: 'user', content: expect.arrayContaining([{ type: 'tagged-text', tag: 'app-context', text: 'The owner\'s screen' }, { type: 'image', url: 'data:image/jpeg;base64,BBBB' }]) })
+    expect(harness.prompt(1)).not.toContain('BBBB')
+    expect(JSON.stringify(harness.messages['session-1'] ?? [])).not.toContain('BBBB')
+  })
 })

@@ -7,7 +7,7 @@ import { WATCH_REGIONS } from './watch'
  * The life of a mission instance.
  *
  * - `scheduled`: it waits for `nextRunAt`. A repeated reminder stays here after each run.
- * - `running`: small talk, commentary, or a watch runs now.
+ * - `running`: small talk, screen talk, commentary, or a watch runs now.
  * - `done`: a reminder that runs once reached the owner, a running mission reached its time limit, or the condition of a
  *   watch held.
  * - `stopped`: the owner or the model stopped it, or a foreground mission ended early.
@@ -22,7 +22,7 @@ export type MissionStatus = 'scheduled' | 'running' | 'done' | 'stopped' | 'miss
  * - `owner`: the owner or the model stopped it.
  * - `away`: the owner left the device during small talk.
  * - `quiet`: the owner asked for quiet during a foreground mission.
- * - `target-closed`: the window of a commentary or a watch closed.
+ * - `target-closed`: the window of a screen talk, a commentary, or a watch closed.
  * - `condition`: the condition of a watch held, and the owner heard it.
  */
 export type MissionEndReason = 'time' | 'owner' | 'away' | 'quiet' | 'target-closed' | 'condition'
@@ -101,6 +101,23 @@ export interface CommentaryValues {
   readonly endsAt: number
 }
 
+/** A screen-talk request, as the model asks for it. */
+export interface ScreenTalkRequest {
+  /** The app of the window to see. Empty for the app in front. */
+  readonly app: string
+  /** How long the screen talk runs at most. */
+  readonly minutes: number
+}
+
+/** The stored values of a `screen-talk` instance. */
+export interface ScreenTalkValues {
+  /** The app of the window that the character sees during the talk. */
+  readonly app: string
+  readonly minutes: number
+  /** Epoch milliseconds. The screen talk ends at this time, if the window is still open. */
+  readonly endsAt: number
+}
+
 /** A watch request, as the model asks for it. */
 export interface WatchRequest {
   /** What to wait for, in the owner's words, for example "HP is below half". */
@@ -159,6 +176,15 @@ export interface CommentaryMission extends MissionBase {
   readonly values: CommentaryValues
 }
 
+/**
+ * A foreground mission: the character talks with the owner like small talk, and sees one window as one of the topics.
+ * Commentary reacts to what happens on the screen instead.
+ */
+export interface ScreenTalkMission extends MissionBase {
+  readonly template: 'screen-talk'
+  readonly values: ScreenTalkValues
+}
+
 /** A background mission: code checks one region of a window, and the character speaks once when the condition holds. */
 export interface WatchMission extends MissionBase {
   readonly template: 'watch'
@@ -166,13 +192,13 @@ export interface WatchMission extends MissionBase {
 }
 
 /** One mission that the model created from the owner's words. The template tells the shape of its values. */
-export type MissionInstance = ReminderMission | SmallTalkMission | CommentaryMission | WatchMission
+export type MissionInstance = ReminderMission | SmallTalkMission | ScreenTalkMission | CommentaryMission | WatchMission
 
-/** A mission that runs until an end rule, with a time limit: small talk, commentary, or a watch. */
-export type RunningMission = SmallTalkMission | CommentaryMission | WatchMission
+/** A mission that runs until an end rule, with a time limit: small talk, screen talk, commentary, or a watch. */
+export type RunningMission = SmallTalkMission | ScreenTalkMission | CommentaryMission | WatchMission
 
 /** A mission that runs in the foreground with a voice. One runs at a time. */
-export type ForegroundMission = SmallTalkMission | CommentaryMission
+export type ForegroundMission = SmallTalkMission | ScreenTalkMission | CommentaryMission
 
 /** A template as the mission tools describe it to the model. */
 export interface MissionTemplate {
@@ -196,8 +222,13 @@ export const MISSION_TEMPLATES: readonly MissionTemplate[] = [
     values: '{ "minutes": how long, 5-120, 30 when the owner names no time, "solo": true when the owner wants to just listen, otherwise false }',
   },
   {
+    name: 'screen-talk',
+    description: 'Talk with the owner while you see the window of one app, for example a game that the owner plays, when the owner asks to chat or talk while you see the screen. The screen is one topic among others, and you can talk about related or new things. You can search the web in it. It ends like a commentary.',
+    values: '{ "app": the app of the window to see, "" for the app in front, "minutes": 5-180, 60 when the owner names no time }',
+  },
+  {
     name: 'commentary',
-    description: 'Watch the window of one app, for example a game or a video, and comment on it in short lines, when the owner asks. You see the screen only while a commentary runs. When the owner asks for commentary and none runs, start one, also after an earlier one ended. It follows the next window of the app, for example the next match. It ends at its time limit, or when the owner asks to stop or for quiet. It also ends when no window of the app is open for 5 minutes.',
+    description: 'Watch the window of one app, for example a game or a video, and comment on what happens in short lines, when the owner asks for commentary or reactions. You see the screen only while a commentary or a screen talk runs. When the owner asks for commentary and none runs, start one, also after an earlier one ended. It follows the next window of the app, for example the next match. It ends at its time limit, or when the owner asks to stop or for quiet. It also ends when no window of the app is open for 5 minutes.',
     values: '{ "app": the app of the window to watch, "" for the app in front, "minutes": 5-180, 60 when the owner names no time }',
   },
   {
@@ -219,6 +250,13 @@ export const WATCH_MISSION_LIMITS = {
 
 /** Limits of commentary. The pace comes from the commentary mode of the initiative policy. */
 export const COMMENTARY_MISSION_LIMITS = {
+  minMinutes: 5,
+  maxMinutes: 180,
+  defaultMinutes: 60,
+} as const
+
+/** Limits of screen talk. Its pace is the pace of small talk. */
+export const SCREEN_TALK_LIMITS = {
   minMinutes: 5,
   maxMinutes: 180,
   defaultMinutes: 60,
@@ -418,7 +456,7 @@ export function createSmallTalk(input: { id: string, sessionId: string, request:
     return { ok: false, reason: `Small talk needs a whole number of minutes from ${minMinutes} to ${maxMinutes}.` }
   const running = activeForegroundMission(input.missions, input.now)
   if (running)
-    return { ok: false, reason: `${running.template === 'small-talk' ? 'Small talk' : 'Commentary'} already runs. Keep it, or stop it first.` }
+    return { ok: false, reason: alreadyRunsReason(running) }
   return {
     ok: true,
     mission: {
@@ -447,7 +485,7 @@ export function createCommentary(input: { id: string, sessionId: string, request
     return { ok: false, reason: 'No app to watch. Ask the owner which app, or ask the owner to bring it to the front.' }
   const running = activeForegroundMission(input.missions, input.now)
   if (running)
-    return { ok: false, reason: `${running.template === 'small-talk' ? 'Small talk' : 'Commentary'} already runs. Keep it, or stop it first.` }
+    return { ok: false, reason: alreadyRunsReason(running) }
   return {
     ok: true,
     mission: {
@@ -462,9 +500,48 @@ export function createCommentary(input: { id: string, sessionId: string, request
   }
 }
 
+/**
+ * Creates screen talk from the request that the model gave. An empty app takes the app in front. On a refusal, `reason`
+ * tells the model what to change. One foreground mission runs at a time.
+ *
+ * @example
+ * createScreenTalk({ id: 'a', sessionId: 's', request: { app: 'Game', minutes: 60 }, now: 0, missions: [] })
+ * // => { ok: true, mission: { template: 'screen-talk', values: { app: 'Game', minutes: 60, endsAt: 3600000 }, status: 'running', ... } }
+ */
+export function createScreenTalk(input: { id: string, sessionId: string, request: ScreenTalkRequest, appInFront?: string, now: number, missions: readonly MissionInstance[] }): { ok: true, mission: ScreenTalkMission } | { ok: false, reason: string } {
+  const { minutes } = input.request
+  const { minMinutes, maxMinutes } = SCREEN_TALK_LIMITS
+  if (!Number.isInteger(minutes) || minutes < minMinutes || minutes > maxMinutes)
+    return { ok: false, reason: `Screen talk needs a whole number of minutes from ${minMinutes} to ${maxMinutes}.` }
+  const app = input.request.app.trim() || input.appInFront?.trim() || ''
+  if (!app)
+    return { ok: false, reason: 'No app to see. Ask the owner which app, or ask the owner to bring it to the front.' }
+  const running = activeForegroundMission(input.missions, input.now)
+  if (running)
+    return { ok: false, reason: alreadyRunsReason(running) }
+  return {
+    ok: true,
+    mission: {
+      id: input.id,
+      template: 'screen-talk',
+      values: { app, minutes, endsAt: input.now + minutes * MINUTE_MS },
+      sessionId: input.sessionId,
+      status: 'running',
+      createdAt: input.now,
+      updatedAt: input.now,
+    },
+  }
+}
+
+/** The refusal of a second foreground mission. */
+function alreadyRunsReason(running: ForegroundMission) {
+  const names = { 'small-talk': 'Small talk', 'screen-talk': 'Screen talk', 'commentary': 'Commentary' } as const
+  return `${names[running.template]} already runs. Keep it, or stop it first.`
+}
+
 /** The foreground mission that runs at `now`. A mission past its time limit does not count, also before the runner ends it. */
 export function activeForegroundMission(missions: readonly MissionInstance[], now: number): ForegroundMission | undefined {
-  return missions.find((mission): mission is ForegroundMission => (mission.template === 'small-talk' || mission.template === 'commentary') && mission.status === 'running' && mission.values.endsAt > now)
+  return missions.find((mission): mission is ForegroundMission => (mission.template === 'small-talk' || mission.template === 'screen-talk' || mission.template === 'commentary') && mission.status === 'running' && mission.values.endsAt > now)
 }
 
 /**
@@ -521,6 +598,12 @@ export function watchNoticeText(mission: WatchMission, seen: string) {
 export function activeCommentary(missions: readonly MissionInstance[], now: number): CommentaryMission | undefined {
   const running = activeForegroundMission(missions, now)
   return running?.template === 'commentary' ? running : undefined
+}
+
+/** The screen talk that runs at `now`, if any. */
+export function activeScreenTalk(missions: readonly MissionInstance[], now: number): ScreenTalkMission | undefined {
+  const running = activeForegroundMission(missions, now)
+  return running?.template === 'screen-talk' ? running : undefined
 }
 
 /** The running missions whose time limit passed at `now`. The runner ends each one with the reason `time`. */

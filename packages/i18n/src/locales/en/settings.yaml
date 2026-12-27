@@ -1507,6 +1507,8 @@ pages:
         until: 'Until {time}'
       commentary:
         name: 'Commentary on {app}'
+      screen-talk:
+        name: 'Talk while seeing {app}'
       watch:
         name: 'Watch {app}: {condition}'
         last-seen: 'last check: {text}'

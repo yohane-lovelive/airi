@@ -4,11 +4,14 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
   activeCommentary,
+  activeForegroundMission,
+  activeScreenTalk,
   activeSmallTalk,
   activeWatch,
   collectDueMissions,
   createCommentary,
   createReminder,
+  createScreenTalk,
   createSmallTalk,
   createWatch,
   deliverReminder,
@@ -372,6 +375,53 @@ describe('commentary', () => {
       throw new Error(result.reason)
 
     expect(runningPastLimit([result.mission], NOW + 5 * MINUTE).map(mission => mission.id)).toEqual(['watch'])
+    expect(stopMission(result.mission, NOW, 'target-closed')).toMatchObject({ status: 'stopped', endReason: 'target-closed' })
+  })
+})
+
+describe('screen talk', () => {
+  function screenTalk(request: { app?: string, minutes?: number } = {}, missions: MissionInstance[] = []) {
+    return createScreenTalk({ id: 'talk', sessionId: 'session-1', request: { app: request.app ?? '', minutes: request.minutes ?? 60 }, appInFront: 'Game', now: NOW, missions })
+  }
+
+  it('sees the named app, or the app in front, until its time limit', () => {
+    expect(screenTalk({ app: 'Video Player' })).toMatchObject({ ok: true, mission: { template: 'screen-talk', status: 'running', values: { app: 'Video Player', minutes: 60, endsAt: NOW + HOUR } } })
+    expect(screenTalk()).toMatchObject({ ok: true, mission: { values: { app: 'Game' } } })
+  })
+
+  it('refuses without an app, outside 5 to 180 minutes, and beside another foreground mission', () => {
+    expect(createScreenTalk({ id: 't', sessionId: 's', request: { app: ' ', minutes: 60 }, now: NOW, missions: [] })).toEqual({ ok: false, reason: expect.stringContaining('No app to see') })
+    expect(screenTalk({ minutes: 4 }).ok).toBe(false)
+    expect(screenTalk({ minutes: 181 }).ok).toBe(false)
+    const commentary = createCommentary({ id: 'watch', sessionId: 's', request: { app: 'Game', minutes: 60 }, now: NOW, missions: [] })
+    if (!commentary.ok)
+      throw new Error(commentary.reason)
+    expect(screenTalk({}, [commentary.mission])).toEqual({ ok: false, reason: expect.stringContaining('Commentary already runs') })
+    const running = screenTalk()
+    if (!running.ok)
+      throw new Error(running.reason)
+    expect(createCommentary({ id: 'watch', sessionId: 's', request: { app: 'Game', minutes: 60 }, now: NOW, missions: [running.mission] })).toEqual({ ok: false, reason: expect.stringContaining('Screen talk already runs') })
+    expect(createSmallTalk({ id: 'small', sessionId: 's', request: { minutes: 30 }, now: NOW, missions: [running.mission] })).toEqual({ ok: false, reason: expect.stringContaining('Screen talk already runs') })
+  })
+
+  it('is the foreground mission, and neither commentary nor small talk', () => {
+    const result = screenTalk()
+    if (!result.ok)
+      throw new Error(result.reason)
+
+    expect(activeForegroundMission([result.mission], NOW)?.id).toBe('talk')
+    expect(activeScreenTalk([result.mission], NOW)?.id).toBe('talk')
+    expect(activeCommentary([result.mission], NOW)).toBeUndefined()
+    expect(activeSmallTalk([result.mission], NOW)).toBeUndefined()
+    expect(activeScreenTalk([result.mission], NOW + HOUR)).toBeUndefined()
+  })
+
+  it('ends at its time limit, and with the reason when its window closes', () => {
+    const result = screenTalk({ minutes: 5 })
+    if (!result.ok)
+      throw new Error(result.reason)
+
+    expect(runningPastLimit([result.mission], NOW + 5 * MINUTE).map(mission => mission.id)).toEqual(['talk'])
     expect(stopMission(result.mission, NOW, 'target-closed')).toMatchObject({ status: 'stopped', endReason: 'target-closed' })
   })
 })

@@ -174,6 +174,11 @@ export interface ChatOrchestratorSendOptions {
   providerConfig?: Record<string, unknown>
   /** Attachments appended to the user message content parts. */
   attachments?: ChatAttachment[]
+  /**
+   * The owner's screen for this request only, for example while a screen talk runs. It joins the last user turn as
+   * text and an image. History never stores it, so a frame of the screen stays off the disk.
+   */
+  screen?: { text: string, image: string }
   /** Tool definitions passed through to the LLM stream port. */
   tools?: StreamOptions['tools']
   onLocalToolStart?: StreamOptions['onLocalToolStart']
@@ -1290,6 +1295,11 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
           : '\n[Speak about this notice only if it fits now, or stay quiet.]'
         if (lastTurn?.type === 'user')
           lastTurn.content.push({ type: 'text', text: instruction })
+      }
+      if (options.screen) {
+        const lastTurn = context.turns.at(-1)
+        if (lastTurn?.type === 'user')
+          lastTurn.content.push({ type: 'tagged-text', tag: 'app-context', text: options.screen.text }, { type: 'image', url: options.screen.image })
       }
       if (systemPrompt?.trim())
         context.turns.unshift({ id: 'system-identity', type: 'system', authority: 'system', content: [{ type: 'text', text: systemPrompt }] })

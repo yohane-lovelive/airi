@@ -430,6 +430,7 @@ The built-in templates:
 | `commentary` | Owner request | Target window | Commentary mode | When no window of the target app is open for 5 minutes |
 | `watch` | A screen condition | Target window and region | `mustSpeak` | When the condition holds |
 | `small-talk` | Owner request, or a quiet owner nearby | None | Idle mode, more often | When the owner leaves, says stop, or at a time limit |
+| `screen-talk` | Owner request | Target window | Idle mode, as often as small talk. See [ADR 2026-12-21](2026-12-21-screen-talk-mission.md) | Like `commentary`, or at a time limit |
 | `greeting` | App start | None | Normal | After one run |
 | `welcome-back` | Owner input after time away | None | Normal | After one run |
 

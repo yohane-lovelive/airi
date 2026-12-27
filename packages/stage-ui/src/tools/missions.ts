@@ -1,4 +1,4 @@
-import type { CommentaryRequest, MissionInstance, ReminderRepeat, ReminderRequest, ReminderStart, SmallTalkRequest, WatchRequest } from '@proj-airi/core-agent'
+import type { CommentaryRequest, MissionInstance, ReminderRepeat, ReminderRequest, ReminderStart, ScreenTalkRequest, SmallTalkRequest, WatchRequest } from '@proj-airi/core-agent'
 import type { ExecutableTool, JSONSchema7 } from '@xsai/text'
 
 import { COMMENTARY_MISSION_LIMITS, formatTimePrefix, isMissionActive, MISSION_TEMPLATES, SMALL_TALK_LIMITS, WATCH_MISSION_LIMITS, WATCH_REGIONS } from '@proj-airi/core-agent'
@@ -29,9 +29,11 @@ const smallTalkValues = strictObject({
   minutes: pipe(number(), integer(), description(`How long the small talk runs, ${SMALL_TALK_LIMITS.minMinutes} to ${SMALL_TALK_LIMITS.maxMinutes} minutes. ${SMALL_TALK_LIMITS.defaultMinutes} when the owner names no time.`)),
   solo: pipe(boolean(), description('True when the owner wants to just listen, and you talk on your own like a radio host. Otherwise false.')),
 })
+// Screen talk takes the same values as commentary, so one shape serves both templates, and the template tells them apart.
+// Both have the same minutes, as `SCREEN_TALK_LIMITS` of core-agent says.
 const commentaryValues = strictObject({
-  app: pipe(string(), maxLength(120), description('The app of the window to watch, as the owner names it. An empty string for the app in front.')),
-  minutes: pipe(number(), integer(), description(`The longest time of the commentary, ${COMMENTARY_MISSION_LIMITS.minMinutes} to ${COMMENTARY_MISSION_LIMITS.maxMinutes} minutes. ${COMMENTARY_MISSION_LIMITS.defaultMinutes} when the owner names no time.`)),
+  app: pipe(string(), maxLength(120), description('The app of the window to watch or to see, as the owner names it. An empty string for the app in front.')),
+  minutes: pipe(number(), integer(), description(`The longest time of the commentary or the screen talk, ${COMMENTARY_MISSION_LIMITS.minMinutes} to ${COMMENTARY_MISSION_LIMITS.maxMinutes} minutes. ${COMMENTARY_MISSION_LIMITS.defaultMinutes} when the owner names no time.`)),
 })
 const watchValues = strictObject({
   condition: pipe(string(), minLength(1), maxLength(WATCH_MISSION_LIMITS.maxConditionLength), description('What to wait for, in the owner\'s words, for example "HP is below half".')),
@@ -41,16 +43,16 @@ const watchValues = strictObject({
 })
 const startParameters = strictObject({
   template: pipe(picklist(MISSION_TEMPLATES.map(template => template.name)), description('The mission template.')),
-  values: pipe(union([reminderValues, smallTalkValues, commentaryValues, watchValues]), description('The values of the template: the reminder, small-talk, commentary, or watch values.')),
+  values: pipe(union([reminderValues, smallTalkValues, commentaryValues, watchValues]), description('The values of the template: the reminder, small-talk, commentary or screen-talk, or watch values.')),
 })
 
-/** The template whose values have this shape. */
-function templateOfValues(values: object) {
+/** The templates whose values have this shape. Commentary and screen talk share one shape. */
+function templatesOfValues(values: object): readonly MissionInstance['template'][] {
   if ('text' in values)
-    return 'reminder'
+    return ['reminder']
   if ('condition' in values)
-    return 'watch'
-  return 'app' in values ? 'commentary' : 'small-talk'
+    return ['watch']
+  return 'app' in values ? ['commentary', 'screen-talk'] : ['small-talk']
 }
 const listParameters = strictObject({})
 const stopParameters = strictObject({ id: pipe(string(), minLength(1), description('The mission id, as the mission list shows it.')) })
@@ -61,6 +63,7 @@ interface CreateMissionToolsOptions {
   addReminder: (request: ReminderRequest) => Promise<{ ok: true, mission: MissionInstance } | { ok: false, reason: string }>
   addSmallTalk: (request: SmallTalkRequest) => Promise<{ ok: true, mission: MissionInstance } | { ok: false, reason: string }>
   addCommentary: (request: CommentaryRequest) => Promise<{ ok: true, mission: MissionInstance } | { ok: false, reason: string }>
+  addScreenTalk: (request: ScreenTalkRequest) => Promise<{ ok: true, mission: MissionInstance } | { ok: false, reason: string }>
   addWatch: (request: WatchRequest) => Promise<{ ok: true, mission: MissionInstance } | { ok: false, reason: string }>
   stop: (id: string) => Promise<boolean>
 }
@@ -96,6 +99,8 @@ function describeMission(mission: MissionInstance) {
     return `- ${mission.id}: small-talk${mission.values.solo ? ' (solo)' : ''}, until ${formatTimePrefix(mission.values.endsAt).trim()}`
   if (mission.template === 'commentary')
     return `- ${mission.id}: commentary on ${mission.values.app}, until ${formatTimePrefix(mission.values.endsAt).trim()} or until no window of the app is open for 5 minutes`
+  if (mission.template === 'screen-talk')
+    return `- ${mission.id}: screen talk while you see ${mission.values.app}, until ${formatTimePrefix(mission.values.endsAt).trim()} or until no window of the app is open for 5 minutes`
   if (mission.template === 'watch')
     return `- ${mission.id}: watch "${mission.values.condition}" in ${mission.values.app} (${mission.values.region}), until ${formatTimePrefix(mission.values.endsAt).trim()}`
   const repeat = describeRepeat(mission.values.repeat)
@@ -120,14 +125,14 @@ export async function createMissionTools(options: CreateMissionToolsOptions): Pr
         if (!parsed.success)
           return `Mission not started: ${summarize(parsed.issues)}`
         const { template, values } = parsed.output
-        if (templateOfValues(values) !== template)
+        if (!templatesOfValues(values).includes(template))
           return `Mission not started: the values do not match the template "${template}".`
         const result = 'text' in values
           ? await options.addReminder({ text: values.text, start: startOf(values.start), repeat: repeatOf(values.repeat) })
           : 'condition' in values
             ? await options.addWatch({ condition: values.condition, app: values.app, region: values.region, minutes: values.minutes })
             : 'app' in values
-              ? await options.addCommentary({ app: values.app, minutes: values.minutes })
+              ? await (template === 'screen-talk' ? options.addScreenTalk : options.addCommentary)({ app: values.app, minutes: values.minutes })
               : await options.addSmallTalk({ minutes: values.minutes, solo: values.solo })
         if (!result.ok)
           return `Mission not started: ${result.reason}`

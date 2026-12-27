@@ -1078,6 +1078,8 @@ pages:
         until: '{time} まで'
       commentary:
         name: '{app} の実況'
+      screen-talk:
+        name: '{app} を見ながら雑談'
       watch:
         name: '{app} の見張り: {condition}'
         last-seen: '前回の確認: {text}'

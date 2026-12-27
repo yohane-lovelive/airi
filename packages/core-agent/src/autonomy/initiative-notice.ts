@@ -78,6 +78,8 @@ export interface InitiativeNoticeContext {
   readonly smallTalkEndsAt?: number
   /** The small talk is solo talk: the owner only listens. */
   readonly solo?: boolean
+  /** The screen talk that the owner asked for: the app of the window that the character sees, and when the talk ends. */
+  readonly screenTalk?: { readonly app: string, readonly endsAt: number }
   /** The owner's screen, while screen perception runs. */
   readonly screen?: InitiativeScreenContext
   /** The screen history of the conversation. It goes with the screen only. */
@@ -106,6 +108,12 @@ export interface InitiativeNoticeContext {
  * a character name in 2, and no skill name. The words fit any game, so they name no game.
  */
 const COMMENTARY_FOCUS = '- What to talk about: what happens in the scene, not the numbers of a scoreboard. Pick one: what the character of the owner just did, a skill that someone used, how the two sides stand, or a choice of an item or an upgrade. React to it like a friend who watches, and do not give advice in every line. Say the score only when the lead changes.'
+
+/**
+ * The focus of screen talk. Commentary picks one event of the scene for each line, and screen talk does not. The owner
+ * asked for a talk while the character sees the screen, so the screen is one topic, and the talk can leave it.
+ */
+const SCREEN_TALK_FOCUS = 'The screen is one topic among others. You can react to it, ask the owner about it, share what you know about it, or talk about something related or new. Do not describe each change of the screen. Talk freely, and keep the talk going.'
 
 /** With the focus alone, the model made up names of characters that were not in the match. */
 const COMMENTARY_NAMES = '- Name a character or an item only when its name is written on the screen or the cast of the scene names it. Do not guess a character from a look. Without a sure name, say "an ally" or "an opponent". For a character of the cast, name the skill that it uses when you know that skill. A name in brackets in the cast is the player name of that person. Do not say the player name of another person.'
@@ -175,6 +183,8 @@ export function initiativeNoticeText(context: InitiativeNoticeContext): string {
       ? `- Mode: solo talk, like a radio host, for ${durationSince(context.now, context.smallTalkEndsAt)} more. The owner only listens. Keep talking on your own. Do not stay silent, ask the owner anything, or wait for an answer.`
       : `- Mode: small talk. The owner asked you to keep them company for ${durationSince(context.now, context.smallTalkEndsAt)} more. Talk freely, and keep the talk going.`)
   }
+  if (context.screenTalk)
+    lines.push(`- Mode: small talk while you see the owner's screen, ${context.screenTalk.app}, for ${durationSince(context.now, context.screenTalk.endsAt)} more. ${SCREEN_TALK_FOCUS}`)
   if (context.speechType)
     lines.push(`- Idea, only if it fits: ${SPEECH_TYPE_HINTS[context.speechType]}.`)
   if (context.speechType === 'recall' && context.recallMemory)

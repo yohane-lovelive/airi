@@ -1,6 +1,6 @@
-import type { CommentaryRequest, MissionInstance, ReminderRequest, SmallTalkRequest, WatchRequest } from '@proj-airi/core-agent'
+import type { CommentaryRequest, MissionInstance, ReminderRequest, ScreenTalkRequest, SmallTalkRequest, WatchRequest } from '@proj-airi/core-agent'
 
-import { createCommentary, createReminder, createSmallTalk, createWatch, formatLocalDateTime } from '@proj-airi/core-agent'
+import { createCommentary, createReminder, createScreenTalk, createSmallTalk, createWatch, formatLocalDateTime } from '@proj-airi/core-agent'
 import { describe, expect, it, vi } from 'vitest'
 
 import { createMissionTools, LIST_MISSIONS_TOOL_NAME, START_MISSION_TOOL_NAME, STOP_MISSION_TOOL_NAME } from './missions'
@@ -32,6 +32,12 @@ async function createHarness() {
       missions.push(result.mission)
     return result
   })
+  const addScreenTalk = vi.fn(async (request: ScreenTalkRequest) => {
+    const result = createScreenTalk({ id: `mission-${missions.length + 1}`, sessionId: 'session-1', request, appInFront: 'Game', now: Date.now(), missions })
+    if (result.ok)
+      missions.push(result.mission)
+    return result
+  })
   const addWatch = vi.fn(async (request: WatchRequest) => {
     const result = createWatch({ id: `mission-${missions.length + 1}`, sessionId: 'session-1', request, appInFront: 'Game', now: Date.now(), missions })
     if (result.ok)
@@ -39,9 +45,9 @@ async function createHarness() {
     return result
   })
   const stop = vi.fn(async (id: string) => missions.some(mission => mission.id === id))
-  const tools = await createMissionTools({ missions: () => missions, addReminder, addSmallTalk, addCommentary, addWatch, stop })
+  const tools = await createMissionTools({ missions: () => missions, addReminder, addSmallTalk, addCommentary, addScreenTalk, addWatch, stop })
   const run = (name: string, input: unknown) => tools.find(tool => tool.name === name)!.execute(input, { callId: 'call-1' })
-  return { missions, addReminder, addSmallTalk, addCommentary, addWatch, stop, run }
+  return { missions, addReminder, addSmallTalk, addCommentary, addScreenTalk, addWatch, stop, run }
 }
 
 describe('mission tools', () => {
@@ -143,9 +149,20 @@ describe('mission tools', () => {
     expect(await harness.run(START_MISSION_TOOL_NAME, { template: 'small-talk', values: { app: 'Game', minutes: 30 } })).toContain('do not match the template')
   })
 
+  it('starts screen talk with the values of commentary, and keeps it apart from commentary', async () => {
+    const harness = await createHarness()
+
+    const started = await harness.run(START_MISSION_TOOL_NAME, { template: 'screen-talk', values: { app: '', minutes: 60 } })
+
+    expect(harness.addScreenTalk).toHaveBeenCalledWith({ app: '', minutes: 60 })
+    expect(harness.addCommentary).not.toHaveBeenCalled()
+    expect(started).toContain('screen talk while you see Game')
+    expect(await harness.run(START_MISSION_TOOL_NAME, { template: 'commentary', values: { app: 'Game', minutes: 60 } })).toContain('Screen talk already runs')
+  })
+
   it('offers every value shape in the parameter schema', async () => {
     const harness = await createHarness()
-    const tools = await createMissionTools({ missions: () => harness.missions, addReminder: harness.addReminder, addSmallTalk: harness.addSmallTalk, addCommentary: harness.addCommentary, addWatch: harness.addWatch, stop: harness.stop })
+    const tools = await createMissionTools({ missions: () => harness.missions, addReminder: harness.addReminder, addSmallTalk: harness.addSmallTalk, addCommentary: harness.addCommentary, addScreenTalk: harness.addScreenTalk, addWatch: harness.addWatch, stop: harness.stop })
     const parameters = tools.find(tool => tool.name === START_MISSION_TOOL_NAME)!.inputSchema.schema
 
     expect(parameters).toMatchObject({ properties: { values: { anyOf: [

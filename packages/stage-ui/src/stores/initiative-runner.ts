@@ -86,6 +86,8 @@ function missionNote(mission: MissionInstance, change: 'started' | 'ended') {
       return `Mission ${change}: small talk (${mission.values.minutes} min)`
     case 'commentary':
       return `Mission ${change}: commentary on ${mission.values.app}`
+    case 'screen-talk':
+      return `Mission ${change}: screen talk while seeing ${mission.values.app}`
     case 'watch':
       return `Mission ${change}: watch "${mission.values.condition}" in ${mission.values.app}`
     case 'reminder':
@@ -230,14 +232,19 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
     return missions.enabled ? missions.commentaryAt(now) : undefined
   }
 
+  /** The screen talk that runs at `now`. Missions that are off run no screen talk. */
+  function screenTalkAt(now: number) {
+    return missions.enabled ? missions.screenTalkAt(now) : undefined
+  }
+
   /**
    * The options at `now`. The owner's temporary changes and the foreground missions end on their own, so each call
-   * reads them again. Commentary paces itself by the screen activity.
+   * reads them again. Commentary paces itself by the screen activity. Screen talk keeps the pace of small talk.
    */
   function optionsAt(now: number) {
     const commentary = commentaryAt(now)
     return resolveInitiativeOptions(initiative.settingsAt(now, {
-      smallTalk: Boolean(smallTalkAt(now)),
+      smallTalk: Boolean(smallTalkAt(now) || screenTalkAt(now)),
       solo: Boolean(smallTalkAt(now)?.values.solo),
       ...(commentary ? { commentaryActivity: perceptionRunner.activity() } : {}),
     }))
@@ -372,6 +379,7 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
     const rhythm = decision.trigger === 'greeting' || decision.trigger === 'welcome-back'
     const topics = rhythm ? undefined : await topicsOf(sessionId, time)
     const smallTalk = rhythm ? undefined : smallTalkAt(time.now)
+    const screenTalk = rhythm ? undefined : screenTalkAt(time.now)
     lastSeeds = topics?.seeds ?? []
     // Solo talk is not about the screen, so it spends no images and stays fast.
     const solo = Boolean(smallTalk?.values.solo)
@@ -387,7 +395,7 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       ? 'short'
       : drawLineLength({
           mode,
-          smallTalk: Boolean(smallTalk),
+          smallTalk: Boolean(smallTalk || screenTalk),
           solo,
           ...(mode === 'commentary' ? { activity: perceptionRunner.activity() } : {}),
           hasNotes: Boolean(screenTimeline?.notes.length),
@@ -404,8 +412,9 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       ...(awayMs !== undefined ? { awayMs } : {}),
       ...(smallTalk ? { smallTalkEndsAt: smallTalk.values.endsAt } : {}),
       ...(solo ? { solo } : {}),
-      // A turn with images of the screen cannot search. See `webSearchRefusalOf`.
-      ...(!rhythm && !screen && webSearch.configured && webSearch.autonomousSearchesLeft(time.now) > 0 ? { canSearch: true } : {}),
+      ...(screenTalk ? { screenTalk: { app: screenTalk.values.app, endsAt: screenTalk.values.endsAt } } : {}),
+      // A turn with images of the screen cannot search, except in a screen talk. See `webSearchRefusalOf`.
+      ...(!rhythm && (!screen || screenTalk) && webSearch.configured && webSearch.autonomousSearchesLeft(time.now) > 0 ? { canSearch: true } : {}),
       ...(screen ? { screen: screen.context } : {}),
       ...(screenTimeline ? { timeline: screenTimeline } : {}),
       // The owner's player names come from the memories, so the model can tell which character on the screen is the owner's.
@@ -684,21 +693,22 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       observe({ type: 'perceived', salience: event.salience * scale })
   })
 
-  // A commentary or a watch looks at the window of its app. The perception runner captures it, and its close ends the
-  // mission. A commentary wins over a watch, and the watch then waits until its app is in front.
+  // A commentary, a screen talk, or a watch looks at the window of its app. The perception runner captures it, and its
+  // close ends the mission. Only one commentary or screen talk runs, and it wins over a watch. The watch then waits
+  // until its app is in front.
   watch(() => {
     if (!missions.enabled)
       return undefined
-    const commentary = missions.active.find(mission => mission.template === 'commentary')
+    const foreground = missions.active.find(mission => mission.template === 'commentary' || mission.template === 'screen-talk')
     const watching = missions.active.find(mission => mission.template === 'watch')
-    if (commentary?.template === 'commentary')
-      return commentary.values.app
+    if (foreground?.template === 'commentary' || foreground?.template === 'screen-talk')
+      return foreground.values.app
     return watching?.template === 'watch' ? watching.values.app : undefined
   }, app => perceptionRunner.setTarget(app), { immediate: true })
   const stopTargetClosed = perceptionRunner.onTargetClosed((app) => {
     if (!leadership?.isLeader())
       return
-    const target = missions.active.find(mission => (mission.template === 'commentary' || mission.template === 'watch') && mission.values.app === app)
+    const target = missions.active.find(mission => (mission.template === 'commentary' || mission.template === 'screen-talk' || mission.template === 'watch') && mission.values.app === app)
     if (target)
       void missions.stop(target.id, 'target-closed').catch(error => console.warn('[initiative] Failed to end the mission of a closed window:', errorMessageFrom(error)))
   })

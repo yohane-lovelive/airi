@@ -141,6 +141,16 @@ describe('initiativeNoticeText', () => {
     expect(initiativeNoticeText(context())).toContain('in your own voice and habits')
   })
 
+  it('names screen talk with its app and time, keeps the screen one topic, and lets the talk leave it', () => {
+    const text = initiativeNoticeText(context({ screenTalk: { app: 'Game', endsAt: NOW + 40 * 60_000 } }))
+
+    expect(text).toContain('Mode: small talk while you see the owner\'s screen, Game, for 40 minutes more.')
+    expect(text).toContain('The screen is one topic among others.')
+    expect(text).toContain('A new topic can also come from what you like or do')
+    expect(text).not.toContain('What to talk about: what happens in the scene')
+    expect(initiativeNoticeText(context({ mode: 'commentary' }))).not.toContain('The screen is one topic among others.')
+  })
+
   it('asks solo talk to go on alone, without questions or a NEXT marker', () => {
     const text = initiativeNoticeText(context({ smallTalkEndsAt: NOW + 10 * 60_000, solo: true }))
 

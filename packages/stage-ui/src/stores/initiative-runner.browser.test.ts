@@ -15,6 +15,8 @@ import { usePerceptionStore } from './perception'
 
 const state = vi.hoisted(() => ({
   commentary: false,
+  screenTalk: false,
+  setTarget: vi.fn<(app: string | undefined) => void>(),
   frames: [] as CapturedFrame[],
   notify: vi.fn<(sessionId: string, notice: { source: string }, turnId: string) => Promise<'spoke' | 'silent'>>(),
   cancel: vi.fn(async () => {}),
@@ -30,15 +32,21 @@ vi.mock('./chat/session-store', async () => {
   const { ref } = await import('vue')
   return { useChatSessionStore: () => ({ activeSessionId: ref('session-1'), getSessionMessages: () => [], getSessionMessagesIfLoaded: () => [] }) }
 })
-vi.mock('./missions', () => ({
-  useMissionsStore: () => ({
-    enabled: true,
-    active: [],
-    missions: [],
-    smallTalkAt: () => undefined,
-    commentaryAt: () => state.commentary ? { template: 'commentary', values: { app: 'Game' } } : undefined,
-  }),
-}))
+vi.mock('./missions', () => {
+  const screenTalk = { id: 'talk', template: 'screen-talk', status: 'running', values: { app: 'Game', minutes: 60, endsAt: Number.MAX_SAFE_INTEGER } }
+  return {
+    useMissionsStore: () => ({
+      enabled: true,
+      get active() {
+        return state.screenTalk ? [screenTalk] : []
+      },
+      missions: [],
+      smallTalkAt: () => undefined,
+      commentaryAt: () => state.commentary ? { template: 'commentary', values: { app: 'Game' } } : undefined,
+      screenTalkAt: () => state.screenTalk ? screenTalk : undefined,
+    }),
+  }
+})
 vi.mock('./perception-runner', () => ({
   usePerceptionRunnerStore: () => ({
     running: () => state.commentary,
@@ -50,7 +58,7 @@ vi.mock('./perception-runner', () => ({
     events: () => [],
     onEvents: () => () => {},
     onTargetClosed: () => () => {},
-    setTarget: () => {},
+    setTarget: state.setTarget,
     recordRequestStart: () => {},
     recordOwnerMessage: () => {},
   }),
@@ -86,6 +94,8 @@ describe('useInitiativeRunnerStore with the switch for automatic responses', () 
 
   beforeEach(async () => {
     state.commentary = false
+    state.screenTalk = false
+    state.setTarget.mockClear()
     state.frames = []
     state.notify.mockReset()
     state.notify.mockResolvedValue('silent')
@@ -143,6 +153,31 @@ describe('useInitiativeRunnerStore with the switch for automatic responses', () 
 
     automaticResponse.enabled = true
     await expect.poll(() => runner.state?.budget.turns, { timeout: 5_000 }).toBe(1)
+  })
+
+  // Screen talk sees the window of its app the way a commentary does, so the capture takes that window.
+  it('captures the window of the app of a screen talk', () => {
+    state.screenTalk = true
+    useInitiativeRunnerStore()
+
+    expect(state.setTarget).toHaveBeenLastCalledWith('Game')
+  })
+
+  // The decision model looks at the screen for the cast of a commentary. Screen talk has no cast, so it pays for no looks.
+  it('asks the decision model nothing during a screen talk', async () => {
+    state.screenTalk = true
+    usePerceptionStore().enabled = true
+    const feed = setInterval(async () => {
+      state.frames = [await frame('#204060')]
+    }, 500)
+    try {
+      useInitiativeRunnerStore().initialize(runtime)
+      await wait(2 * SEVERAL_TICKS_MS)
+      expect(state.decide).not.toHaveBeenCalled()
+    }
+    finally {
+      clearInterval(feed)
+    }
   })
 
   it('asks the decision model about the screen only while the switch is on', async () => {
