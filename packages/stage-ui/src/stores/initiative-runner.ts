@@ -575,14 +575,21 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
     if (rhythm && decision.kind === 'turn')
       lastRhythm.value = { rhythm: rhythm.rhythm, at: time.now }
 
-    if (inspector.isWatched(time.now))
-      inspector.publish(initiativeReadout(next, currentHost, time, options), time.now, { awaySince: presence.value.awaySince, lastRhythm: lastRhythm.value }, topicReadout(sessionId, time))
+    // The turn starts before the readout, so an error of the readout cannot leave a decided turn without a start.
     if (decision.kind === 'turn') {
       preparingTurn = true
-      void runTurn(decision, sessionId, rhythm?.awayMs).finally(() => {
-        preparingTurn = false
-      })
+      void runTurn(decision, sessionId, rhythm?.awayMs)
+        .catch((error) => {
+          // The policy starts no other turn until this one ends. So a turn that stops before its model call also reports its end.
+          console.warn('[initiative] Failed to prepare an autonomous turn:', errorMessageFrom(error))
+          observe({ type: 'turn-finished', outcome: 'failed' })
+        })
+        .finally(() => {
+          preparingTurn = false
+        })
     }
+    if (inspector.isWatched(time.now))
+      inspector.publish(initiativeReadout(next, currentHost, time, options), time.now, { awaySince: presence.value.awaySince, lastRhythm: lastRhythm.value }, topicReadout(sessionId, time))
   }
 
   /** The current thread, the last seeds, and the variety of today's lines, for the inspector. */

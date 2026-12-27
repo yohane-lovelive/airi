@@ -136,6 +136,7 @@ The character can start to talk without an owner message. It is step 2 of [the a
 - Each second, the runner asks the policy. On a turn, a transient notice goes to the open conversation. History keeps only the reply.
 - The runner waits while the owner types or speaks, while speech plays, and while a chat turn runs.
 - When the owner types, speaks, or queues a message during a turn, the runner cancels the turn.
+- A turn that fails counts as a try, also when the error comes before the model call. The next turn waits for the refractory time.
 - Each chat input calls `useOwnerTypingReport()`. `stores/owner-typing.ts` carries typing to the leader in every window.
 - `libs/initiative/conversation.ts` reads the situation facts and the policy events from the stored messages.
 - Small talk: the mission tools start a `small-talk` mission when the owner asks, only while autonomous speech is on. While it runs, `settingsAt` of the initiative store gives the faster pace of small talk. The mission runner ends it at its time limit. The initiative runner ends it when the owner leaves, and the talk level tool ends it on a request for quiet.

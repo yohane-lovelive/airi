@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
   notify: vi.fn<(sessionId: string, notice: { source: string }, turnId: string) => Promise<'spoke' | 'silent'>>(),
   cancel: vi.fn(async () => {}),
   decide: vi.fn(async () => ({ probabilities: {} })),
+  sessionMessages: vi.fn<() => never[]>(() => []),
 }))
 
 // The chat store owns the model call, and the decision model is a second remote model. Both are the boundary here.
@@ -30,7 +31,7 @@ vi.mock('./chat', () => ({
 vi.mock('./decision-model', () => ({ useDecisionModelStore: () => ({ configured: true, decide: state.decide }) }))
 vi.mock('./chat/session-store', async () => {
   const { ref } = await import('vue')
-  return { useChatSessionStore: () => ({ activeSessionId: ref('session-1'), getSessionMessages: () => [], getSessionMessagesIfLoaded: () => [] }) }
+  return { useChatSessionStore: () => ({ activeSessionId: ref('session-1'), getSessionMessages: state.sessionMessages, getSessionMessagesIfLoaded: () => [] }) }
 })
 vi.mock('./missions', () => {
   const screenTalk = { id: 'talk', template: 'screen-talk', status: 'running', values: { app: 'Game', minutes: 60, endsAt: Number.MAX_SAFE_INTEGER } }
@@ -101,6 +102,8 @@ describe('useInitiativeRunnerStore with the switch for automatic responses', () 
     state.notify.mockResolvedValue('silent')
     state.cancel.mockClear()
     state.decide.mockClear()
+    state.sessionMessages.mockReset()
+    state.sessionMessages.mockReturnValue([])
     pinia = createPinia()
     runtime = createSyncedPiniaPlugin({ callTimeout: 1000, leadership: 'leader-only', namespace: `initiative:${crypto.randomUUID()}` })
     pinia.use(runtime.plugin)
@@ -153,6 +156,28 @@ describe('useInitiativeRunnerStore with the switch for automatic responses', () 
 
     automaticResponse.enabled = true
     await expect.poll(() => runner.state?.budget.turns, { timeout: 5_000 }).toBe(1)
+  })
+
+  // The policy starts no other turn until the pending one ends. An error before the model call left the turn pending, so
+  // the character stayed silent until the next app start.
+  it('starts a later turn after the preparation of a turn fails', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 26, 12) })
+    try {
+      state.sessionMessages.mockImplementationOnce(() => {
+        throw new Error('The stored messages are broken')
+      })
+      const runner = useInitiativeRunnerStore()
+      runner.initialize(runtime)
+      await expect.poll(() => runner.state?.budget.turns, { timeout: 5_000 }).toBe(1)
+      expect(state.notify).not.toHaveBeenCalled()
+
+      vi.setSystemTime(new Date(2026, 11, 26, 14))
+      await expect.poll(() => state.notify.mock.calls.length, { timeout: 5_000 }).toBe(1)
+      expect(runner.state?.budget.turns).toBe(2)
+    }
+    finally {
+      vi.useRealTimers()
+    }
   })
 
   // Screen talk sees the window of its app the way a commentary does, so the capture takes that window.
