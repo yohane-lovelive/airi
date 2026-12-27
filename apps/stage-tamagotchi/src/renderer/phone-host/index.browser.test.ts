@@ -4,7 +4,10 @@ import type { ChatHistoryItem } from '@proj-airi/stage-ui/types/chat'
 import type { PhoneChatLine, PhonePresence, PhoneScreen } from '../../shared/phone/live'
 
 import { defineInvoke, defineInvokeHandler } from '@moeru/eventa'
+import { encodeBase64 } from '@moeru/std/base64'
 import { useCompanionStore } from '@proj-airi/stage-ui/stores/companion'
+import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
+import { useOwnerTypingStore } from '@proj-airi/stage-ui/stores/owner-typing'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createApp } from 'vue'
@@ -13,7 +16,7 @@ import { createI18n } from 'vue-i18n'
 import { electronCompanionPutAway } from '../../shared/eventa/companion'
 import { phoneLineAttach, phoneLineClosed, phoneLineOpened, phoneLineReceived, phoneLineSend } from '../../shared/eventa/phone'
 import { hostApprovalDecide, hostApprovalList } from '../../shared/eventa/terminal-approval'
-import { phoneCallCharacter, phoneChatChanged, phoneDecideApproval, phonePresence, phoneScreenChanged, phoneSendMessage } from '../../shared/phone/live'
+import { phoneCallCharacter, phoneChatChanged, phoneDecideApproval, phoneHeard, phoneListen, phonePresence, phoneScreenChanged, phoneSendMessage, phoneVoiceBlock, phoneVoiceDropped, phoneVoiceSealed } from '../../shared/phone/live'
 import { initializePhoneHost } from './index'
 import { createLineContext } from './socket'
 
@@ -154,6 +157,87 @@ describe('phone host', () => {
     await expect(decide({ id: 'unknown', approved: true })).rejects.toThrow('no longer waits')
 
     expect(decided.mock.calls.map(([body]) => body)).toEqual([{ actionId: 'hermes', approved: true }, { actionId: 'desktop', approved: false }])
+  })
+
+  describe('the voice of the owner', () => {
+    /** Stands for the speech recognition. It writes one word for each block. The host made the store, which needs a component. */
+    function giveRecognition() {
+      const hearing = useHearingStore()
+      hearing.enabled = true
+      hearing.activeTranscriptionProvider = 'browser-web-speech-api'
+      onTestFinished(() => hearing.resetState())
+      const recording: { samples: number[], signal?: AbortSignal } = { samples: [] }
+      vi.spyOn(hearing, 'createTranscriber').mockReturnValue({
+        transcribe({ audio, signal }) {
+          recording.signal = signal
+          let revision = 0
+          const update = (final: boolean) => ({ type: 'update' as const, revision: ++revision, segments: [{ id: 'speech-0', revision, text: 'word '.repeat(recording.samples.length), tokens: [], final }] })
+          return new ReadableStream({
+            async start(output) {
+              signal.addEventListener('abort', () => output.error(signal.reason))
+              for await (const block of audio) {
+                recording.samples.push(block.channels[0]!.length)
+                output.enqueue(update(false))
+              }
+              output.enqueue(update(true))
+              output.enqueue({ type: 'complete', revision })
+              output.close()
+            },
+          })
+        },
+      })
+      return recording
+    }
+    const block = encodeBase64(new Uint8Array(3200))
+
+    it('becomes text while the owner speaks, and she stops and starts no talk meanwhile', async () => {
+      const { phone, screen } = await openPhone()
+      const recording = giveRecognition()
+      await expect.poll(() => screen()?.hears).toBe(true)
+      const heard: string[] = []
+      phone.on(phoneHeard, ({ body }) => void heard.push(body!.text))
+
+      const answer = defineInvoke(phone, phoneListen)({ id: 'recording' })
+      void phone.emit(phoneVoiceBlock, { id: 'recording', data: block })
+      void phone.emit(phoneVoiceBlock, { id: 'another', data: block })
+      await expect.poll(() => heard).toEqual(['word'])
+      expect(state.cancelTurn).toHaveBeenCalledWith({ sessionId: 'session-1', turnId: 'turn-1' })
+      expect(useOwnerTypingStore().typingUntil).toBeGreaterThan(Date.now())
+
+      void phone.emit(phoneVoiceBlock, { id: 'recording', data: block })
+      void phone.emit(phoneVoiceSealed, { id: 'recording' })
+      // No chat model cleans the text here, so it stays as the recognition wrote it.
+      expect(await answer).toEqual({ text: 'word word' })
+      expect(recording.samples).toEqual([1600, 1600])
+      // The page sends the text as a message. The recording alone adds none.
+      expect(state.submit).not.toHaveBeenCalled()
+    })
+
+    it('ends when the owner drops it, when a newer one starts, and when the phone leaves', async () => {
+      const { phone, close } = await openPhone()
+      const recording = giveRecognition()
+      const listen = defineInvoke(phone, phoneListen)
+
+      const dropped = listen({ id: 'first' })
+      void phone.emit(phoneVoiceDropped, { id: 'first' })
+      await expect(dropped).rejects.toThrow('dropped')
+
+      const replaced = listen({ id: 'second' })
+      // Nothing reaches a phone that left, so its call gets no answer.
+      void listen({ id: 'third' })
+      await expect(replaced).rejects.toThrow('newer recording')
+
+      expect(recording.signal?.aborted).toBe(false)
+      close()
+      expect(recording.signal?.aborted).toBe(true)
+    })
+
+    it('needs a speech recognition on the PC', async () => {
+      const { phone, screen } = await openPhone()
+      await expect.poll(() => screen()?.hears).toBe(false)
+      await expect(defineInvoke(phone, phoneListen)({ id: 'recording' })).rejects.toThrow('not set up')
+      expect(state.cancelTurn).not.toHaveBeenCalled()
+    })
   })
 
   it('refuses a message in another form, and puts her away when the phone calls her', async () => {

@@ -20,7 +20,7 @@ import { LOCAL_AGENT_ACTOR } from '../composables/use-trace'
 import { useVoiceDrafts } from '../composables/voice-drafts'
 import { useVoiceEndJudge } from '../composables/voice-end-judge'
 import { createVoiceInputTracer } from '../composables/voice-input-trace'
-import { useVoiceRephrase } from '../composables/voice-rephrase'
+import { useVoiceRephrase, VOICE_REPHRASE_TIMEOUT_MS } from '../composables/voice-rephrase'
 import { createSpeakerEvidencePlugin, NO_SPEAKER_CANDIDATES } from '../libs/voice/speaker-evidence-plugin'
 import { createSpeechOutputLevelPlugin } from '../libs/voice/speech-output-level-plugin'
 import { createVoiceActivityPlugin } from '../libs/voice/voice-activity-plugin'
@@ -41,9 +41,6 @@ import { useVoiceCaptureLeaseStore } from './voice-capture-lease'
 import { useVoiceMessagesStore } from './voice-messages'
 import { useVoiceprintStore } from './voiceprint'
 import { useWakeWordDetectionStore } from './wake-word-detection'
-
-/** The longest time a chat model rewrite can delay a voice submission. */
-const VOICE_REPHRASE_TIMEOUT_MS = 10_000
 
 /**
  * Silence that ends a speech input.

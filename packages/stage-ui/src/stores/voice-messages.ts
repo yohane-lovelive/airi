@@ -7,6 +7,7 @@ import { encodeBase64 } from '@moeru/std/base64'
 import { defineStore } from 'pinia'
 import { onScopeDispose, shallowRef, watch } from 'vue'
 
+import { readTranscript } from '../libs/audio/hearing-transcriber'
 import { VoiceMessage } from '../libs/voice/voice-message'
 import { getSpeechBusContext, voiceMessageCommand, voiceMessageDropped, voiceMessagesChanged, voiceRequestMessages } from '../services/speech/bus'
 import { useChatStore } from './chat'
@@ -49,23 +50,10 @@ export const useVoiceMessagesStore = defineStore('voice-messages', () => {
 
   /**
    * Transcribes a recording while it is captured, with the Hearing provider of this moment.
-   * Resolves with an empty string when the transcriber completed without speech, and with nothing when it did not complete.
+   * Resolves as {@link readTranscript} does.
    */
   async function transcribeRecording(audio: ReadableStream<PcmBlock>, signal: AbortSignal, onUpdate?: (text: string) => void) {
-    let text = ''
-    let completed = false
-    for await (const event of hearing.createTranscriber().transcribe({ audio, signal })) {
-      if (event.type === 'update') {
-        text = event.segments.map(segment => segment.text).join('')
-        const trimmed = text.trim()
-        if (trimmed)
-          onUpdate?.(trimmed)
-      }
-      else {
-        completed = true
-      }
-    }
-    return completed ? text.trim() : (text.trim() || undefined)
+    return readTranscript(hearing.createTranscriber().transcribe({ audio, signal }), onUpdate)
   }
 
   /** Returns false for a used ID, while another window holds a capture lease, and while the microphone is off. */

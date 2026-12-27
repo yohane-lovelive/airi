@@ -28,6 +28,8 @@ The normal mode can serve one page to the phones of the owner, through Tailscale
 The PC needs Tailscale with HTTPS certificates. The page has no mode for development. To try it on this PC, open the address of `phoneStartPairing` while HTTPS is off in Tailscale.
 The page continues the conversation of the PC in text and voice. It also starts, stops, and approves hermes tasks.
 The character shows in one place, on the PC or on the phone. The phone can call her when the PC shows her.
+The microphone button of the page records until the next tap. The PC writes the text with the speech recognition of Settings > Modules > Hearing, and the page sends it.
+The browser of the phone can add the page to the home screen. The page sends no notifications.
 The palette button of the page changes its theme color and its brightness. The choice stays on that phone.
 See the decision records for [the access](../../docs/ai/adr/2026-12-27-phone-access.md) and [the chat](../../docs/ai/adr/2026-12-27-phone-chat.md).
 

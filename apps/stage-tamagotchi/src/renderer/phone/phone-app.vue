@@ -24,6 +24,7 @@ import { phoneAnswerTask, phoneCallCharacter, phoneDecideApproval, phoneSendMess
 import { fetchCharacter, registerPhone, UnregisteredPhoneError } from './api'
 import { usePhoneLine } from './line'
 import { applyLook } from './look'
+import { usePhoneMicrophone } from './microphone'
 import { runningTaskStatuses } from './tasks'
 import { usePhoneThemeColor } from './theme'
 import { usePhoneVoice } from './voice'
@@ -51,6 +52,7 @@ const stageFailure = ref<string>()
 
 const voice = usePhoneVoice()
 const lineContext = shallowRef<LineContext>()
+const microphone = usePhoneMicrophone(lineContext)
 const stageReady = ref(false)
 const { status, screen, lines, connect, ask, typing } = usePhoneLine({
   presence: () => ({ sound: voice.unlocked.value, scene: stageReady.value }),
@@ -61,6 +63,7 @@ const { status, screen, lines, connect, ask, typing } = usePhoneLine({
   onDisconnect: () => {
     voice.stopAll()
     lineContext.value = undefined
+    microphone.cancel()
   },
 })
 
@@ -147,6 +150,12 @@ async function callCharacter() {
   finally {
     calling.value = false
   }
+}
+
+function listen() {
+  // Her voice ends at once, so the microphone does not hear it.
+  voice.stopAll()
+  return microphone.listen()
 }
 
 function stopReply() {
@@ -256,6 +265,9 @@ watch([stageReady, visibility], ([shown, visible]) => {
           :ready="status === 'open' && (screen?.chatReady ?? false)"
           :replying="screen?.replying ?? false"
           :thinking="screen?.thinking ?? false"
+          :hears="screen?.hears ?? false"
+          :microphone="microphone"
+          :listen="listen"
           :send="text => ask(phoneSendMessage, { text })"
           @stop="stopReply"
           @typing="typing"

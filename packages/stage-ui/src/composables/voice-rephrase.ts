@@ -6,6 +6,9 @@ import { getTraceSink, runInTraceSpan } from './use-trace'
 import { LOCAL_USER_ACTOR } from './voice-input-trace'
 import { useVoiceTextModel } from './voice-text-model'
 
+/** The longest time a chat model rewrite can delay a voice submission. */
+export const VOICE_REPHRASE_TIMEOUT_MS = 10_000
+
 /**
  * Rewrites voice transcript segments with the voice text model.
  *

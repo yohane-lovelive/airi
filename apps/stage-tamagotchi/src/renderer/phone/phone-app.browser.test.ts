@@ -13,7 +13,7 @@ import { createI18n } from 'vue-i18n'
 
 import PhoneApp from './phone-app.vue'
 
-import { PHONE_LINE_CLOSED, phoneAnswerTask, phoneCallCharacter, phoneChatChanged, phoneDecideApproval, phoneDraftChanged, phonePresence, phoneScreenChanged, phoneSendMessage, phoneStopReply, phoneStopTask } from '../../shared/phone/live'
+import { PHONE_LINE_CLOSED, PHONE_VOICE_RATE, phoneAnswerTask, phoneCallCharacter, phoneChatChanged, phoneDecideApproval, phoneDraftChanged, phoneHeard, phoneListen, phonePresence, phoneScreenChanged, phoneSendMessage, phoneStopReply, phoneStopTask, phoneVoiceBlock, phoneVoiceDropped, phoneVoiceSealed } from '../../shared/phone/live'
 import { createLineContext, defineLineHandler } from '../phone-host/socket'
 import { readLook } from './look'
 
@@ -34,7 +34,7 @@ const character: PhoneCharacterSource = {
   model: { id: 'model/1', name: 'ENE', format: 'pmx-zip' },
   look: { albedoGlow: 0.2, physicsEnabled: false },
 }
-const idle: PhoneScreen = { place: 'phone', characterName: 'ENE', modelId: 'model/1', chatReady: true, replying: false, thinking: false, tasks: [], approvals: [] }
+const idle: PhoneScreen = { place: 'phone', characterName: 'ENE', modelId: 'model/1', chatReady: true, hears: true, replying: false, thinking: false, tasks: [], approvals: [] }
 
 /** Stands for the window of AIRI at the other end of the line. */
 class FakeLine extends EventTarget {
@@ -49,11 +49,22 @@ class FakeLine extends EventTarget {
   readonly requests: unknown[] = []
   /** The next request fails with this message. */
   refusal?: string
+  /** The recording that the page sends now. */
+  recording?: { id: string, bytes: number, answer: (text: string) => void }
 
   constructor(readonly url: URL) {
     super()
     FakeLine.all.push(this)
     defineLineHandler(this.airi, phonePresence, () => {})
+    defineLineHandler(this.airi, phoneListen, ({ id }) => new Promise<{ text: string }>((resolve) => {
+      this.recording = { id, bytes: 0, answer: text => resolve({ text }) }
+    }))
+    this.airi.on(phoneVoiceBlock, ({ body }) => {
+      if (this.recording && body?.id === this.recording.id)
+        this.recording.bytes += atob(body.data).length
+    })
+    this.airi.on(phoneVoiceSealed, ({ body }) => void this.requests.push(['sealed', body?.id === this.recording?.id]))
+    this.airi.on(phoneVoiceDropped, ({ body }) => void this.requests.push(['dropped', body?.id === this.recording?.id]))
     for (const [name, event] of Object.entries({ send: phoneSendMessage, stop: phoneStopReply, call: phoneCallCharacter, stopTask: phoneStopTask, answer: phoneAnswerTask, decide: phoneDecideApproval })) {
       defineLineHandler(this.airi, event as typeof phoneSendMessage, (body) => {
         if (this.refusal)
@@ -233,8 +244,6 @@ describe('phone chat', () => {
   it('sends a message, and gives the text back when AIRI did not take it', async () => {
     const { screen, line } = await openChat()
     const field = screen.getByRole('textbox', { name: 'Message' })
-    await expect.element(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
-
     await field.fill('Hello')
     await screen.getByRole('button', { name: 'Send' }).click()
     await expect.poll(() => line.requests).toEqual([['send', { text: 'Hello' }]])
@@ -252,6 +261,78 @@ describe('phone chat', () => {
 
     await screen.getByRole('button', { name: 'Stop the reply' }).click()
     await expect.poll(() => line.requests.map(request => (request as [string])[0])).toEqual(['stop'])
+  })
+})
+
+describe('speaking on the phone', () => {
+  /** A phone with a microphone that hears a tone. */
+  function giveMicrophone() {
+    let track: MediaStreamTrack | undefined
+    const open = vi.spyOn(navigator.mediaDevices, 'getUserMedia').mockImplementation(async () => {
+      const context = new AudioContext()
+      onTestFinished(() => context.close())
+      const tone = new OscillatorNode(context)
+      const output = context.createMediaStreamDestination()
+      tone.connect(output)
+      tone.start()
+      track = output.stream.getAudioTracks()[0]
+      return output.stream
+    })
+    return { open, track: () => track }
+  }
+
+  it('sends the voice while the owner speaks, shows what AIRI heard, and sends the text as a message', async () => {
+    const { screen, line } = await openChat()
+    const { track } = giveMicrophone()
+    await screen.getByRole('button', { name: 'Speak' }).click()
+    await expect.element(screen.getByText('Listening…')).toBeVisible()
+
+    // Two bytes for each sample, so this is 0.3 seconds.
+    await expect.poll(() => line.recording?.bytes).toBeGreaterThan(PHONE_VOICE_RATE * 2 * 0.3)
+    void line.airi.emit(phoneHeard, { id: line.recording!.id, text: 'Good' })
+    await expect.element(screen.getByText('Good', { exact: true })).toBeVisible()
+
+    await screen.getByRole('button', { name: 'Finish and send' }).click()
+    await expect.poll(() => line.requests).toEqual([['sealed', true]])
+    expect(track()?.readyState).toBe('ended')
+    line.recording!.answer('Good morning')
+    await expect.poll(() => line.requests).toEqual([['sealed', true], ['send', { text: 'Good morning' }]])
+    await expect.element(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('')
+  })
+
+  it('sends nothing after a cancel, and turns the microphone off', async () => {
+    const { screen, line } = await openChat()
+    const { track } = giveMicrophone()
+    await screen.getByRole('button', { name: 'Speak' }).click()
+    await expect.poll(() => line.recording?.bytes).toBeGreaterThan(0)
+
+    await screen.getByRole('button', { name: 'Drop the recording' }).click()
+    await expect.element(screen.getByRole('textbox', { name: 'Message' })).toBeVisible()
+    await expect.poll(() => track()?.readyState).toBe('ended')
+    line.recording!.answer('Never mind')
+    await expect.poll(() => line.requests).toContainEqual(['dropped', true])
+    expect(line.requests).not.toContainEqual(expect.arrayContaining(['send']))
+    expect(screen.getByRole('alert').query()).toBeNull()
+  })
+
+  it('tells why no message went', async () => {
+    const { screen, line } = await openChat()
+    const { open } = giveMicrophone()
+    await screen.getByRole('button', { name: 'Speak' }).click()
+    await expect.poll(() => line.recording?.bytes).toBeGreaterThan(0)
+    await screen.getByRole('button', { name: 'Finish and send' }).click()
+    line.recording!.answer('')
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('AIRI heard no speech')
+
+    open.mockRejectedValueOnce(new DOMException('Permission denied', 'NotAllowedError'))
+    await screen.getByRole('button', { name: 'Speak' }).click()
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Allow it in the site settings')
+
+    open.mockClear()
+    line.show({ hears: false })
+    await screen.getByRole('button', { name: 'Speak' }).click()
+    await expect.element(screen.getByRole('alert')).toHaveTextContent('Settings > Modules > Hearing')
+    expect(open).not.toHaveBeenCalled()
   })
 })
 

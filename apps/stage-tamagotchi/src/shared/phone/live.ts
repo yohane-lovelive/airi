@@ -44,6 +44,10 @@ export const phoneTaskSchema = object({ id: idSchema })
 export const phoneAnswerSchema = object({ id: idSchema, answer: pipe(string(), trim(), minLength(1), maxLength(4000)) })
 export const phoneDecisionSchema = object({ id: idSchema, approved: boolean() })
 export const phoneClipStateSchema = object({ id: idSchema })
+/** The phone sends the voice of the owner as mono samples at this rate. Speech recognition needs no higher one. */
+export const PHONE_VOICE_RATE = 16_000
+export const phoneRecordingSchema = object({ id: idSchema })
+export const phoneVoiceBlockSchema = object({ id: idSchema, data: pipe(string(), minLength(1), maxLength(64_000)) })
 export const phoneClipEndSchema = object({ id: idSchema, throughMs: pipe(number(), minValue(0)), error: optional(pipe(string(), maxLength(500))) })
 
 export interface PhoneChatLine {
@@ -75,6 +79,8 @@ export interface PhoneScreen {
   modelId?: string
   /** The chat can take a message. */
   chatReady: boolean
+  /** The PC has a speech recognition that works, so the owner can speak on the phone. */
+  hears: boolean
   /** A reply runs or plays, and the owner can stop it. */
   replying: boolean
   thinking: boolean
@@ -101,8 +107,16 @@ export const phoneAnswerTask = defineInvokeEventa<void, InferOutput<typeof phone
 export const phoneDecideApproval = defineInvokeEventa<void, InferOutput<typeof phoneDecisionSchema>>('eventa:invoke:phone-line:decide-approval')
 export const phoneClipStarted = defineEventa<InferOutput<typeof phoneClipStateSchema>>('eventa:event:phone-line:clip-started')
 export const phoneClipEnded = defineEventa<InferOutput<typeof phoneClipEndSchema>>('eventa:event:phone-line:clip-ended')
+/** The owner speaks. The answer comes after `phoneVoiceSealed`, and it is empty when AIRI heard no speech. */
+export const phoneListen = defineInvokeEventa<{ text: string }, InferOutput<typeof phoneRecordingSchema>>('eventa:invoke:phone-line:listen')
+/** Mono samples as signed 16-bit integers, in base64. */
+export const phoneVoiceBlock = defineEventa<InferOutput<typeof phoneVoiceBlockSchema>>('eventa:event:phone-line:voice-block')
+export const phoneVoiceSealed = defineEventa<InferOutput<typeof phoneRecordingSchema>>('eventa:event:phone-line:voice-sealed')
+export const phoneVoiceDropped = defineEventa<InferOutput<typeof phoneRecordingSchema>>('eventa:event:phone-line:voice-dropped')
 
 // AIRI tells the phone.
+/** What the speech recognition heard until now. */
+export const phoneHeard = defineEventa<{ id: string, text: string }>('eventa:event:phone-line:heard')
 export const phoneScreenChanged = defineEventa<PhoneScreen>('eventa:event:phone-line:screen')
 /** The stored lines of the conversation that the PC shows, the oldest first. */
 export const phoneChatChanged = defineEventa<{ lines: PhoneChatLine[] }>('eventa:event:phone-line:chat')

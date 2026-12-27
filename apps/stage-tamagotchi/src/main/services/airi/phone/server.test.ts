@@ -26,6 +26,7 @@ beforeEach(async () => {
   await writeFile(join(root, 'phone.html'), '<title>phone</title>')
   await writeFile(join(root, 'index.html'), '<title>desktop</title>')
   await writeFile(join(root, 'assets', 'phone.js'), 'export {}')
+  await writeFile(join(root, 'assets', 'manifest.webmanifest'), '{}')
   stored = []
   devices = new PhoneDevices({ load: () => stored, save: next => stored = next })
   app = createPhoneApp({
@@ -62,6 +63,7 @@ describe('phone entry', () => {
   it('serves the page for phones and its assets, and no other page of the app', async () => {
     expect(await (await request('/')).text()).toBe('<title>phone</title>')
     expect((await request('/assets/phone.js')).status).toBe(200)
+    expect((await request('/assets/manifest.webmanifest')).headers.get('content-type')).toContain('application/manifest+json')
     expect((await request('/index.html')).status).toBe(404)
     expect((await request('/assets/..%2Findex.html')).status).toBe(404)
   })

@@ -11,6 +11,7 @@ import { useChatSessionStore } from '@proj-airi/stage-ui/stores/chat/session-sto
 import { useChatStreamStore } from '@proj-airi/stage-ui/stores/chat/stream-store'
 import { useCompanionStore } from '@proj-airi/stage-ui/stores/companion'
 import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
+import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { useHermesAgentStore } from '@proj-airi/stage-ui/stores/modules/hermes-agent'
 import { useOwnerTypingStore } from '@proj-airi/stage-ui/stores/owner-typing'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
@@ -29,6 +30,7 @@ import { phoneAnswerSchema, phoneAnswerTask, phoneCallCharacter, phoneChatChange
 import { artistryToolReferences } from '../stores/tools'
 import { usePhoneApprovals } from './approvals'
 import { phoneChatLine, phoneChatLines } from './chat'
+import { usePhoneListener } from './listener'
 import { PhoneScene } from './scene'
 import { defineLineHandler } from './socket'
 import { PhoneSpeaker } from './speaker'
@@ -55,10 +57,12 @@ export function usePhoneSessions(app: ReturnType<typeof useElectronEventaContext
   const chatStream = useChatStreamStore()
   const companion = useCompanionStore()
   const cards = useAiriCardStore()
+  const hearing = useHearingStore()
   const hermes = useHermesAgentStore()
   const ownerTyping = useOwnerTypingStore()
   const settings = useSettings()
   const voice = useVoiceStore()
+  const listen = usePhoneListener()
 
   return function serve(line: LineContext, onTouch: (at: number) => void) {
     // --- Her body and voice on the phone
@@ -120,6 +124,7 @@ export function usePhoneSessions(app: ReturnType<typeof useElectronEventaContext
       characterName: cards.activeCard?.name?.trim() ?? '',
       modelId: settings.stageModelSelectedDisplayModel?.id,
       chatReady: chat.activeChatReady && !chat.activeChatArchived,
+      hears: hearing.configured,
       replying: replying.value,
       thinking: chat.sending,
       tasks: tasks.value,
@@ -154,6 +159,12 @@ export function usePhoneSessions(app: ReturnType<typeof useElectronEventaContext
       // A new message ends the reply before it, as in the chat of the PC.
       await stopReply(sessionId)
       await chat.submit({ sessionId, messageId, text, tools: artistryToolReferences })
+    })
+    listen(line, {
+      sessionId: () => chatSession.activeSessionId,
+      onStart: () => void stopReply(chatSession.activeSessionId).catch(error => console.warn('[phone] The reply did not stop:', error)),
+      // She starts no small talk while the owner speaks.
+      onSpeaking: () => ownerTyping.report(),
     })
     defineLineHandler(line, phoneStopReply, () => stopReply(chatSession.activeSessionId))
     defineLineHandler(line, phoneCallCharacter, () => defineInvoke(app, electronCompanionPutAway)())

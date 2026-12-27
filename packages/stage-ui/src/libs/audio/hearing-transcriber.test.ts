@@ -1,3 +1,4 @@
+import type { TranscriptionEvent } from '@proj-airi/core-agent'
 import type { PcmBlock } from '@proj-airi/pipelines-audio'
 import type { TraceRecord } from '@proj-airi/trace-kit'
 
@@ -10,7 +11,7 @@ import { VoiceIdKeys, VoiceNames } from '@proj-airi/trace-kit/voice'
 import { expect, it, vi } from 'vitest'
 
 import { configureTraceTransport } from '../../composables/use-trace'
-import { createHearingTranscriber } from './hearing-transcriber'
+import { createHearingTranscriber, readTranscript } from './hearing-transcriber'
 
 it('streams provider updates before capture ends and preserves the final response after normal finish', async () => {
   const frames = createPushStream<PcmBlock>()
@@ -135,4 +136,22 @@ it('records speech recognition with the IDs that the caller names', async () => 
   expect(recognition.ids).toEqual({ [VoiceIdKeys.Conversation]: 'alice', [VoiceIdKeys.Turn]: 'turn-1' })
   const end = recorded.find(record => record.type === 'span.end')
   expect(end?.type === 'span.end' && end.status).toBe('error')
+})
+
+it('reads a transcription to its end, and tells silence from a transcription that did not complete', async () => {
+  const update = (text: string) => ({ type: 'update' as const, revision: 1, segments: [{ id: 'speech-0', revision: 1, text, tokens: [], final: true }] })
+  const complete = { type: 'complete' as const, revision: 1 }
+  const streamOf = (events: TranscriptionEvent[]) => new ReadableStream<TranscriptionEvent>({
+    start(output) {
+      events.forEach(event => output.enqueue(event))
+      output.close()
+    },
+  })
+  const updates: string[] = []
+
+  expect(await readTranscript(streamOf([update(' '), update('Good '), update('Good morning '), complete]), text => updates.push(text))).toBe('Good morning')
+  expect(updates).toEqual(['Good', 'Good morning'])
+  expect(await readTranscript(streamOf([complete]))).toBe('')
+  expect(await readTranscript(streamOf([update('Good')]))).toBe('Good')
+  expect(await readTranscript(streamOf([update(' ')]))).toBeUndefined()
 })

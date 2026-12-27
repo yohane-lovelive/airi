@@ -212,6 +212,7 @@ export function createStaticAssetService(options: {
 const staticAssetMimeTypeOverrides: Record<string, string> = {
   '.mjs': 'text/javascript',
   '.wasm': 'application/wasm',
+  '.webmanifest': 'application/manifest+json',
   '.avif': 'image/avif',
   '.heic': 'image/heic',
   '.heif': 'image/heif',

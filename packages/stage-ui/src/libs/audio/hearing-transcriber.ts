@@ -11,6 +11,27 @@ import { VoiceAttributes, VoiceNames, VoiceTracks } from '@proj-airi/trace-kit/v
 import { getTraceSink } from '../../composables/use-trace'
 import { LOCAL_USER_ACTOR } from '../../composables/voice-input-trace'
 
+/**
+ * Reads a transcription to its end, and reports each text that is not empty.
+ *
+ * Returns an empty string when the transcriber completed without speech, and nothing when it did not complete.
+ */
+export async function readTranscript(events: ReadableStream<TranscriptionEvent>, onUpdate?: (text: string) => void): Promise<string | undefined> {
+  let text = ''
+  let completed = false
+  for await (const event of events) {
+    if (event.type === 'update') {
+      text = event.segments.map(segment => segment.text).join('').trim()
+      if (text)
+        onUpdate?.(text)
+    }
+    else {
+      completed = true
+    }
+  }
+  return completed ? text : (text || undefined)
+}
+
 export interface HearingTranscriberTraceOptions {
   /**
    * The domain IDs of what each recognition transcribes, for example a voice input or the turn of a voice message.

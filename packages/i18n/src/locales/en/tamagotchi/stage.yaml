@@ -504,6 +504,16 @@ phone:
     send: Send
     stop: Stop the reply
     failed: 'The message did not go. {message}'
+    voice:
+      start: Speak
+      cancel: Drop the recording
+      finish: Finish and send
+      listening: Listening…
+      writing: Writing down what you said…
+      nothing: AIRI heard no speech. Speak again.
+      denied: The page cannot use the microphone. Allow it in the site settings of your browser.
+      failed: 'Your speech did not turn into text: {message}'
+      not-set-up: To speak here, set up speech recognition on the PC in Settings > Modules > Hearing.
   requests:
     hermes: Allow hermes to do this?
     command: AIRI wants to run a command

@@ -46,6 +46,19 @@ The main window of the desktop app keeps the chat, the voice, the memory, and th
 - A clip ends when the phone goes out of reach. A reply never waits for a phone that is gone.
 - A browser allows sound only after a tap. The page asks for one tap.
 
+### The voice of the owner
+
+- The owner taps the microphone button, speaks, and taps again to send. A second button drops the recording.
+- The phone sends mono samples with 16 bits and 16 kHz while the owner speaks. Some speech recognitions take only live samples, and none needs a file of the phone.
+- The window writes the text with the speech recognition of Settings > Modules > Hearing. The phone gets no key of a provider.
+- The text goes through the same cleaning as the voice input of the PC. The page then sends it as a message, and the window stores no recording.
+- She stops when the owner starts to speak, and she starts no small talk meanwhile.
+- The recording ends without a text when the page hides or the line closes.
+
+### The page on the home screen
+
+The page has a web app manifest. The browser of the phone can keep it on the home screen, and it opens without the address bar.
+
 ### The look of the page
 
 - The owner chooses a theme color and a brightness on the phone. The phone keeps the choice, and the PC keeps its own theme.
@@ -64,6 +77,9 @@ The main window of the desktop app keeps the chat, the voice, the memory, and th
 - **The whole AIRI web app on the phone.** It has its own chat, memory, and keys. Two apps then have to agree about one conversation.
 - **The synchronized Pinia stores of the desktop windows.** They hold the settings and the keys, and a phone must not get them.
 - **The server channel of `packages/server-runtime`.** Plugins and services use it with wide rights. A phone needs a few named requests.
+- **The voice input of the PC for the voice of the phone.** It belongs to the microphone of the PC, with its switch, its wake words, and its listening. The phone needs only the text.
+- **The speech recognition of the browser on the phone.** It sends the voice to the maker of the browser, and the owner then has two recognitions to set up.
+- **Notifications through Web Push.** The owner decided on 2026-12-27 that the phone needs none.
 - **WebRTC for the voice.** It handles a bad connection better. It needs more parts, and a clip already starts within the delay of the line.
 
 ## Consequences
@@ -72,7 +88,7 @@ The main window of the desktop app keeps the chat, the voice, the memory, and th
 - The phone shows the last 60 messages. Older messages and other conversations stay on the PC.
 - A model of another kind than MMD gets text and voice, without 3D.
 - The Unity room and its cloth stay on the PC.
-- A later step adds notifications and the microphone.
+- The phone gets no notification. The owner opens the page to see a finished task or an open question.
 
 ## Test plan
 
@@ -80,5 +96,7 @@ The main window of the desktop app keeps the chat, the voice, the memory, and th
 - `apps/stage-tamagotchi/src/renderer/phone-host`: the speaker, the chat lines, and the session with a stand-in for the phone.
 - The browser tests of the phone page, with a stand-in for AIRI, and of the voice with a real audio context.
 - `companion`, `chat.contract`, and `initiative-runner` of `packages/stage-ui`.
+- `readTranscript` of `packages/stage-ui/src/libs/audio`.
+- Live check: a phone-sized browser with a fake microphone speaks on the built page, with the security headers of the server.
 - Live check: a phone-sized browser on the PC talks, calls her, and gives work to a test copy of hermes.
 - Live check on a real phone through Tailscale.
