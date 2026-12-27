@@ -16,6 +16,7 @@ import PhoneChat from './phone-chat.vue'
 import PhoneRequests from './phone-requests.vue'
 import PhoneStage from './phone-stage.vue'
 import PhoneTasks from './phone-tasks.vue'
+import PhoneTheme from './phone-theme.vue'
 import SmoothnessCard from './smoothness-card.vue'
 
 import { PHONE_REGISTER_HASH } from '../../shared/phone'
@@ -24,6 +25,7 @@ import { fetchCharacter, registerPhone, UnregisteredPhoneError } from './api'
 import { usePhoneLine } from './line'
 import { applyLook } from './look'
 import { runningTaskStatuses } from './tasks'
+import { usePhoneThemeColor } from './theme'
 import { usePhoneVoice } from './voice'
 
 const mmdFormats = ['pmx-zip', 'pmx-directory', 'pmd']
@@ -31,8 +33,10 @@ const mmdFormats = ['pmx-zip', 'pmx-directory', 'pmd']
 const { t } = useI18n()
 const KEY = 'tamagotchi.stage.phone'
 const mmd = useMMD()
-// It gives the page the light or dark colors of the phone.
-useTheme()
+// The page has the light or dark colors of the phone until the owner chooses one.
+const { themeMode } = useTheme()
+const themeColor = usePhoneThemeColor()
+const themeOpen = ref(false)
 const visibility = useDocumentVisibility()
 
 type State
@@ -176,15 +180,15 @@ watch([stageReady, visibility], ([shown, visible]) => {
 </script>
 
 <template>
-  <main :class="['relative h-dvh w-full overflow-hidden', 'bg-neutral-100 dark:bg-neutral-950']">
+  <main :class="['relative h-dvh w-full overflow-hidden', 'backdrop']">
     <section v-if="!character || status === 'taken'" :class="['mx-auto h-full max-w-sm px-6', 'flex flex-col items-center justify-center gap-4', 'text-center text-neutral-800 dark:text-neutral-100']">
       <p role="status" :class="['m-0', 'text-base font-medium']">
         {{ t(`${KEY}.states.${character ? 'taken' : state.name}.title`) }}
       </p>
-      <p v-if="character || state.name !== 'connecting'" :class="['m-0', 'text-sm text-neutral-500 dark:text-neutral-400']">
+      <p v-if="character || state.name !== 'connecting'" :class="['m-0', 'text-sm text-neutral-700 dark:text-neutral-200']">
         {{ t(`${KEY}.states.${character ? 'taken' : state.name}.description`) }}
       </p>
-      <p v-if="state.name === 'failed' && state.message" :class="['m-0', 'break-words text-xs text-neutral-500 dark:text-neutral-400']">
+      <p v-if="state.name === 'failed' && state.message" :class="['m-0', 'break-words text-xs text-neutral-700 dark:text-neutral-200']">
         {{ state.message }}
       </p>
       <Button v-if="character" color="primary" variant="primary" @click="connect">
@@ -223,6 +227,7 @@ watch([stageReady, visibility], ([shown, visible]) => {
           <Button icon="i-solar:checklist-minimalistic-outline" :class="['min-h-11']" :aria-label="t(`${KEY}.tasks.open`, { count: runningTasks })" @click="tasksOpen = true">
             <span v-if="runningTasks > 0" :class="['tabular-nums']">{{ runningTasks }}</span>
           </Button>
+          <Button icon="i-solar:palette-2-outline" :class="['min-h-11']" :aria-label="t(`${KEY}.theme.open`)" @click="themeOpen = true" />
         </header>
         <p v-if="notice" role="status" :class="['mx-3 mt-2 mb-0 w-fit self-center rounded-full px-4 py-1.5', 'bg-white/85 backdrop-blur-md dark:bg-neutral-900/85', 'text-center text-xs text-neutral-700 dark:text-neutral-200']">
           {{ notice }}
@@ -263,6 +268,24 @@ watch([stageReady, visibility], ([shown, visible]) => {
           <SmoothnessCard v-if="stageReady" />
         </div>
       </BottomDrawer>
+      <!-- The page stays undimmed, so the owner sees the real colors while choosing. -->
+      <BottomDrawer v-model="themeOpen" :title="t(`${KEY}.theme.title`)" :overlay-dim="false">
+        <PhoneTheme v-model:color="themeColor" v-model:brightness="themeMode" />
+      </BottomDrawer>
     </template>
   </main>
 </template>
+
+<style scoped>
+/* A light spot behind her keeps black clothes and dark hair apart from a dark page. The palette has no color that calm. */
+.backdrop {
+  --backdrop-near: oklch(0.97 calc(0.02 * var(--chromatic-sat, 1)) var(--chromatic-hue));
+  --backdrop-far: oklch(0.86 calc(0.05 * var(--chromatic-sat, 1)) var(--chromatic-hue));
+  background: radial-gradient(120% 70% at 50% 35%, var(--backdrop-near), var(--backdrop-far));
+}
+
+.dark .backdrop {
+  --backdrop-near: oklch(0.5 calc(0.07 * var(--chromatic-sat, 1)) var(--chromatic-hue));
+  --backdrop-far: oklch(0.24 calc(0.04 * var(--chromatic-sat, 1)) var(--chromatic-hue));
+}
+</style>

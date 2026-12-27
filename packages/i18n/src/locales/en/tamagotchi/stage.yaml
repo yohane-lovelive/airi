@@ -522,6 +522,24 @@ phone:
     step: 'Now: {step}'
     confirm-stop: Stop the task
     keep: Go on
+  theme:
+    title: Look
+    open: Change the look
+    color: Theme color
+    colors:
+      gray: Gray
+      blue: Blue
+      purple: Purple
+      pink: Pink
+      red: Red
+      orange: Orange
+      green: Green
+      teal: Teal
+    brightness: Brightness
+    brightness-options:
+      auto: Auto
+      light: Light
+      dark: Dark
   smoothness:
     title: Smoothness
     measure: Measure (about 40 seconds)

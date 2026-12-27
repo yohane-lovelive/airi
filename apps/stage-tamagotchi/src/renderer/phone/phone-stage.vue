@@ -96,7 +96,7 @@ watch(() => props.line, (line, _, onCleanup) => {
       :connect-speech="props.connectSpeech"
       @error="emit('error', $event)"
     />
-    <p v-if="sceneState !== 'mounted'" role="status" :class="['absolute inset-x-0 top-1/3 m-0 px-6', 'text-center text-sm text-neutral-500 dark:text-neutral-400']">
+    <p v-if="sceneState !== 'mounted'" role="status" :class="['absolute inset-x-0 top-1/3 m-0 px-6', 'text-center text-sm text-neutral-700 dark:text-neutral-100']">
       {{ t('tamagotchi.stage.phone.loading', { name: props.model.name }) }}
     </p>
   </div>

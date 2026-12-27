@@ -46,6 +46,12 @@ The main window of the desktop app keeps the chat, the voice, the memory, and th
 - A clip ends when the phone goes out of reach. A reply never waits for a phone that is gone.
 - A browser allows sound only after a tap. The page asks for one tap.
 
+### The look of the page
+
+- The owner chooses a theme color and a brightness on the phone. The phone keeps the choice, and the PC keeps its own theme.
+- The color sets the hue of the `primary` palette, so the background, the messages, and the buttons follow it.
+- The background has a light spot behind her. Black clothes and dark hair stay visible on a dark page.
+
 ### Work and approvals
 
 - A message of the phone is a message of the owner, so it can give work to hermes.

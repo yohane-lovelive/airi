@@ -4,6 +4,7 @@ import type { PhoneApproval, PhoneScreen, PhoneTask } from '../../shared/phone/l
 import messages from '@proj-airi/i18n/locales/en'
 
 import { useMMD } from '@proj-airi/stage-ui-mmd/stores/mmd'
+import { useTheme } from '@proj-airi/ui'
 import { cloneDeep } from 'es-toolkit'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -179,6 +180,39 @@ describe('phone registration', () => {
     const screen = await openPage('#register=old')
 
     await expect.element(screen.getByTestId('scene')).toBeInTheDocument()
+  })
+})
+
+describe('the look of the page', () => {
+  /** The background of the page behind her, as the browser draws it. */
+  const backdrop = () => getComputedStyle(document.querySelector('main')!).backgroundImage
+
+  it('takes the color and the brightness that the owner chooses, and keeps them for the next time', async () => {
+    onTestFinished(() => {
+      useTheme().themeMode.value = 'auto'
+      document.documentElement.removeAttribute('style')
+    })
+    const { screen } = await openChat()
+    await screen.getByRole('button', { name: 'Change the look' }).click()
+    await expect.element(screen.getByRole('radio', { name: 'Blue' })).toBeChecked()
+
+    await screen.getByRole('radio', { name: 'Dark' }).click()
+    const blue = backdrop()
+    await screen.getByRole('radio', { name: 'Pink' }).click()
+    await expect.poll(backdrop).not.toBe(blue)
+    const darkPink = backdrop()
+    await screen.getByRole('radio', { name: 'Light' }).click()
+    await expect.poll(backdrop).not.toBe(darkPink)
+    const lightPink = backdrop()
+
+    screen.unmount()
+    const next = await openPage()
+    await expect.element(next.getByRole('heading', { name: 'ENE' })).toBeVisible()
+    expect(backdrop()).toBe(lightPink)
+    await next.getByRole('button', { name: 'Change the look' }).click()
+    await expect.element(next.getByRole('radio', { name: 'Pink' })).toBeChecked()
+    await expect.element(next.getByRole('radio', { name: 'Light' })).toBeChecked()
+    await next.getByRole('radio', { name: 'Blue' }).click()
   })
 })
 

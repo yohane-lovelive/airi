@@ -28,6 +28,7 @@ The normal mode can serve one page to the phones of the owner, through Tailscale
 The PC needs Tailscale with HTTPS certificates. The page has no mode for development. To try it on this PC, open the address of `phoneStartPairing` while HTTPS is off in Tailscale.
 The page continues the conversation of the PC in text and voice. It also starts, stops, and approves hermes tasks.
 The character shows in one place, on the PC or on the phone. The phone can call her when the PC shows her.
+The palette button of the page changes its theme color and its brightness. The choice stays on that phone.
 See the decision records for [the access](../../docs/ai/adr/2026-12-27-phone-access.md) and [the chat](../../docs/ai/adr/2026-12-27-phone-chat.md).
 
 The root install builds shared packages and the desktop dependency graph, including the Terminal MCP service.

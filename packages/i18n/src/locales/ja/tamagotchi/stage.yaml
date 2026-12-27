@@ -192,6 +192,24 @@ phone:
     step: '今の操作: {step}'
     confirm-stop: 中止する
     keep: 続ける
+  theme:
+    title: 見た目
+    open: 見た目を変える
+    color: テーマカラー
+    colors:
+      gray: グレー
+      blue: ブルー
+      purple: パープル
+      pink: ピンク
+      red: レッド
+      orange: オレンジ
+      green: グリーン
+      teal: ターコイズ
+    brightness: 明るさ
+    brightness-options:
+      auto: 自動
+      light: ライト
+      dark: ダーク
   smoothness:
     title: 表示の滑らかさ
     measure: 測る（約 40 秒）
