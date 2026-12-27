@@ -575,7 +575,8 @@ app.whenReady().then(async () => {
 
   const spotlightWindow = injeca.provide('windows:spotlight', {
     dependsOn: { serverChannel, i18n, chatWindow, globalShortcut, appConfig },
-    build: ({ dependsOn }) => setupSpotlightWindowManager(dependsOn),
+    // Settings depends on Spotlight through injeca, so Spotlight resolves settings lazily, as Chat does.
+    build: ({ dependsOn }) => setupSpotlightWindowManager({ ...dependsOn, openSettings }),
   })
 
   const editorWindow = injeca.provide('windows:editor', {

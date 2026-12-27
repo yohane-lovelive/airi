@@ -34,6 +34,8 @@ export const globalAppConfigSchema = object({
   hideAppIcon: optional(boolean()),
   language: optional(string()),
   spotlightShortcutAccelerator: optional(shortcutAcceleratorSchema),
+  // The Spotlight shortcut that the last failure notice named. AIRI shows one notice for each shortcut that the user chooses.
+  spotlightShortcutNoticedAccelerator: optional(shortcutAcceleratorSchema),
   updateChannel: optional(updateChannelSchema),
 })
 

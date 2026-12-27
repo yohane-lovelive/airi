@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   formatAccelerator,
+  formatAcceleratorLabel,
   formatElectronAccelerator,
   isSameKeyCombination,
   isValidAccelerator,
@@ -156,6 +157,14 @@ describe('isValidAccelerator', () => {
     expect(isValidAccelerator('Mod+Shift')).toBe(false)
     expect(isValidAccelerator('Mod+K+L')).toBe(false)
     expect(isValidAccelerator('Mod+Foo')).toBe(false)
+  })
+})
+
+describe('formatAcceleratorLabel', () => {
+  it('shows letters and digits as they are on the keyboard', () => {
+    expect(formatAcceleratorLabel({ modifiers: ['shift', 'ctrl'], key: 'KeyA' })).toBe('Ctrl + Shift + A')
+    expect(formatAcceleratorLabel({ modifiers: ['alt'], key: 'Digit1' })).toBe('Alt + 1')
+    expect(formatAcceleratorLabel({ modifiers: ['ctrl'], key: 'Space' })).toBe('Ctrl + Space')
   })
 })
 

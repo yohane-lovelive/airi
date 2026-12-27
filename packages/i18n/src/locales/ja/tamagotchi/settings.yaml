@@ -21,6 +21,7 @@ spotlight:
     unknown: 不明なエラー
     prefix: '問題が発生しました: {message}'
     shortcutRegistrationFailed: '問題が発生しました: Spotlight ショートカットを登録できませんでした。'
+    shortcutInUse: Spotlight ショートカット（{shortcut}）は、ほかのアプリが使っているため無効です。ここをクリックすると、別のキーを選べます。
 pages:
   models:
     unity-stage:
@@ -66,6 +67,7 @@ pages:
       spotlight:
         title: Spotlight ショートカット
         description: ショートカットをクリックしてから新しいショートカットを押します。Esc でキャンセルします。
+        unavailable: このショートカットは、ほかのアプリが使っているため無効です。別のキーを選んでください。
       push-to-talk:
         title: プッシュトゥトークのショートカット
         description: どのアプリでも、このショートカットを押しながらAIRIに話しかけられます。ショートカットをクリックして新しいキーの組み合わせを押してください。Escでキャンセルできます。

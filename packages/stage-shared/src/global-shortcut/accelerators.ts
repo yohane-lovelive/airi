@@ -401,6 +401,17 @@ export function formatAccelerator(acc: ShortcutAccelerator): string {
 }
 
 /**
+ * Formats an accelerator for a text that the user reads. The output does not go back through `parseAccelerator`.
+ *
+ * @example
+ *   formatAcceleratorLabel({ modifiers: ['shift', 'ctrl'], key: 'KeyA' })
+ *   // => 'Ctrl + Shift + A'
+ */
+export function formatAcceleratorLabel(acc: ShortcutAccelerator): string {
+  return formatAccelerator(acc).replaceAll('Key', '').replaceAll('Digit', '').replaceAll('+', ' + ')
+}
+
+/**
  * Translates a canonical W3C key name to Electron's accelerator key
  * token.
  *

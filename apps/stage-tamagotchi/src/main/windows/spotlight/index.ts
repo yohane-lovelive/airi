@@ -9,8 +9,9 @@ import type { ChatWindowManager } from '../chat'
 
 import { useLogg } from '@guiiai/logg'
 import { defineInvokeHandler } from '@moeru/eventa'
-import { ShortcutFailureReasons } from '@proj-airi/stage-shared/global-shortcut'
+import { formatAcceleratorLabel, isSameKeyCombination, ShortcutFailureReasons } from '@proj-airi/stage-shared/global-shortcut'
 import { BrowserWindow, screen } from 'electron'
+import { isMacOS } from 'std-env'
 
 import icon from '../../../../resources/icon.png?asset'
 
@@ -18,7 +19,7 @@ import {
   electronSpotlightHide,
   electronSpotlightShowResultNotification,
 } from '../../../shared/eventa'
-import { isSafeSpotlightAccelerator } from '../../../shared/spotlight-shortcut'
+import { isSafeSpotlightAccelerator, SPOTLIGHT_SHORTCUT_ID } from '../../../shared/spotlight-shortcut'
 import { focusWindow } from '../../libs/electron/focus'
 import { baseUrl, getPreloadPath, getRendererRoot, load, withHashRoute } from '../../libs/electron/location'
 import { showNotification } from '../../libs/electron/notification'
@@ -29,7 +30,6 @@ import { protectPrivilegedWindowNavigation, setupBaseWindowElectronInvokes, tran
 
 const SPOTLIGHT_WINDOW_WIDTH = 720
 const SPOTLIGHT_WINDOW_HEIGHT = 100
-const SPOTLIGHT_SHORTCUT_ID = 'spotlight'
 const defaultSpotlightAccelerator: ShortcutAccelerator = { modifiers: ['ctrl', 'shift'], key: 'KeyA' }
 
 export interface SpotlightWindowManager {
@@ -57,6 +57,7 @@ export function setupSpotlightWindowManager(params: {
   chatWindow: ChatWindowManager
   globalShortcut: GlobalShortcutService
   appConfig: Config<typeof globalAppConfigSchema>
+  openSettings: (route: string) => Promise<void>
 }): SpotlightWindowManager {
   const log = useLogg('spotlight-window').useGlobalConfig()
 
@@ -166,6 +167,7 @@ export function setupSpotlightWindowManager(params: {
       params.appConfig.update({
         ...params.appConfig.get(),
         spotlightShortcutAccelerator: nextAccelerator,
+        spotlightShortcutNoticedAccelerator: undefined,
       })
     }
     else {
@@ -173,6 +175,31 @@ export function setupSpotlightWindowManager(params: {
     }
 
     return registration.ok ? { ...registration, actualAccelerator: nextAccelerator } : registration
+  }
+
+  async function openShortcutSettings() {
+    try {
+      await params.openSettings('/settings/system/window-shortcuts')
+    }
+    catch (error) {
+      log.withError(error).warn('Failed to open the shortcut settings from the Spotlight notification')
+    }
+  }
+
+  /**
+   * Another app can hold the keys all the time, and then each start fails in the same way.
+   * The settings page shows that state, so one notice is enough until the user chooses a shortcut again.
+   */
+  function noticeUnavailableShortcut(accelerator: ShortcutAccelerator) {
+    const noticed = params.appConfig.get()?.spotlightShortcutNoticedAccelerator
+    if (noticed && isSameKeyCombination(noticed, accelerator, { isMacOS }))
+      return
+
+    params.appConfig.update({ ...params.appConfig.get(), spotlightShortcutNoticedAccelerator: accelerator })
+    notify(
+      params.i18n.t('tamagotchi.settings.spotlight.errors.shortcutInUse', { shortcut: formatAcceleratorLabel(accelerator) }),
+      () => void openShortcutSettings(),
+    )
   }
 
   // Main-owned so renderer `unregisterAll` resets do not drop Spotlight.
@@ -183,7 +210,7 @@ export function setupSpotlightWindowManager(params: {
 
   if (!shortcutResult.ok) {
     log.warn(`Failed to register Spotlight shortcut: ${shortcutResult.reason}`)
-    notify(params.i18n.t('tamagotchi.settings.spotlight.errors.shortcutRegistrationFailed'))
+    noticeUnavailableShortcut(getShortcutAccelerator())
   }
 
   return {

@@ -3,7 +3,7 @@ import type { ShortcutAccelerator, ShortcutFailureReason } from '@proj-airi/stag
 
 import { errorMessageFrom } from '@moeru/std'
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
-import { formatAccelerator, isSameKeyCombination, ShortcutFailureReasons } from '@proj-airi/stage-shared/global-shortcut'
+import { formatAcceleratorLabel, isSameKeyCombination, ShortcutFailureReasons } from '@proj-airi/stage-shared/global-shortcut'
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
 import { Button } from '@proj-airi/ui'
@@ -28,7 +28,7 @@ const active = computed(() => devices.listening && hearing.inputMode === 'push-t
 
 const shortcutLabel = computed(() => recording.value
   ? tt('actions.recording')
-  : formatAccelerator(accelerator.value).replaceAll('Key', '').replaceAll('Digit', '').replaceAll('+', ' + '))
+  : formatAcceleratorLabel(accelerator.value))
 
 function errorKeyForReason(reason: ShortcutFailureReason) {
   switch (reason) {

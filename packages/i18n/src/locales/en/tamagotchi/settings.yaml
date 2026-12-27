@@ -21,6 +21,7 @@ spotlight:
     unknown: Unknown error
     prefix: 'Something went wrong: {message}'
     shortcutRegistrationFailed: 'Something went wrong: failed to register Spotlight shortcut.'
+    shortcutInUse: The Spotlight shortcut ({shortcut}) is off, because another app already uses it. Click here to choose other keys.
 pages:
   connection:
     apply-error:
@@ -71,6 +72,7 @@ pages:
       spotlight:
         title: Spotlight shortcut
         description: Click the shortcut, then press a new shortcut. Press Esc to cancel.
+        unavailable: This shortcut is off, because another app already uses it. Choose other keys.
       push-to-talk:
         title: Push to Talk shortcut
         description: Hold this shortcut in any app while you speak to AIRI. Click the shortcut, then press a new shortcut. Press Esc to cancel.

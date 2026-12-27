@@ -2,7 +2,7 @@
 import type { ShortcutAccelerator, ShortcutFailureReason } from '@proj-airi/stage-shared/global-shortcut'
 
 import { useElectronEventaInvoke } from '@proj-airi/electron-vueuse'
-import { formatAccelerator, ShortcutFailureReasons } from '@proj-airi/stage-shared/global-shortcut'
+import { formatAcceleratorLabel, ShortcutFailureReasons } from '@proj-airi/stage-shared/global-shortcut'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { Button } from '@proj-airi/ui'
 import { computed, onMounted, shallowRef } from 'vue'
@@ -12,26 +12,29 @@ import { toast } from 'vue-sonner'
 import PushToTalkShortcut from '../../../components/settings/push-to-talk-shortcut.vue'
 
 import {
+  electronShortcutList,
   electronSpotlightShortcutGet,
   electronSpotlightShortcutSet,
 } from '../../../../shared/eventa'
-import { isSafeSpotlightAccelerator } from '../../../../shared/spotlight-shortcut'
+import { isSafeSpotlightAccelerator, SPOTLIGHT_SHORTCUT_ID } from '../../../../shared/spotlight-shortcut'
 import { acceleratorFromKeyboardEvent } from '../../../utils/shortcut-recording'
 
 const getShortcut = useElectronEventaInvoke(electronSpotlightShortcutGet)
 const setShortcut = useElectronEventaInvoke(electronSpotlightShortcutSet)
+const listShortcuts = useElectronEventaInvoke(electronShortcutList)
 const { trackSettingsChanged } = useAnalytics()
 const { t } = useI18n()
 const tt = (key: string) => t(`tamagotchi.settings.pages.system.window-shortcuts.${key}`)
 
 const accelerator = shallowRef<ShortcutAccelerator>()
 const recording = shallowRef(false)
+const heldByAnotherApp = shallowRef(false)
 
 const shortcutLabel = computed(() => {
   if (recording.value)
     return tt('actions.recording')
   return accelerator.value
-    ? formatAccelerator(accelerator.value).replaceAll('Key', '').replaceAll('Digit', '').replaceAll('+', ' + ')
+    ? formatAcceleratorLabel(accelerator.value)
     : tt('empty')
 })
 
@@ -51,6 +54,7 @@ async function saveShortcut(next: ShortcutAccelerator | null) {
       return
     }
     accelerator.value = result.actualAccelerator ?? next ?? accelerator.value
+    heldByAnotherApp.value = false
     // Value is intentionally coarse (customized / reset) — the exact key
     // combo is a fingerprinting-adjacent detail no dashboard needs.
     trackSettingsChanged({
@@ -90,6 +94,8 @@ function recordShortcut(event: KeyboardEvent) {
 onMounted(async () => {
   try {
     accelerator.value = await getShortcut()
+    const bindings = await listShortcuts()
+    heldByAnotherApp.value = !bindings.some(binding => binding.id === SPOTLIGHT_SHORTCUT_ID)
   }
   catch {
     toast.error(tt('errors.load'))
@@ -133,6 +139,10 @@ onMounted(async () => {
         @click="saveShortcut(null)"
       />
     </div>
+
+    <p v-if="heldByAnotherApp" role="alert" :class="['text-xs text-red-600 leading-relaxed dark:text-red-400']">
+      {{ tt('spotlight.unavailable') }}
+    </p>
   </section>
 
   <PushToTalkShortcut :class="['mt-4']" />
