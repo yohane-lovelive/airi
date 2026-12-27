@@ -4,6 +4,7 @@ import type { ReasoningUse } from './consciousness-settings'
 
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { refManualReset } from '@vueuse/core'
+import { delay } from 'es-toolkit'
 import { defineStore } from 'pinia'
 import { computed, watch } from 'vue'
 
@@ -16,6 +17,9 @@ defineProfileSetting('consciousness', 'active-model', { syncGroup: 'preferences'
 defineProfileSetting('consciousness', 'active-custom-model', { syncGroup: 'preferences' })
 defineProfileSetting('consciousness', 'active-temperature', { syncGroup: 'preferences' })
 defineProfileSetting('consciousness', 'active-top-p', { syncGroup: 'preferences' })
+
+/** A chat waits this long for the first model list of its provider. A live list came in half a second. */
+const MODEL_LIST_WAIT_MS = 5_000
 
 export const useConsciousnessStore = defineStore('consciousness', () => {
   const providersStore = useProviderStore()
@@ -127,12 +131,28 @@ export const useConsciousnessStore = defineStore('consciousness', () => {
     }
   }
 
-  async function getModelsForProvider(provider: string) {
-    if (providersStore.supportsModelListing(provider)) {
-      return providersStore.getModelsForProvider(provider)
-    }
+  /** The first load of the model list of each provider in this app run. */
+  const firstModelLoads = new Map<string, Promise<void>>()
 
-    return []
+  /**
+   * Returns the models of a provider. The first call loads the list, when no settings page loaded it before.
+   *
+   * The list tells whether a model reads images, and how much text it takes. Without the load, a chat after an app
+   * start sent each screen frame through the vision model first, although the chat model reads images.
+   *
+   * A list that does not come in time does not hold the chat. A failed load does not repeat here, so an unreachable
+   * list costs one wait and not one for each message. A settings page loads it again.
+   */
+  async function getModelsForProvider(provider: string) {
+    if (!providersStore.supportsModelListing(provider))
+      return []
+
+    if (!providersStore.getModelsForProvider(provider).length) {
+      const load = firstModelLoads.get(provider) ?? loadModelsForProvider(provider)
+      firstModelLoads.set(provider, load)
+      await Promise.race([load, delay(MODEL_LIST_WAIT_MS)])
+    }
+    return providersStore.getModelsForProvider(provider)
   }
 
   /**

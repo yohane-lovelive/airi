@@ -210,6 +210,36 @@ describe('consciousness store provider selection', () => {
   })
 
   // ROOT CAUSE:
+  // Only a settings page loaded the model list. After an app start, the chat did not know that its model reads images,
+  // so each screen frame went through the vision model first.
+  it('loads the model list once when nothing loaded it before', async () => {
+    useProviderConfigStore().ensureProvider('openai', 'openai', { apiKey: 'sk-test' })
+    const providersStore = useProviderStore()
+    const consciousnessStore = useConsciousnessStore()
+    const load = vi.spyOn(providersStore, 'fetchModelsForProvider').mockImplementation(async () => {
+      providersStore.providerRuntimeState = { openai: { models: [{ id: 'model-a', name: 'Model A', provider: 'openai' }] } } as unknown as typeof providersStore.providerRuntimeState
+      return { models: [] }
+    })
+
+    const [first, second] = await Promise.all([consciousnessStore.getModelsForProvider('openai'), consciousnessStore.getModelsForProvider('openai')])
+
+    expect(first.map(model => model.id)).toEqual(['model-a'])
+    expect(second).toEqual(first)
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not load again for each message when the list stays empty', async () => {
+    useProviderConfigStore().ensureProvider('openai', 'openai', { apiKey: 'sk-test' })
+    const consciousnessStore = useConsciousnessStore()
+    const load = vi.spyOn(useProviderStore(), 'fetchModelsForProvider').mockResolvedValue({ models: [] })
+
+    expect(await consciousnessStore.getModelsForProvider('openai')).toEqual([])
+    expect(await consciousnessStore.getModelsForProvider('openai')).toEqual([])
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(await consciousnessStore.getModelsForProvider('')).toEqual([])
+  })
+
+  // ROOT CAUSE:
   //
   // The model selection was only cleared on provider switches by a watcher in
   // the consciousness settings page. Provider changes made anywhere else
