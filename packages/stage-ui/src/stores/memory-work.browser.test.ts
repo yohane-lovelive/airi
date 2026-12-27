@@ -14,8 +14,13 @@ import { useOwnerProfileStore } from './owner-profile'
 
 const MINUTE = 60_000
 
-const { conversation, generate } = vi.hoisted(() => ({
-  conversation: { messages: [] as ChatHistoryItem[] },
+const { conversation, generate, repo } = vi.hoisted(() => ({
+  conversation: {
+    messages: [] as ChatHistoryItem[],
+    /** The other conversations of the owner, by id. */
+    others: {} as Record<string, { updatedAt: number, messages: ChatHistoryItem[], recipeId?: string }>,
+  },
+  repo: vi.fn<(sessionId: string) => Promise<ChatHistoryItem[] | undefined>>(),
   generate: vi.fn<(request: Conversation, signal?: AbortSignal, tools?: ExecutableTool[]) => Promise<string>>(),
 }))
 
@@ -27,10 +32,16 @@ vi.mock('./chat', () => ({ useChatStore: () => ({ personaOf: () => 'airi' }) }))
 vi.mock('./chat/session-store', () => ({
   useChatSessionStore: () => ({
     activeSessionId: 'session-1',
-    sessionMetas: { 'session-1': { characterId: 'airi' } },
+    get sessionMetas() {
+      const others = Object.entries(conversation.others).map(([sessionId, { messages: _messages, ...meta }]) => [sessionId, { sessionId, characterId: 'airi', ...meta }])
+      return { 'session-1': { sessionId: 'session-1', characterId: 'airi', updatedAt: Date.now() }, ...Object.fromEntries(others) }
+    },
     getSessionMessages: () => conversation.messages,
+    getSessionMessagesIfLoaded: () => undefined,
   }),
 }))
+// The database is the boundary. The other conversations are not loaded, so the work reads them from it.
+vi.mock('../database/repos/chat-sessions.repo', () => ({ chatSessionsRepo: { getSessionMessages: repo } }))
 vi.mock('./modules/airi-card', () => ({
   useAiriCardStore: () => ({ activeCardId: 'airi', getModules: () => ({ consciousness: { provider: 'provider', model: 'model' } }) }),
 }))
@@ -66,6 +77,9 @@ describe('memory work store', () => {
       return tools?.length ? '' : '大阪旅行を控えている。'
     })
     conversation.messages = [owner('来週大阪に行くよ', Date.now() - 30 * MINUTE)]
+    conversation.others = {}
+    repo.mockReset()
+    repo.mockImplementation(async sessionId => conversation.others[sessionId]?.messages)
     pinia = createPinia()
     setActivePinia(pinia)
   })
@@ -77,6 +91,7 @@ describe('memory work store', () => {
 
   it('does nothing while the setting is off', async () => {
     const work = useMemoryWorkStore()
+    work.enabled = false
     work.initialize(leaderRuntime())
 
     await work.tick()
@@ -131,6 +146,33 @@ describe('memory work store', () => {
     expect(work.lastWork).toMatchObject({ written: 1, profileWritten: true })
     // The second tick finds no new owner words after the covered message.
     expect(generate).toHaveBeenCalledTimes(2)
+  })
+
+  // ROOT CAUSE:
+  // The work read the open conversation only. When the owner started a new one, the facts of the last one were lost.
+  it('reads another conversation of the last days after the open one, and does not read it again', async () => {
+    const quiet = Date.now() - 60 * MINUTE
+    conversation.messages = []
+    conversation.others = {
+      left: { updatedAt: quiet, messages: [owner('妹が看護師になった', quiet)] },
+      empty: { updatedAt: quiet + 1, messages: [] },
+      task: { updatedAt: quiet, messages: [owner('Task text', quiet)], recipeId: 'recipe' },
+      old: { updatedAt: Date.now() - 30 * 24 * 60 * MINUTE, messages: [owner('昔の話', quiet)] },
+      fresh: { updatedAt: Date.now(), messages: [owner('今の話', Date.now())] },
+    }
+    const work = useMemoryWorkStore()
+    work.initialize(leaderRuntime())
+
+    await work.tick()
+    expect(generate).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(generate.mock.calls[0][0].turns)).toContain('妹が看護師になった')
+
+    await work.tick()
+    repo.mockClear()
+    await work.tick()
+    expect(generate).toHaveBeenCalledTimes(1)
+    // Nothing changed, so the third tick reads no messages.
+    expect(repo).not.toHaveBeenCalled()
   })
 
   it('merges the entries of the card that say the same thing into the newest one', async () => {

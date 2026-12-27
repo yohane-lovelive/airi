@@ -2,7 +2,7 @@ import type { Conversation } from '@proj-airi/core-agent'
 
 import type { MemoryEntry } from '../types/memory'
 
-import { array, length, maxLength, minLength, nullable, object, pipe, string } from 'valibot'
+import { array, length, maxLength, minLength, nullable, pipe, strictObject, string } from 'valibot'
 
 /** Limits of the merge of entries that say the same thing. */
 export const MEMORY_MERGE_LIMITS = {
@@ -79,11 +79,11 @@ export function chooseMergePairs(pairs: readonly MemoryPair[], distinct: Readonl
   return { send, waiting }
 }
 
-/** The answer of a merge: for each pair, the merged entry, or null when the entries are different facts. */
-export const MemoryMergeReportSchema = object({
-  pairs: pipe(array(object({
+/** The answer of a merge: for each pair, the merged entry, or null when the entries are different facts. Each object is strict, as in `MemoryReportSchema`. */
+export const MemoryMergeReportSchema = strictObject({
+  pairs: pipe(array(strictObject({
     ids: pipe(array(string()), length(2)),
-    merged: nullable(object({
+    merged: nullable(strictObject({
       description: pipe(string(), maxLength(150)),
       body: pipe(string(), minLength(1), maxLength(2_000)),
     })),

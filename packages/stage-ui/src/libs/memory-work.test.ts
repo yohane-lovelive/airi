@@ -4,7 +4,9 @@ import type { MemoryEntry } from '../types/memory'
 
 import { safeParse } from 'valibot'
 import { describe, expect, it } from 'vitest'
+import { toJsonSchema } from 'xsschema'
 
+import { MemoryMergeReportSchema } from './memory-merge'
 import { composeOwnerProfilePrompt, MEMORY_WORK_LIMITS, MemoryReportSchema, memoryWorkRequest, ownerProfileRequest, planMemoryWork } from './memory-work'
 
 const MINUTE = 60_000
@@ -45,6 +47,27 @@ describe('planMemoryWork', () => {
     expect(planMemoryWork([owner('a', 10 * MINUTE)], 'user-600000', NOW)).toBeUndefined()
   })
 
+  // ROOT CAUSE:
+  // Any message kept a conversation open. A character that talks on her own every few minutes never had 20 quiet
+  // minutes, so nothing that the owner told her reached the memory.
+  it('does not wait for the end of her own lines, and leaves them out of the transcript', () => {
+    const ownLine = (text: string, createdAt: number): ChatHistoryItem => ({ ...reply(text, createdAt), proactive: { turnId: `turn-${createdAt}`, source: 'initiative' } } as ChatHistoryItem)
+    const messages = [
+      ownLine('旅行とか行かないの？', 60 * MINUTE),
+      owner('来週大阪に行くよ', 61 * MINUTE),
+      reply('いいね！', 62 * MINUTE),
+      ownLine('ひまだなあ', 90 * MINUTE),
+      ownLine('眠いなあ', NOW - MINUTE),
+    ]
+
+    const plan = planMemoryWork(messages, undefined, NOW)
+
+    // The first line stays, because the owner answered it.
+    expect(plan?.transcript).toBe('You: 旅行とか行かないの？\nOwner: 来週大阪に行くよ\nYou: いいね！')
+    expect(plan?.throughMessageId).toBe(`assistant-${NOW - MINUTE}`)
+    expect(planMemoryWork([...messages, owner('まだいるよ', NOW - MINUTE)], undefined, NOW)).toBeUndefined()
+  })
+
   it('keeps the newest messages when the part is longer than the limit', () => {
     const messages = Array.from({ length: MEMORY_WORK_LIMITS.maxMessages + 10 }, (_, index) => owner(`line ${index}`, index))
 
@@ -63,9 +86,19 @@ describe('memory work requests', () => {
 
     expect(JSON.stringify(input)).toContain('- ramen: 好物はラーメン')
     expect(JSON.stringify(input)).toContain('Owner: 好物は豚骨ラーメン')
+    expect(JSON.stringify(request)).toContain('Write each memory in the language that the owner speaks.')
     const fact = { id: null, description: '', body: 'x' }
     expect(safeParse(MemoryReportSchema, { entries: [fact] }).success).toBe(true)
     expect(safeParse(MemoryReportSchema, { entries: Array.from({ length: 6 }).fill(fact) }).success).toBe(false)
+  })
+
+  // ROOT CAUSE: the schemas used `object`, so the JSON schema had no `additionalProperties: false`. The provider refused
+  // each strict tool call, and the memory work saved nothing.
+  it.each([['report_memories', MemoryReportSchema], ['merge_memories', MemoryMergeReportSchema]])('closes every object of %s for a strict tool call', async (_name, schema) => {
+    const text = JSON.stringify(await toJsonSchema(schema))
+
+    expect(text.match(/"type":"object"/g)?.length).toBeGreaterThan(1)
+    expect(text.match(/"additionalProperties":false/g)?.length).toBe(text.match(/"type":"object"/g)?.length)
   })
 
   it('reads the newest memories for the profile within its budget', () => {

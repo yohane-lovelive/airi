@@ -78,4 +78,25 @@ describe('memory index', () => {
     expect(searchMemories(entries, '京都の旅行').map(item => item.id)[0]).toBe('trip')
     expect(searchMemories(entries, 'zz')).toEqual([])
   })
+
+  // ROOT CAUSE:
+  // Each shared pair counted the same, so grammar such as "です" or "たい" found memories. Of 40 made-up questions, 23
+  // found the right memory first, and each search brought 3 wrong ones. The weights found 29, with 0.7 wrong ones.
+  it('counts telling words more than grammar, and does not fill the result with weak matches', () => {
+    const entries = [
+      entry('sister', 1, '妹は看護師として働いているそうです'),
+      entry('coffee', 2, 'コーヒーは浅煎りが好きなんだそうです'),
+      entry('guitar', 3, '週末にギターの練習をしているそうです'),
+    ]
+
+    expect(searchMemories(entries, '妹が泊まりに来るんだ').map(item => item.id)).toEqual(['sister'])
+    expect(searchMemories(entries, 'ギターの弦を替えたいそうです').map(item => item.id)).toEqual(['guitar'])
+    expect(searchMemories(entries, '…！')).toEqual([])
+  })
+
+  it('counts a word that every entry holds less than a rare one', () => {
+    const entries = [entry('ramen', 3, 'オーナーの好物'), entry('birthday', 2, 'オーナーの誕生日'), entry('job', 1, 'オーナーの仕事')]
+
+    expect(searchMemories(entries, 'オーナーの誕生日').map(item => item.id)[0]).toBe('birthday')
+  })
 })

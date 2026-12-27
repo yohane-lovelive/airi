@@ -15,6 +15,7 @@ import { onScopeDispose, readonly, ref } from 'vue'
 import { toJsonSchema } from 'xsschema'
 
 import { useTextGeneration } from '../composables/text-generation'
+import { chatSessionsRepo } from '../database/repos/chat-sessions.repo'
 import { chooseMergePairs, MEMORY_MERGE_LIMITS, MemoryMergeReportSchema, memoryMergeRequest, memoryMergeText, mergeActionOf } from '../libs/memory-merge'
 import { MEMORY_WORK_LIMITS, MemoryReportSchema, memoryWorkRequest, ownerProfileRequest, planMemoryWork } from '../libs/memory-work'
 import { Ticker } from '../workers/ticker'
@@ -30,6 +31,7 @@ import { useOwnerProfileStore } from './owner-profile'
 // The settings that this module reads and writes. They stay on this device.
 defineProfileSetting('memory-work', 'enabled', { syncGroup: 'none' })
 defineProfileSetting('memory-work', 'through', { syncGroup: 'none' })
+defineProfileSetting('memory-work', 'checked', { syncGroup: 'none' })
 defineProfileSetting('memory-work', 'merge-checked-at', { syncGroup: 'none' })
 defineProfileSetting('memory-work', 'merge-distinct', { syncGroup: 'none' })
 defineProfileSetting('memory-work', 'recent-merges', { syncGroup: 'none' })
@@ -63,7 +65,9 @@ export interface RecentMemoryMerge {
 /**
  * Writes lasting facts from finished conversations into long-term memory, and the owner profile from the memories.
  *
- * - A conversation counts as finished after 20 quiet minutes. A pass reads the part after the last pass.
+ * - A conversation counts as finished after 20 minutes without an exchange. A pass reads the part after the last pass.
+ * - The open conversation comes first, then the other ones of the last days. So a conversation that the owner left for
+ *   a new one is not lost.
  * - The model answers with the `report_memories` tool. It updates a related memory instead of adding a copy.
  * - After the pass, a merge compares the entries that changed with their near entries, and the model merges the
  *   entries that say the same thing. Only the card's own entries take part, because general entries belong to the owner.
@@ -73,12 +77,18 @@ export interface RecentMemoryMerge {
  * - An app starts its renderer. Call `initialize` once with the synced Pinia runtime.
  *
  * Expects:
- * - Long-term memory and this setting are on. Both are off by default.
+ * - Long-term memory and this setting are on, as by default. Without this work, the character remembers only what the
+ *   model saves during a reply.
  */
 export const useMemoryWorkStore = defineStore('memory-work', () => {
-  const enabled = useProfileSetting<boolean>('memory-work.enabled', false)
+  const enabled = useProfileSetting<boolean>('memory-work.enabled', true)
   /** The last message that a pass covered, for each conversation. It stays on the device. */
   const coveredThrough = useProfileSetting<Record<string, string>>('memory-work.through', {})
+  /**
+   * The change time of each other conversation when a tick found nothing to read in it. So a tick reads the messages of
+   * a conversation again only after it changed. It stays on the device.
+   */
+  const checkedConversations = useProfileSetting<Record<string, number>>('memory-work.checked', {})
   /** Entries that changed after this time are not checked for copies yet. It stays on the device. */
   const mergeCheckedAt = useProfileSetting<number>('memory-work.merge-checked-at', 0)
   /** Pairs of entries that the model judged as different facts, so a merge does not ask about them again. */
@@ -293,22 +303,56 @@ export const useMemoryWorkStore = defineStore('memory-work', () => {
     }
   }
 
+  /** Whether a pass can read a conversation. Only the owner's own ones hold facts about the owner, and a task space or a scene does not. */
+  function holdsOwnerFacts(sessionId: string, now: number) {
+    const meta = chatSession.sessionMetas[sessionId]
+    return Boolean(meta) && !meta.hidden && !meta.recipeId && !meta.bindings?.length && (retryAfter.get(sessionId) ?? 0) <= now
+  }
+
+  /** The next finished part to read: from the open conversation, or else from the newest other one that has something new. */
+  async function nextPlan(now: number): Promise<{ sessionId: string, plan: MemoryWorkPlan } | undefined> {
+    const activeId = chatSession.activeSessionId
+    if (activeId && holdsOwnerFacts(activeId, now)) {
+      const plan = planMemoryWork(chatSession.getSessionMessages(activeId), coveredThrough.value[activeId], now)
+      if (plan)
+        return { sessionId: activeId, plan }
+    }
+
+    const changed = Object.values(chatSession.sessionMetas)
+      .filter(({ sessionId, updatedAt }) => sessionId !== activeId
+        && updatedAt >= now - MEMORY_WORK_LIMITS.otherConversationMaxAgeMs
+        && updatedAt <= now - MEMORY_WORK_LIMITS.quietMs
+        && checkedConversations.value[sessionId] !== updatedAt
+        && holdsOwnerFacts(sessionId, now))
+      .toSorted((left, right) => right.updatedAt - left.updatedAt)
+    const checked: [string, number][] = []
+    let found: { sessionId: string, plan: MemoryWorkPlan } | undefined
+    for (const { sessionId, updatedAt } of changed) {
+      const messages = chatSession.getSessionMessagesIfLoaded(sessionId) ?? await chatSessionsRepo.getSessionMessages(sessionId) ?? []
+      const plan = planMemoryWork(messages, coveredThrough.value[sessionId], now)
+      if (plan) {
+        found = { sessionId, plan }
+        break
+      }
+      checked.push([sessionId, updatedAt])
+    }
+    if (checked.length) {
+      const recent = Object.entries(checkedConversations.value).filter(([, updatedAt]) => updatedAt >= now - MEMORY_WORK_LIMITS.otherConversationMaxAgeMs)
+      checkedConversations.value = Object.fromEntries([...recent, ...checked])
+    }
+    return found
+  }
+
   async function tick() {
     const now = Date.now()
     if (running || !leadership?.isLeader() || !automaticResponse.enabled || !enabled.value || !memory.enabled || !deviceFloor.holdsFloor)
       return
-    const sessionId = chatSession.activeSessionId
-    const meta = sessionId ? chatSession.sessionMetas[sessionId] : undefined
-    // Only the owner's own conversations hold facts about the owner. A task space or a scene does not.
-    if (!sessionId || !meta || meta.recipeId || meta.bindings?.length || (retryAfter.get(sessionId) ?? 0) > now)
-      return
-    await memory.ready()
-    const plan = planMemoryWork(chatSession.getSessionMessages(sessionId), coveredThrough.value[sessionId], now)
-    if (!plan)
-      return
     running = true
     try {
-      await runPass(sessionId, plan, now)
+      await memory.ready()
+      const next = await nextPlan(now)
+      if (next)
+        await runPass(next.sessionId, next.plan, now)
     }
     finally {
       running = false
@@ -362,6 +406,7 @@ export const useMemoryWorkStore = defineStore('memory-work', () => {
   function resetState() {
     enabled.reset()
     coveredThrough.reset()
+    checkedConversations.reset()
     mergeCheckedAt.reset()
     distinctPairs.reset()
     recentMerges.reset()
