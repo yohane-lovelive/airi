@@ -13,7 +13,7 @@ import { onScopeDispose, watch } from 'vue'
 
 import { exclusionMatch } from '../libs/perception/exclusion'
 import { FRAME_LIMITS, FrameRing, SCREEN_FRAME_LIMITS } from '../libs/perception/frame-ring'
-import { appWindowMatch } from '../libs/perception/screen-source'
+import { appWindowMatch, windowOfApp } from '../libs/perception/screen-source'
 import { FrameEncoder } from '../workers/frame-encoder'
 import { Ticker } from '../workers/ticker'
 import { usePerceptionStore } from './perception'
@@ -94,7 +94,10 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
   let failure: string | undefined
   let excluded = 0
   let excludedNow = false
+  /** The app in front at the last frame. A window of AIRI itself leaves it as it was. */
   let foregroundApp: string | undefined
+  /** The app names and titles of the windows of AIRI itself that came in front. A mission takes no name of them. */
+  const ownNames = new Set<string>()
   let lastPublished: { state: PerceptionState, at: number } | undefined
   let detector = createDetector()
   let recentEvents: ScreenEvent[] = []
@@ -416,7 +419,15 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
       }
       if (source.foreground) {
         const window = await source.foreground()
-        foregroundApp = window?.app
+        // The owner talks to the character in a window of AIRI, and still uses the app before it. So that app stays the
+        // app in front, and the screen context gets no switch to AIRI.
+        if (window?.own) {
+          ownNames.add(window.app)
+          ownNames.add(window.title)
+        }
+        else {
+          foregroundApp = window?.app
+        }
         excludedNow = Boolean(window && exclusionMatch(window, perception.exclusions))
         if (excludedNow) {
           excluded += 1
@@ -484,6 +495,14 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
       sampling = false
       publish()
     }
+  }
+
+  /**
+   * The app that a mission request names. A name of AIRI itself counts as no name, so the mission takes the app in front:
+   * the app that the owner used before the chat.
+   */
+  function requestedApp(name: string) {
+    return [...ownNames].some(own => own.trim() && windowOfApp({ app: own, title: '' }, name)) ? '' : name
   }
 
   /** Whether the watched window is in view now, as {@link targetInView} tells the other stores. */
@@ -620,8 +639,9 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
     events: () => recentEvents,
     /** Whether frames come in on this renderer now. */
     running: () => Boolean(stream),
-    /** The app in front at the last frame, where the device can tell it. */
+    /** The app in front at the last frame, other than AIRI itself, where the device can tell it. */
     foregroundApp: () => foregroundApp,
+    requestedApp,
     /** Whether the last frame was skipped, because the window in front is excluded. */
     excludedNow: () => excludedNow,
     /**

@@ -33,8 +33,8 @@ let streams: MediaStream[]
 beforeEach(() => {
   context = createContext()
   openWindows = [
-    { id: 77, title: 'Notes', app: 'Notes', path: '' },
-    { id: 4242, title: 'Game', app: 'Game', path: '' },
+    { id: 77, title: 'Notes', app: 'Notes', path: '', own: false },
+    { id: 4242, title: 'Game', app: 'Game', path: '', own: false },
   ]
   sourceReads = []
   sourceRequests = []
@@ -79,8 +79,8 @@ describe('electron screen source', () => {
 
   it('keeps the window of the given handle while it is open', async () => {
     openWindows = [
-      { id: 4242, title: 'Game', app: 'Game', path: '' },
-      { id: 77, title: 'Game launcher', app: 'Game', path: '' },
+      { id: 4242, title: 'Game', app: 'Game', path: '', own: false },
+      { id: 77, title: 'Game launcher', app: 'Game', path: '', own: false },
     ]
 
     const capture = await screenSource().start({ app: 'Game', windowId: 77 })
@@ -97,8 +97,8 @@ describe('electron screen source', () => {
     //
     // We fixed this by picking a window of the app first.
     openWindows = [
-      { id: 77, title: 'Game guide - Browser', app: 'Browser', path: '' },
-      { id: 4242, title: 'Game', app: '', path: '' },
+      { id: 77, title: 'Game guide - Browser', app: 'Browser', path: '', own: false },
+      { id: 4242, title: 'Game', app: '', path: '', own: false },
     ]
 
     const capture = await screenSource().start({ app: 'Game' })
@@ -109,7 +109,7 @@ describe('electron screen source', () => {
   })
 
   it('captures a browser tab by its title while no window of the app is open', async () => {
-    openWindows = [{ id: 77, title: 'Game guide - Browser', app: 'Browser', path: '' }]
+    openWindows = [{ id: 77, title: 'Game guide - Browser', app: 'Browser', path: '', own: false }]
 
     const capture = await screenSource().start({ app: 'Game' })
 
@@ -148,7 +148,7 @@ describe('electron screen source', () => {
   })
 
   it('rejects when the window of the app is not a capture source', async () => {
-    openWindows = [{ id: 9, title: 'Game', app: 'Game', path: '' }]
+    openWindows = [{ id: 9, title: 'Game', app: 'Game', path: '', own: false }]
 
     await expect(screenSource().start({ app: 'Game' })).rejects.toThrow('The window of Game cannot be captured.')
 

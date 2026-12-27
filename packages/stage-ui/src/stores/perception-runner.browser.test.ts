@@ -186,6 +186,29 @@ describe('usePerceptionRunnerStore', { timeout: 60_000 }, () => {
     await expect.poll(() => status.status.events).toHaveLength(1)
   })
 
+  // ROOT CAUSE:
+  //
+  // On 2026-12-21 a commentary watched AIRI, because the owner asked in its chat. A window of AIRI set the app in front.
+  //
+  // We fixed this by keeping the app before it, and by reading a name of AIRI in a mission as no name.
+  it('keeps the app of the owner while a window of AIRI is in front', async () => {
+    let window: ForegroundWindow = { id: 1, title: 'Match', app: 'Game' }
+    const screen = canvasSource({ foreground: () => window })
+    const { runner, perception } = await createLeader(screen.source)
+    perception.enabled = true
+    await expect.poll(() => runner.foregroundApp(), { timeout: 15_000 }).toBe('Game')
+
+    window = { id: 2, title: 'Chat', app: 'Electron', own: true }
+    const frames = runner.frames().length
+    await expect.poll(() => runner.frames().length, { timeout: 15_000 }).toBeGreaterThan(frames + 2)
+
+    expect(runner.foregroundApp()).toBe('Game')
+    expect(runner.events().filter(event => event.type === 'app-switch')).toEqual([])
+    expect(runner.requestedApp('Electron')).toBe('')
+    expect(runner.requestedApp('electron')).toBe('')
+    expect(runner.requestedApp('Game')).toBe('Game')
+  })
+
   it('captures the target window of a commentary, sees it only in front, and reports its close after the grace time', async () => {
     let window: ForegroundWindow = { id: 1, title: 'Match', app: 'Game' }
     let open = true

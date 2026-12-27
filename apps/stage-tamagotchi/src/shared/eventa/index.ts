@@ -53,6 +53,11 @@ export interface DesktopWindowInfo {
   title: string
   app: string
   path: string
+  /**
+   * Whether the window belongs to AIRI itself, for example its chat. Screen perception keeps the app before it as the app
+   * that the owner uses, so a commentary never watches AIRI.
+   */
+  own: boolean
 }
 /**
  * The window in front, from `get-windows`. Undefined when the system tells no window, for example on Wayland.

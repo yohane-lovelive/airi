@@ -6,19 +6,21 @@ import { createContext, defineInvoke } from '@moeru/eventa'
 import { desktopCapturer } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { electronOpenWindows } from '../../../shared/eventa'
+import { electronForegroundWindow, electronOpenWindows } from '../../../shared/eventa'
 import { createForegroundWindowService, withCapturableWindows } from './foreground-window'
 
 const openWindows = vi.hoisted(() => vi.fn())
+const activeWindow = vi.hoisted(() => vi.fn())
 
 // The window list of the system and the window sources of Electron are the boundary of this service.
-vi.mock('get-windows', () => ({ openWindows, activeWindow: vi.fn() }))
+vi.mock('get-windows', () => ({ openWindows, activeWindow }))
 vi.mock('electron', () => ({ desktopCapturer: { getSources: vi.fn() } }))
 
-const GAME: DesktopWindowInfo = { id: 100, title: 'Some Game (TM) Client', app: 'Some Game', path: 'C:\\Games\\game.exe' }
+const GAME: DesktopWindowInfo = { id: 100, title: 'Some Game (TM) Client', app: 'Some Game', path: 'C:\\Games\\game.exe', own: false }
+const CHAT: DesktopWindowInfo = { id: 200, title: 'Chat', app: 'Electron', path: 'C:\\airi\\electron.exe', own: true }
 
 function listedWindow(window: DesktopWindowInfo) {
-  return { id: window.id, title: window.title, owner: { name: window.app, path: window.path } }
+  return { id: window.id, title: window.title, owner: { name: window.app, path: window.path, processId: window.own ? process.pid : process.pid + 1 } }
 }
 
 describe('withCapturableWindows', () => {
@@ -28,7 +30,7 @@ describe('withCapturableWindows', () => {
       { id: 'window:69246:0', name: 'Some Game' },
     ])
 
-    expect(windows).toEqual([GAME, { id: 69246, title: 'Some Game', app: '', path: '' }])
+    expect(windows).toEqual([GAME, { id: 69246, title: 'Some Game', app: '', path: '', own: false }])
   })
 
   it('leaves out a source without a title, a source of a display, and a second source of one window', () => {
@@ -39,7 +41,7 @@ describe('withCapturableWindows', () => {
       { id: 'window:8:1', name: 'Launcher' },
     ])
 
-    expect(windows).toEqual([{ id: 8, title: 'Launcher', app: '', path: '' }])
+    expect(windows).toEqual([{ id: 8, title: 'Launcher', app: '', path: '', own: false }])
   })
 })
 
@@ -66,7 +68,7 @@ describe('the open windows of the foreground window service', () => {
   it('lists a window that only Electron can capture on Windows, so a commentary finds the launcher after a match', async () => {
     Object.defineProperty(process, 'platform', { value: 'win32' })
 
-    expect(await setup()()).toEqual([GAME, { id: 69246, title: 'Some Game', app: '', path: '' }])
+    expect(await setup()()).toEqual([GAME, { id: 69246, title: 'Some Game', app: '', path: '', own: false }])
   })
 
   it('reads no window sources on another system, where the read can open a permission prompt', async () => {
@@ -81,5 +83,17 @@ describe('the open windows of the foreground window service', () => {
     vi.mocked(desktopCapturer.getSources).mockRejectedValue(new Error('no sources'))
 
     expect(await setup()()).toEqual([GAME])
+  })
+
+  // The owner talks to the character in a window of AIRI. Perception must not take it for the app that the owner uses.
+  it('marks the windows of AIRI itself', async () => {
+    Object.defineProperty(process, 'platform', { value: 'darwin' })
+    openWindows.mockResolvedValue([listedWindow(CHAT), listedWindow(GAME)])
+    activeWindow.mockResolvedValue(listedWindow(CHAT))
+    const context = createContext()
+    createForegroundWindowService({ context: context as never })
+
+    expect(await defineInvoke(context, electronOpenWindows)()).toEqual([CHAT, GAME])
+    expect(await defineInvoke(context, electronForegroundWindow)()).toEqual(CHAT)
   })
 })

@@ -10,6 +10,8 @@ export interface ForegroundWindow {
   readonly app: string
   /** The path of the app file, for example `C:\Program Files\...\chrome.exe`. */
   readonly path?: string
+  /** Whether the window belongs to AIRI itself, where the device tells it. The owner talks to the character there. */
+  readonly own?: boolean
 }
 
 /**

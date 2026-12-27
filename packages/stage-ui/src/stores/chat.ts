@@ -1004,7 +1004,7 @@ export const useChatStore = defineStore('chat', () => {
                 return { ok: false, reason: 'Autonomous speech is off. The owner can turn it on in Settings > Modules > Autonomous speech.' }
               if (!perception.enabled || !perception.supported)
                 return { ok: false, reason: 'Screen perception is off. The owner can turn it on in Settings > Modules > Screen perception.' }
-              return missions.addCommentary(request, sessionId, perceptionRunner.foregroundApp())
+              return missions.addCommentary({ ...request, app: perceptionRunner.requestedApp(request.app) }, sessionId, perceptionRunner.foregroundApp())
             },
             // A watch checks the screen, so it needs screen perception on.
             addWatch: async (request) => {
@@ -1012,7 +1012,7 @@ export const useChatStore = defineStore('chat', () => {
                 return { ok: false, reason: AUTOMATIC_RESPONSES_OFF }
               if (!perception.enabled || !perception.supported)
                 return { ok: false, reason: 'Screen perception is off. The owner can turn it on in Settings > Modules > Screen perception.' }
-              return missions.addWatch(request, sessionId, perceptionRunner.foregroundApp())
+              return missions.addWatch({ ...request, app: perceptionRunner.requestedApp(request.app) }, sessionId, perceptionRunner.foregroundApp())
             },
             stop: id => missions.stop(id),
           })

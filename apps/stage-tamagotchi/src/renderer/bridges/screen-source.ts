@@ -64,7 +64,7 @@ export function createElectronScreenSource(context: ReturnType<typeof useElectro
     windowOpen: async app => (await openWindows()).some(window => windowOfApp(window, app)),
     foreground: async () => {
       const window = await foregroundWindow()
-      return window ? { id: window.id, title: window.title, app: window.app, path: window.path } : undefined
+      return window ? { id: window.id, title: window.title, app: window.app, path: window.path, own: window.own } : undefined
     },
     onInterrupt: (listener) => {
       const stops = [
