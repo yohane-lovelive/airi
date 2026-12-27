@@ -171,7 +171,7 @@ namespace Airi.Stage.Core
         /// </summary>
         public bool PlayWholeBody(IHumanClip clip)
         {
-            if (Seat.Weight > 0 || Seat.Phase != SeatPhase.Standing)
+            if (Seat.IsPlaying)
             {
                 return false;
             }

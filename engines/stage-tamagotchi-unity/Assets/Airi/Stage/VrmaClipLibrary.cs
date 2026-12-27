@@ -75,6 +75,10 @@ namespace Airi.Stage
             _animation.playAutomatically = false;
             _animation.Stop();
             _state = _animation[_animation.clip.name];
+
+            // UniVRM makes each clip a loop, and a loop shows its first frame at its end. So the exit of a sit put her
+            // back on the seat while it faded out. The callers repeat the time of a loop themselves.
+            _state.wrapMode = WrapMode.ClampForever;
             _bones = bones;
             Duration = _state.length;
 

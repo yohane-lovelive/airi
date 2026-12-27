@@ -50,6 +50,7 @@ public static partial class Program
         TestSeatMotionTalk();
         TestSeatMotionGestures();
         TestSitFit();
+        TestChairRoll();
         TestWanderPlaces();
         TestWanderPlaceChoice();
         TestGazeSpine();
@@ -110,7 +111,9 @@ public static partial class Program
         Check(seat.Phase == SeatPhase.Standing, "she stands after the exit clip");
         Check(seat.Weight > 0.3 && seat.Weight < 0.7, $"the layer fades out after the exit clip: {seat.Weight}");
         CheckNear(ShareOf(pose.Rotations[leg], TurnY), seat.Weight, 0.02, "the layer holds the end of the exit clip while it fades");
+        Check(seat.IsPlaying, "the sit still moves her while the exit clip fades out");
         RunMixer(mixer, pose, SeatMotion.LayerFade);
+        Check(!seat.IsPlaying, "the sit ends with the fade");
         CheckNear(seat.Weight, 0, 1e-6, "the layer fades out");
         CheckNear(seat.Depth, 0, 1e-6, "she stands fully");
         CheckSameRotation(pose.Rotations[leg], StageQuaternion.Identity, "the idle returns");
@@ -120,6 +123,46 @@ public static partial class Program
         RunMixer(mixer, pose, 2.0);
         mixer.Clear();
         Check(seat.Phase == SeatPhase.Standing && seat.Weight == 0, "a new model stands her up at once");
+    }
+
+    private static void TestChairRoll()
+    {
+        var roll = new StageChairRoll();
+        Check(roll.Arrived && roll.Offset == 0, "a chair starts at its desk");
+        roll.RollTo(0);
+        Check(roll.Arrived, "a roll to the same place changes nothing");
+
+        roll.RollTo(0.6);
+        Check(!roll.Arrived && roll.Offset == 0, "a roll starts at the desk");
+        double last = 0;
+        double fastest = 0;
+        int frames = 0;
+        for (; !roll.Arrived && frames < 600; frames++)
+        {
+            roll.Update(1.0 / 60);
+            Check(roll.Offset >= last, "a chair does not turn back during a roll");
+            fastest = Math.Max(fastest, (roll.Offset - last) * 60);
+            last = roll.Offset;
+        }
+
+        Check(roll.Offset == 0.6, "a roll ends at its target");
+        CheckNear(frames / 60.0, 0.6 / StageChairRoll.Speed, 0.05, "a long roll has the mean speed");
+        Check(fastest < StageChairRoll.Speed * 1.6, $"a chair never jumps: {fastest:F2} m/s");
+
+        roll.RollTo(0);
+        roll.Update(0.6);
+        double middle = roll.Offset;
+        Check(middle > 0.1 && middle < 0.5, "the chair rolls back to the desk");
+        roll.RollTo(0.6);
+        roll.Update(1.0 / 60);
+        CheckNear(roll.Offset, middle, 0.02, "a new target starts from the current place");
+
+        roll.Update(10);
+        roll.RollTo(0.61);
+        roll.Update(StageChairRoll.ShortestSeconds / 2);
+        Check(!roll.Arrived, "a short roll also takes its time");
+        roll.Update(StageChairRoll.ShortestSeconds);
+        Check(roll.Arrived && roll.Offset == 0.61, "a long frame does not pass the target");
     }
 
     private static void TestSeatMotionTalk()

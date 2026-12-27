@@ -19,7 +19,7 @@ These facts of the code and of the room set the limits of the design:
 - In 2LDK, the desk `Table.001` holds the monitor `モニター.002` and a PC. The black gaming chair `Chair.006` stands in front of the desk.
 - The screen of `モニター.002` uses the material `WallPaper`, a picture of a desktop.
 - 2LDK also has a sofa set, a bed, and two TVs. Most furniture has no collider.
-- The room uses static batching, so the furniture cannot move. The chair stays where the world puts it.
+- The room uses static batching, so the furniture cannot move. The import can take a part out of the batch, see [the chairs at a table](#the-chairs-at-a-table).
 - The pack `UAL1_Standard.fbx` of Quaternius has `Sitting_Enter`, `Sitting_Idle_Loop`, `Sitting_Talking_Loop`, and `Sitting_Exit`, under CC0. It has no clip of lying down.
 - AIRI already has commentary, from step 3-5a of [the perception ADR](2026-10-28-autonomous-character-perception-and-missions.md). The missions store of `stage-ui` gives the running commentary through `commentaryAt(now)`.
 - During a commentary, perception captures the front window of the target app. It takes 2 frames each second, as JPEG of at most 1280 pixels. The frames stay in memory.
@@ -132,6 +132,34 @@ W2-2 builds it this way. It changes three points above: the move of the hips, th
 - Each time, her hips rested on the seat, and she got up and walked on. The talk loop and the turn of the spine showed during an attention.
 - The sofa of 2LDK faces 74 degrees, because its pillows pull the sum of its back aside. An edit to 90 in `room.json` fixes it.
 - The cameras of W1 do not stop at furniture without a collider. At the desk, a close camera can stand in the desk or the PC. W2-5 adds the camera at a place.
+
+### The chairs at a table
+
+The desk of 2LDK covers the front 0.26 m of the seat of `Chair.006`. The clips keep her feet in front of the seat, so she stood in the desk before and after each sit. The dining chairs had the same fault. So a chair now moves back from its desk or its table.
+
+- The room import finds the chair of each place with a seat, by names such as `chair`, `stool`, `椅子`, and `イス`. A sofa, a bench, or a bed stays where it is.
+- The import measures the shortest way back that leaves a free circle of 0.3 m radius in front of the seat. It also checks the space behind the chair.
+- `room.json` gets the object and the way in the field `chair` of the place. With `back` at 0, the chair stays at the desk.
+- In 2LDK, `Chair.006` moves 0.55 m, the four dining chairs move 0.6 m, and the two chairs at the small table move 0.25 m.
+- Two chairs with free space in front of them stay in place.
+- The import takes the chair out of the static batch and out of the occlusion data. The chair keeps its baked light. Its baked shadow stays on the floor at the desk.
+- `StageChairRoll` moves the chair with a mean speed of 0.5 m/s. `StageChair` holds the object, and the walker decides the moves.
+
+The order is the same at the desk and at a table:
+
+1. She stands at the stand point. The chair rolls out of her way, 0.3 m farther than the measured way.
+2. She steps between the chair and the desk, and turns to the screen. The chair comes to the back of her knees.
+3. She sits down. The chair rolls to the desk, and she rides on it.
+4. To leave, the chair rolls back with her. As her hips leave the seat, the chair rolls out of her way, because she puts one foot back.
+5. She steps to the stand point, and the chair returns to the desk. She waits for it, because her next path can cross the way of the chair.
+
+| Option | What it does | Result |
+| --- | --- | --- |
+| **A chair that rolls** | The chair goes back before she sits down or gets up. | Chosen. The office chair rolls on its wheels, a dining chair slides on the floor, and each model fits. |
+| A chair that always stands back | The import moves the chair once. | The chair then stands in the way of her walk, and she sits far from the desk. |
+| Clips that enter from the side | She sits down from the side of the chair. | The pack has no such clip. |
+
+A room from an earlier import has a chair in the static batch. The stage then keeps the chair in place, and the log asks for a new import.
 
 ### The activity
 
@@ -316,7 +344,7 @@ The owner then asked for her face from the front. So W2-6 came after W2-5, also 
 
 - No lying down. A bed is a seat at its edge.
 - No hands on a keyboard, a mouse, or a gamepad. Her hands do not play the game.
-- No furniture that moves. She sits on the chair where the world puts it.
+- No furniture that moves, other than a chair at a desk or a table.
 - No sound of the game in the room.
 - No activity other than `watching-screen`, for example no sleep and no cooking.
 - The monitor shows only the window of a commentary. It does not show the desktop at other times.
@@ -330,7 +358,7 @@ The owner then asked for her face from the front. So W2-6 came after W2-5, also 
 | --- | --- | --- |
 | A world names its furniture in another way, for example `Cube.023`. | The import misses a place. | The import log lists each candidate. The owner adds the place in `room.json`. |
 | The height or the shape of a seat does not fit the clip. | Her feet float, or her arms pass through the arms of the chair. | The stage sets her hips on the seat point. Check captures with VRM and PMX models. The owner can move the seat point. |
-| The chair stands close to the desk. | Her move from the stand point to the seat passes through the chair. | Check captures. The stand point can lie beside the chair. |
+| The chair stands close to the desk. | Her body passes through the desk or the chair. | The chair rolls back first. Without room behind the chair, it stays, and the import log gives a warning. |
 | MMD physics ignores the room. | Skirts and hair of a PMX model pass through the chair. | Check captures. Accept a small overlap. |
 | The decode of each JPEG runs on the main thread of the player. | The frame rate of the player drops. | Measure the decode time in W2-4. Lower the size or the rate when it is too slow. |
 | The UVs of the screen surface do not cover the whole image, or they flip it. | The game shows cut or upside down. | Check in 2LDK in W2-4. As a fallback, the stage puts a quad on the screen surface. |

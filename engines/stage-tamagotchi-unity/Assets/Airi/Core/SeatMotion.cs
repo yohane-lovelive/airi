@@ -57,6 +57,12 @@ namespace Airi.Stage.Core
         /// <summary>How much the layer shows now, from 0 to 1.</summary>
         public float Weight { get; private set; }
 
+        /// <summary>
+        /// Whether the layer moves her. It ends later than <see cref="Phase"/>, because the end of the exit clip fades
+        /// out while she stands.
+        /// </summary>
+        public bool IsPlaying => Weight > 0 || Phase != SeatPhase.Standing;
+
         public bool HasClips => _enter != null;
 
         /// <summary>

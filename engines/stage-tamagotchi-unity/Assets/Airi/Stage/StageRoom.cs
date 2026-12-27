@@ -35,6 +35,7 @@ namespace Airi.Stage
         private const int CheckPoints = 20;
 
         private readonly List<BoxCollider> _furnitureBoxes = new List<BoxCollider>();
+        private readonly Dictionary<StageRoomPlace, StageChair> _chairs = new Dictionary<StageRoomPlace, StageChair>();
 
         /// <summary>The bounds of each part of the room up to 3 m, also small things on a desk. Walls and floors are larger.</summary>
         private readonly List<Bounds> _parts = new List<Bounds>();
@@ -99,6 +100,7 @@ namespace Airi.Stage
                 room.CheckNavMesh(scene);
                 room.BlockClosedDoors(scene);
                 room.BoxFurniture(scene);
+                room.FindChairs(scene);
                 room.LogPlaces();
                 return room;
             }
@@ -250,6 +252,35 @@ namespace Airi.Stage
             }
 
             Debug.Log($"[Airi] Room {Manifest.Name}: {boxed} pieces of furniture can hide the character from the camera.");
+        }
+
+        /// <summary>Finds the chairs that roll. <see cref="BoxFurniture"/> runs first, because a box rolls with its chair.</summary>
+        private void FindChairs(Scene scene)
+        {
+            MeshRenderer[] parts = scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<MeshRenderer>()).ToArray();
+            foreach (StageRoomPlace place in Manifest.Places ?? Array.Empty<StageRoomPlace>())
+            {
+                StageChair chair = StageChair.Find(place, parts, _furnitureBoxes);
+                if (chair != null)
+                {
+                    _chairs[place] = chair;
+                }
+            }
+        }
+
+        /// <summary>The chair of a place that rolls, or null when the seat of the place stays where it is.</summary>
+        public StageChair ChairOf(StageRoomPlace place)
+        {
+            return _chairs.TryGetValue(place, out StageChair chair) ? chair : null;
+        }
+
+        /// <summary>Moves each chair that rolls. It runs once each frame.</summary>
+        public void RollChairs(float deltaSeconds)
+        {
+            foreach (StageChair chair in _chairs.Values)
+            {
+                chair.Tick(deltaSeconds);
+            }
         }
 
         /// <summary>

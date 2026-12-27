@@ -43,6 +43,8 @@ namespace Airi.Stage.Editor
     ///     -> <see cref="MeasureRoom"/>
     ///     -> <see cref="OpenDoors"/>
     ///     -> <see cref="BakeNavMesh"/>
+    ///     -> <see cref="FindPlaces"/>
+    ///     -> <see cref="FindChairs"/>
     ///     -> <see cref="BuildBundle"/>
     /// </summary>
     public static class StageRoomImport
@@ -167,7 +169,7 @@ namespace Airi.Stage.Editor
             IReadOnlyList<string> openDoors = OpenDoors(scene, folder, measured);
             var withDoors = new StageRoomManifest(measured.Name, measured.Bundle, measured.StandX, measured.StandY, measured.StandZ, measured.FacingDegrees, measured.Box, openDoors);
             BakeNavMesh(scene, target, withDoors.Box);
-            IReadOnlyList<StageRoomPlace> places = FindPlaces(scene, folder, withDoors);
+            IReadOnlyList<StageRoomPlace> places = FindChairs(scene, FindPlaces(scene, folder, withDoors), withDoors);
             var manifest = new StageRoomManifest(withDoors.Name, withDoors.Bundle, withDoors.StandX, withDoors.StandY, withDoors.StandZ, withDoors.FacingDegrees, withDoors.Box, openDoors, places);
             EditorSceneManager.SaveScene(scene);
             BuildBundle(scene.path, folder);
@@ -1110,6 +1112,158 @@ namespace Airi.Stage.Editor
                 foreach (MeshCollider collider in colliders)
                 {
                     UnityEngine.Object.DestroyImmediate(collider.gameObject);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Finds the chair of each place with a seat, and the way that it moves back from its desk or its table. A table
+        /// covers the front of such a seat, so the character has no room to stand between them. An earlier
+        /// <c>room.json</c> with a chair keeps it, so the owner can edit it.
+        ///
+        /// Each chair leaves the static batch, because a part of a static batch cannot move. It also leaves the occlusion
+        /// data, which hides a part by its baked place. It keeps its baked light.
+        /// </summary>
+        private static IReadOnlyList<StageRoomPlace> FindChairs(Scene scene, IReadOnlyList<StageRoomPlace> places, StageRoomManifest room)
+        {
+            const StaticEditorFlags fixedFlags = StaticEditorFlags.BatchingStatic | StaticEditorFlags.OccluderStatic | StaticEditorFlags.OccludeeStatic;
+            MeshRenderer[] renderers = AllObjects(scene)
+                .Where(part => part.activeInHierarchy)
+                .SelectMany(part => part.GetComponents<MeshRenderer>())
+                .Where(renderer => renderer.enabled && renderer.GetComponent<MeshFilter>()?.sharedMesh != null)
+                .ToArray();
+            StageRoomPlace[] found = MeasureChairs(scene, renderers, places, room);
+            foreach (StageRoomPlace place in found.Where(place => place.Chair != null))
+            {
+                MeshRenderer chair = StageChair.PartOf(place, renderers);
+                if (chair == null)
+                {
+                    Debug.LogWarning($"[Airi] The room has no chair {place.Chair.ObjectName} for {place.Name}. Correct the field chair in room.json.");
+                    continue;
+                }
+
+                GameObject[] parts = chair.GetComponentsInChildren<Transform>(true).Select(part => part.gameObject).ToArray();
+                foreach (GameObject part in parts)
+                {
+                    GameObjectUtility.SetStaticEditorFlags(part, GameObjectUtility.GetStaticEditorFlags(part) & ~fixedFlags);
+                    EditorUtility.SetDirty(part);
+                }
+
+                Debug.Log($"[Airi] The chair {chair.name} of {place.Name} moves {place.Chair.PullBack:F2} m back. It has {parts.Length} parts.");
+            }
+
+            return found;
+        }
+
+        /// <summary>Gives each place with a seat its chair, when the chair has to move and has the room for it.</summary>
+        private static StageRoomPlace[] MeasureChairs(Scene scene, MeshRenderer[] renderers, IReadOnlyList<StageRoomPlace> places, StageRoomManifest room)
+        {
+            List<MeshCollider> obstacles = AddObstacleColliders(scene);
+            try
+            {
+                return places.Select(place =>
+                {
+                    StageRoomChair chair = place.Seat != null && place.Chair == null ? MeasureChair(renderers, place, room) : null;
+                    return chair != null ? place.WithChair(chair) : place;
+                }).ToArray();
+            }
+            finally
+            {
+                foreach (MeshCollider obstacle in obstacles)
+                {
+                    UnityEngine.Object.DestroyImmediate(obstacle);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Measures the shortest way back of a chair, so that a standing person fits between the seat and the desk. The
+        /// furniture needs its temporary colliders for it.
+        ///
+        /// Returns:
+        /// - The chair, or null when its seat has room already, or when something behind it blocks the way. The log gives
+        ///   the cause.
+        /// </summary>
+        private static StageRoomChair MeasureChair(MeshRenderer[] renderers, StageRoomPlace place, StageRoomManifest room)
+        {
+            // A body with a skirt or wide sleeves keeps this far from the desk, in meters.
+            const float bodyRadius = 0.3f;
+            const float lowestPart = 0.1f;
+            const float bodyTop = 1.5f;
+            const float step = 0.05f;
+
+            var seat = new Vector3((float)place.Seat.Value.X, (float)place.Seat.Value.Y, (float)place.Seat.Value.Z);
+            MeshRenderer chair = renderers
+                .Where(renderer => StageRoomPlaceNames.IsChairName(renderer.name))
+                .Where(renderer =>
+                {
+                    Bounds reach = renderer.bounds;
+                    reach.Expand(0.1f);
+                    return reach.Contains(seat);
+                })
+                .OrderBy(renderer => (renderer.bounds.center - seat).sqrMagnitude)
+                .FirstOrDefault();
+            if (chair == null)
+            {
+                Debug.Log($"[Airi] The seat of {place.Name} is no chair, so it stays where it is.");
+                return null;
+            }
+
+            Vector3 back = Quaternion.Euler(0f, (float)place.FacingDegrees, 0f) * Vector3.back;
+            float floor = (float)room.StandY;
+            Collider[] own = chair.GetComponentsInChildren<Collider>().Where(collider => collider.enabled).ToArray();
+            try
+            {
+                foreach (Collider collider in own)
+                {
+                    collider.enabled = false;
+                }
+
+                Physics.SyncTransforms();
+                bool BodyFits(float distance)
+                {
+                    Vector3 feet = seat + (back * distance);
+                    feet.y = floor;
+                    return !Physics.CheckCapsule(feet + (Vector3.up * (lowestPart + bodyRadius)), feet + (Vector3.up * bodyTop), bodyRadius, Physics.AllLayers, QueryTriggerInteraction.Ignore);
+                }
+
+                bool ChairFits(float distance)
+                {
+                    // The box starts over the floor, so a rug under the chair does not count.
+                    Bounds box = chair.bounds;
+                    box.min = new Vector3(box.min.x, floor + lowestPart, box.min.z);
+                    return !Physics.CheckBox(box.center + (back * distance), box.extents, Quaternion.identity, Physics.AllLayers, QueryTriggerInteraction.Ignore);
+                }
+
+                for (float distance = 0f; distance <= StageRoomManifest.MaxPullBack; distance += step)
+                {
+                    if (!BodyFits(distance))
+                    {
+                        continue;
+                    }
+
+                    if (distance == 0f)
+                    {
+                        Debug.Log($"[Airi] {chair.name} of {place.Name} has room in front of it, so it stays where it is.");
+                        return null;
+                    }
+
+                    if (!ChairFits(distance) || !ChairFits(distance + (float)StageChairRoll.WalkRoom))
+                    {
+                        break;
+                    }
+
+                    return new StageRoomChair(chair.name, distance);
+                }
+
+                Debug.LogWarning($"[Airi] {chair.name} of {place.Name} has no room to roll back, so it stays where it is. She sits down through the desk.");
+                return null;
+            }
+            finally
+            {
+                foreach (Collider collider in own)
+                {
+                    collider.enabled = true;
                 }
             }
         }

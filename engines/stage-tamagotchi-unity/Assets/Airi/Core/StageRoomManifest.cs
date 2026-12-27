@@ -112,6 +112,9 @@ namespace Airi.Stage.Core
         /// <summary>A home has some dozens of seats. This limit only stops a broken file.</summary>
         private const int MaxPlaces = 200;
 
+        /// <summary>A chair rolls at most this far back from its desk, in meters. A longer way leaves the desk behind.</summary>
+        public const double MaxPullBack = 1.5;
+
         public StageRoomManifest(
             string name,
             string bundle,
@@ -289,6 +292,15 @@ namespace Airi.Stage.Core
                 };
             }
 
+            if (place.Chair != null)
+            {
+                value["chair"] = new JObject
+                {
+                    ["object"] = place.Chair.ObjectName,
+                    ["back"] = Round(place.Chair.PullBack),
+                };
+            }
+
             return value;
         }
 
@@ -370,7 +382,29 @@ namespace Airi.Stage.Core
                 throw new StageRoomException($"Only a screen place has the field \"screen\", and {field} is a seat.");
             }
 
-            return new StageRoomPlace(name, role, stand, facing, seat, screen);
+            return new StageRoomPlace(name, role, stand, facing, seat, screen, ReadChair(item["chair"], $"{field}.chair", seat != null));
+        }
+
+        /// <summary>Reads the optional chair of a place. A missing field gives null.</summary>
+        private static StageRoomChair ReadChair(JToken value, string field, bool hasSeat)
+        {
+            if (value == null)
+            {
+                return null;
+            }
+
+            if (!(value is JObject item) || !hasSeat)
+            {
+                throw new StageRoomException($"The field \"{field}\" must be an object, and its place needs the field \"seat\".");
+            }
+
+            double back = ReadNumber(item["back"], $"{field}.back");
+            if (back < 0 || back > MaxPullBack)
+            {
+                throw new StageRoomException($"The field \"{field}.back\" must be from 0 to {MaxPullBack} meters.");
+            }
+
+            return new StageRoomChair(ReadText(item, "object", field), back);
         }
 
         private static StagePoint ReadPointInside(JToken value, string field, StageRoomBox box)

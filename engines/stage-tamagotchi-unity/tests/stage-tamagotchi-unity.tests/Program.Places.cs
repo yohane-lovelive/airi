@@ -20,6 +20,7 @@ public static partial class Program
     private static void TestRoomPlaces()
     {
         TestPlacesFile();
+        TestPlacesChair();
         TestPlacesRejections();
         TestPlaceNames();
         TestScreenSurface();
@@ -59,6 +60,33 @@ public static partial class Program
         CheckNear(copy.Places[1].Screen.Width, 2.4, "a screen survives a write");
         Check(copy.Places[1].Seat == null && copy.Places[2].Screen == null, "missing seats and screens stay missing after a write");
         Check(StageRoomManifest.Parse(StageRoomManifest.Parse(RoomFile).ToJson()).Places == null, "a room without a list writes no list");
+    }
+
+    private static void TestPlacesChair()
+    {
+        Check(StageRoomManifest.Parse(RoomWithPlaces(PlacesField)).Places.All(place => place.Chair == null), "a place without a chair keeps its seat in place");
+
+        StageRoomManifest room = StageRoomManifest.Parse(RoomWithPlaces(WithChair("{ \"object\": \"Chair.006\", \"back\": 0.6 }")));
+        Check(room.Places[0].Chair.ObjectName == "Chair.006" && room.Places[2].Chair == null, "a place names its chair");
+        CheckNear(room.Places[0].Chair.PullBack, 0.6, "a chair gives its way back");
+        CheckNear(StageRoomManifest.Parse(room.ToJson()).Places[0].Chair.PullBack, 0.6, "a chair survives a write");
+        CheckNear(StageRoomManifest.Parse(RoomWithPlaces(WithChair("{ \"object\": \"Chair.006\", \"back\": 0 }"))).Places[0].Chair.PullBack, 0, "a chair can stay in place");
+
+        StageRoomPlace moved = StageRoomManifest.Parse(RoomWithPlaces(PlacesField)).Places[0].WithChair(new StageRoomChair("Chair", 0.4));
+        Check(moved.Chair.PullBack == 0.4 && moved.Name == "モニター.002" && moved.Seat != null && moved.Screen != null, "a place with a chair keeps its other values");
+
+        CheckRoomRejected(RoomWithPlaces(WithChair("\"Chair.006\"")), "a chair that is not an object");
+        CheckRoomRejected(RoomWithPlaces(WithChair("{ \"back\": 0.6 }")), "a chair without a name");
+        CheckRoomRejected(RoomWithPlaces(WithChair("{ \"object\": \"Chair.006\" }")), "a chair without a way back");
+        CheckRoomRejected(RoomWithPlaces(WithChair("{ \"object\": \"Chair.006\", \"back\": -0.1 }")), "a chair that rolls into the desk");
+        CheckRoomRejected(RoomWithPlaces(WithChair("{ \"object\": \"Chair.006\", \"back\": 9 }")), "a chair that rolls through the room");
+        CheckRoomRejected(RoomWithPlaces(PlacesField.Replace("\"facing\": 0,", "\"facing\": 0, \"chair\": { \"object\": \"Chair\", \"back\": 0.6 },")), "a chair at a place without a seat");
+    }
+
+    /// <summary>The places of <see cref="PlacesField"/> with a chair at the desk.</summary>
+    private static string WithChair(string chair)
+    {
+        return PlacesField.Replace("\"seat\": [-1.5, 0.5, 0.1],", $"\"seat\": [-1.5, 0.5, 0.1], \"chair\": {chair},");
     }
 
     private static void TestPlacesRejections()
@@ -106,6 +134,16 @@ public static partial class Program
         foreach (string name in new[] { "SofaTable", "Bedside_Table", "Bed_Light", "ソファテーブル", "Table.001", "Wall" })
         {
             Check(!StageRoomPlaceNames.IsSeatName(name), $"{name} is not a seat");
+        }
+
+        foreach (string name in new[] { "Chair.006", "DeskChair", "椅子_1", "Stool" })
+        {
+            Check(StageRoomPlaceNames.IsChairName(name), $"{name} is a chair");
+        }
+
+        foreach (string name in new[] { "Sofa.012", "Bed.003", "Bench", "ChairTable" })
+        {
+            Check(!StageRoomPlaceNames.IsChairName(name), $"{name} is not a chair that a person moves");
         }
     }
 

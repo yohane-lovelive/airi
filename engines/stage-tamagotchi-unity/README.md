@@ -90,6 +90,8 @@ The import also finds places from the names of objects. These are screens, for e
 
 During a walk, the character sits on the seat of a place for 20 to 60 seconds. At a place without a seat, she stands and faces it. When she sits in a wrong spot, move `seat` or change `facing` of the place in `room.json`.
 
+A chair at a desk or a table moves back before she sits down or gets up, so she does not go through the desk. The import writes the chair in `chair` of the place. To change the way, edit `back`, in meters. If you imported a room before this chair came, import it again.
+
 In a room, the character gets a light of her own from the side of the camera, because a world bakes its lights. Only the character receives it. If you imported a room before this light came, import it again. Otherwise the light also brightens the room.
 
 ## Convert the Walk and Sit Clips

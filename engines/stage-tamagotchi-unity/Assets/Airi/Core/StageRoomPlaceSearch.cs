@@ -19,6 +19,9 @@ namespace Airi.Stage.Core
 
         private static readonly string[] SeatWords = { "chair", "sofa", "couch", "bench", "stool", "seat", "bed", "椅子", "イス", "ソファ", "ベンチ", "ベッド" };
 
+        /// <summary>Seats that a person moves with one hand. A sofa, a bench, or a bed stays where it is.</summary>
+        private static readonly string[] ChairWords = { "chair", "stool", "椅子", "イス" };
+
         /// <summary>Furniture with the name of a seat in its name, for example a sofa table or a bedside lamp.</summary>
         private static readonly string[] SeatExclusions = { "table", "bedside", "light", "lamp", "shelf", "テーブル", "机", "ライト", "ランプ", "棚" };
 
@@ -41,6 +44,12 @@ namespace Airi.Stage.Core
         {
             string lower = name.ToLowerInvariant();
             return SeatWords.Any(lower.Contains) && !SeatExclusions.Any(lower.Contains);
+        }
+
+        /// <summary>Whether a name is the name of a chair that a person can move. The case does not matter.</summary>
+        public static bool IsChairName(string name)
+        {
+            return IsSeatName(name) && ChairWords.Any(name.ToLowerInvariant().Contains);
         }
     }
 

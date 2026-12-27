@@ -34,6 +34,12 @@ namespace Airi.Stage
         /// <summary>A turn at the end of a step ends within this angle, in degrees.</summary>
         private const float TurnArrival = 1f;
 
+        /// <summary>
+        /// The chair no longer carries her when she sits less deep than this, from 0 to 1. At 0 she stands, and at 1 she
+        /// sits.
+        /// </summary>
+        private const float LeaveChairDepth = 0.85f;
+
         /// <summary>The turn of the body toward the next corner of the path, in degrees each second.</summary>
         private const float WalkTurnSpeed = 240f;
 
@@ -76,6 +82,15 @@ namespace Airi.Stage
         private Vector3 _standPoint;
 
         private StageSitFit _fit;
+
+        /// <summary>The chair of the current seat that rolls, or null. She rides on it while she sits.</summary>
+        private StageChair _chair;
+
+        /// <summary>Whether the chair takes her along when it rolls.</summary>
+        private bool _ridesChair;
+
+        /// <summary>The rest on the seat ended, and the chair rolls back from the desk before she gets up.</summary>
+        private bool _getsUp;
 
         /// <summary>A point of the seat under her hips. The camera ignores the furniture boxes around it.</summary>
         private Vector3 _underHips;
@@ -231,10 +246,12 @@ namespace Airi.Stage
         public void Tick(float deltaSeconds, bool attention, Vector3 camera)
         {
             _stepSpeed = 0f;
+            RollChairs(deltaSeconds);
             bool arrived = _plan.State switch
             {
                 WanderState.Walk => !_agent.pathPending && (!_agent.hasPath || _agent.remainingDistance <= _agent.stoppingDistance),
-                WanderState.Approach or WanderState.Leave => _stepDone,
+                WanderState.Approach => _stepDone && (_chair == null || _chair.Arrived),
+                WanderState.Leave => _stepDone && (_chair == null || _chair.AtDesk),
                 _ => false,
             };
             switch (_plan.Update(deltaSeconds, arrived, attention))
@@ -259,9 +276,10 @@ namespace Airi.Stage
                     StartApproach(_plan.Place);
                     break;
                 case WanderChange.SitDown:
-                    _room.SetSeatBox(_underHips);
+                    _room.SetSeatBox(_underHips + (_chair?.Shift ?? Vector3.zero));
                     if (_character.Sit())
                     {
+                        _ridesChair = true;
                         Debug.Log($"[Airi] Sit down on {_plan.Place.Name}.");
                     }
                     else
@@ -271,7 +289,8 @@ namespace Airi.Stage
 
                     break;
                 case WanderChange.StandUp:
-                    _character.StandUp();
+                    _getsUp = true;
+                    _chair?.RollToSit();
                     _step = _standPoint;
                     _stepFacing = null;
                     _stepDone = false;
@@ -296,16 +315,42 @@ namespace Airi.Stage
                     Face(camera, AttendTurnSpeed * deltaSeconds);
                     break;
                 case WanderState.Approach:
-                    Step(deltaSeconds);
+                    Approach(deltaSeconds);
                     break;
                 case WanderState.Sit:
+                    if (_character.SeatPhase == SeatPhase.Seated)
+                    {
+                        _chair?.RollToDesk();
+                    }
+
                     Seat();
                     break;
                 case WanderState.Leave:
+                    // She can also leave during the step to the seat. Then she stands already, and nothing holds her.
+                    if (_getsUp && (_character.SeatPhase == SeatPhase.Standing || _chair == null || _chair.Arrived))
+                    {
+                        _getsUp = false;
+                        _character.StandUp();
+                    }
+
+                    // Her foot stays under the seat as she gets up. So the chair leaves when it no longer carries her, or
+                    // her leg goes through the seat.
+                    if (!_getsUp && !_stepDone && _character.SeatDepth < LeaveChairDepth)
+                    {
+                        _ridesChair = false;
+                        _chair?.RollAway();
+                    }
+
                     // She steps back only after the exit clip.
                     if (_character.SeatPhase == SeatPhase.Standing)
                     {
-                        Step(deltaSeconds);
+                        StepPastChair(deltaSeconds);
+
+                        // The path of her next walk can cross the way of the chair, so she waits until it is back.
+                        if (_stepDone)
+                        {
+                            _chair?.RollToDesk();
+                        }
                     }
                     else
                     {
@@ -422,7 +467,11 @@ namespace Airi.Stage
             _agent.ResetPath();
             _agent.enabled = false;
             _turn = null;
-            _step = new Vector3((float)_fit.Root.X, floor, (float)_fit.Root.Z);
+            _getsUp = false;
+            _ridesChair = false;
+            _chair = _room.ChairOf(place);
+            _chair?.RollAway();
+            _step = new Vector3((float)_fit.Root.X, floor, (float)_fit.Root.Z) + (_chair?.SitShift ?? Vector3.zero);
             _stepFacing = facing;
             _stepDone = false;
 
@@ -434,10 +483,62 @@ namespace Airi.Stage
         private void ReturnToNavMesh()
         {
             _room.SetSeatBox(null);
+            _chair?.RollToDesk();
+            _chair = null;
+            _ridesChair = false;
             _root.position = _standPoint;
             _agent.enabled = true;
             _agent.Warp(_standPoint);
             _step = null;
+        }
+
+        /// <summary>Rolls the chairs of the room. While she sits, she rides on her chair.</summary>
+        private void RollChairs(float deltaSeconds)
+        {
+            Vector3 before = _chair?.Shift ?? Vector3.zero;
+            _room.RollChairs(deltaSeconds);
+            if (_chair != null && _ridesChair)
+            {
+                _root.position += _chair.Shift - before;
+            }
+        }
+
+        /// <summary>
+        /// Moves her to the front of the seat. The chair comes to the back of her knees when she stands in front of it.
+        /// </summary>
+        private void Approach(float deltaSeconds)
+        {
+            StepPastChair(deltaSeconds);
+            if (_stepDone)
+            {
+                _chair?.RollToSit();
+            }
+        }
+
+        /// <summary>
+        /// Moves her along the step. A chair that rolls goes out of her way first, or her legs go through the seat. She
+        /// turns to her way during that time.
+        /// </summary>
+        private void StepPastChair(float deltaSeconds)
+        {
+            if (_chair == null || _stepDone || _chair.Arrived)
+            {
+                Step(deltaSeconds);
+                return;
+            }
+
+            Vector3 toward = _step.Value - _root.position;
+            toward.y = 0f;
+            if (toward.magnitude > StepArrival)
+            {
+                TurnAlong(toward, deltaSeconds);
+            }
+        }
+
+        /// <summary>Turns the body toward a direction on the floor, as fast as in a walk.</summary>
+        private void TurnAlong(Vector3 direction, float deltaSeconds)
+        {
+            _root.rotation = Quaternion.RotateTowards(_root.rotation, Quaternion.LookRotation(direction, Vector3.up), WalkTurnSpeed * deltaSeconds);
         }
 
         /// <summary>
@@ -457,7 +558,7 @@ namespace Airi.Stage
             if (distance > StepArrival)
             {
                 Vector3 direction = toward / distance;
-                _root.rotation = Quaternion.RotateTowards(_root.rotation, Quaternion.LookRotation(direction, Vector3.up), WalkTurnSpeed * deltaSeconds);
+                TurnAlong(direction, deltaSeconds);
                 float speed = StepSpeed * Mathf.Clamp01(Vector3.Dot(_root.forward, direction));
                 float move = Mathf.Min(distance, speed * deltaSeconds);
                 _root.position += direction * move;
