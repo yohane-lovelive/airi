@@ -200,7 +200,22 @@ describe.skipIf(!process.env.AIRI_UNITY_STAGE_PLAYER)('the Unity player', () => 
     await loaded(() => manager.applyPmxPackage(pmxPackage))
 
     expect(manager.getStatus().state).toBe('running')
-  }, LOAD_TIMEOUT_MS * 3)
+
+    // The cloth takes meshes and GPU buffers from the model. So each model change and each switch must give them back.
+    const setCloth = async (enabled: boolean) => {
+      manager.sendSignal({ type: 'host.character.cloth', payload: { enabled } })
+      await new Promise(resolve => setTimeout(resolve, 2500))
+    }
+    await setCloth(true)
+    await setCloth(false)
+    await setCloth(true)
+    await loaded(() => manager.applySceneInput(sceneInput('vrm-sample', new Uint8Array(readFileSync(SAMPLE_MODEL)))))
+    await loaded(() => manager.applyPmxPackage(pmxPackage))
+    await setCloth(true)
+
+    expect(manager.getStatus().state).toBe('running')
+    expect(manager.getStatus().lastError).toBeUndefined()
+  }, LOAD_TIMEOUT_MS * 4)
 
   it('reports a PMX file that is not a model, and stays running', async () => {
     await manager.start({ output: 'window' })

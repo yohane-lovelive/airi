@@ -1,0 +1,326 @@
+// Moves the real clothes of a model with the plain cloth of the solver. MmdCloth.cs runs it in each frame.
+//
+// All places are in the frame of the solver, in meters. Only Dress writes in the frame of the model.
+
+#pragma kernel Carry
+#pragma kernel CoverArms
+#pragma kernel FindRoom
+#pragma kernel MakeRoom
+#pragma kernel MoveSkin
+#pragma kernel Dress
+
+// ClothOutfit.cs has the same struct with the same order.
+struct ClothVertex
+{
+    float3 position;
+    float clothShare;
+    float3 normal;
+    float isSkirt;
+    int4 bones;
+    float4 weights;
+    int4 corners;
+    float4 shares;
+    float4 offset;
+    float4 localNormal;
+};
+
+// One point on the body under the skirt. ClothOutfit.cs has the same struct with the same order.
+struct SkinPoint
+{
+    float4 position;
+    float4 normal;
+    int4 bones;
+    float4 weights;
+};
+
+uint _ClothVertices;
+
+// The plain skirt is a closed grid at the start of the cloth. The sleeves follow it.
+uint _SkirtColumns;
+uint _SkirtRows;
+uint _PinnedRows;
+
+RWByteAddressBuffer _SolverPositions;
+StructuredBuffer<float4> _Moves;
+
+ByteAddressBuffer _Positions;
+ByteAddressBuffer _Normals;
+RWStructuredBuffer<float4> _Room;
+StructuredBuffer<float4> _FoundRoom;
+RWStructuredBuffer<float4> _Dressed;
+StructuredBuffer<float4> _Cloth;
+
+// The cuff is thicker than the plain sleeve, so the skirt stays this far from the plain sleeve.
+static const float CuffRoom = 0.013;
+
+// A sleeve farther away than this does not push the skirt.
+static const float CuffReach = 0.045;
+
+// The largest push. It is also the depth at which the skirt counts as the other side of the sleeve.
+static const float LargestPush = 0.02;
+
+StructuredBuffer<ClothVertex> _Vertices;
+StructuredBuffer<float4x4> _Bones;
+uint _VertexCount;
+
+// Two entries for each capsule: a point with the radius, and the other point. The legs come first, and then the arms.
+StructuredBuffer<float4> _Capsules;
+uint _CapsuleCount;
+uint _LegCount;
+
+StructuredBuffer<SkinPoint> _SkinPoints;
+uint _SkinCount;
+
+// Two entries for each point on the body: its place and its normal in this picture.
+RWStructuredBuffer<float4> _MovedSkin;
+StructuredBuffer<float4> _Skin;
+
+// The skirt stays this far outside the body. The outline of the body also needs this room. ClothLayers.cs has the same
+// numbers for the body.
+static const float SkinRoom = 0.004;
+
+// The skirt counts as inside the body up to this depth. A deeper point belongs to the other side of the leg.
+static const float DeepestSkin = 0.05;
+
+// The points on the body are 1.5 cm apart. The surface between them is the mean of the points in about this distance.
+static const float SkinBlend = 0.01;
+
+// A finger can lie this far outside the sleeve, and the sleeve still goes back over it.
+static const float DeepestFinger = 0.03;
+
+// The folds stay this far outside the legs.
+static const float LegRoom = 0.006;
+
+// The share of the cloth in the normals of the skirt. With the whole normal, each small wave of the plain skirt showed as a
+// bright spot on the dark skirt.
+static const float SkirtNormalShare = 0.4;
+
+// 0 while the cloth starts. The MMD physics then moves the clothes with the bones.
+float _ClothWeight;
+
+float4x4 _ToModel;
+RWByteAddressBuffer _Output;
+uint _Stride;
+uint _PositionOffset;
+uint _NormalOffset;
+
+float3 SolverPosition(uint index)
+{
+    return asfloat(_Positions.Load3(index * 16));
+}
+
+float3 SolverNormal(uint index)
+{
+    return asfloat(_Normals.Load3(index * 16));
+}
+
+// Moves the cloth before the solver runs. The velocity of the cloth stays.
+[numthreads(64, 1, 1)]
+void Carry(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _ClothVertices)
+        return;
+
+    float3 position = asfloat(_SolverPositions.Load3(id.x * 16));
+    _SolverPositions.Store3(id.x * 16, asuint(position + _Moves[id.x].xyz));
+}
+
+// Moves a vertex of a sleeve outward until the arm and the fingers are inside. The solver has only a few runs for each
+// picture, so a fast hand can still cut the sleeve.
+float3 OverArms(float3 position, float3 normal)
+{
+    for (uint index = _LegCount; index < _CapsuleCount; index++)
+    {
+        float4 from = _Capsules[index * 2];
+        float3 axis = _Capsules[index * 2 + 1].xyz - from.xyz;
+        float share = saturate(dot(position - from.xyz, axis) / max(dot(axis, axis), 1e-8));
+        float3 way = position - (from.xyz + axis * share);
+        float height = dot(way, normal);
+        float3 aside = way - normal * height;
+        float room = from.w * from.w - dot(aside, aside);
+        if (room > 0 && height > -DeepestFinger)
+            position += normal * max(sqrt(room) - height, 0);
+    }
+
+    return position;
+}
+
+// Moves the sleeves over the hands. It runs before FindRoom, so the skirt makes room for the moved sleeves.
+[numthreads(64, 1, 1)]
+void CoverArms(uint3 id : SV_DispatchThreadID)
+{
+    uint index = _SkirtColumns * _SkirtRows + id.x;
+    if (index < _ClothVertices)
+        _Dressed[index] = float4(OverArms(SolverPosition(index), SolverNormal(index)), 0);
+}
+
+// The move of a point of the skirt that takes it out of the nearest sleeve.
+float3 AwayFromSleeves(float3 position)
+{
+    float nearest = CuffReach * CuffReach;
+    uint sleeve = 0;
+    for (uint index = _SkirtColumns * _SkirtRows; index < _ClothVertices; index++)
+    {
+        float3 way = position - _Cloth[index].xyz;
+        float distance = dot(way, way);
+        if (distance < nearest)
+        {
+            nearest = distance;
+            sleeve = index;
+        }
+    }
+
+    if (sleeve == 0)
+        return 0;
+
+    float3 normal = SolverNormal(sleeve);
+    float height = dot(position - _Cloth[sleeve].xyz, normal);
+    return height > -LargestPush ? normal * clamp(CuffRoom - height, 0, LargestPush) : 0;
+}
+
+// Finds how far each vertex of the skirt must move away from the nearest sleeve.
+[numthreads(64, 1, 1)]
+void FindRoom(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _SkirtColumns * _SkirtRows)
+        return;
+
+    _Room[id.x] = float4(id.x < _PinnedRows * _SkirtColumns ? 0 : AwayFromSleeves(SolverPosition(id.x)), 0);
+}
+
+// Moves the skirt away from the sleeves. A vertex beside a moved vertex follows it, so the skirt gets no step.
+[numthreads(64, 1, 1)]
+void MakeRoom(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _SkirtColumns * _SkirtRows)
+        return;
+
+    float3 move = 0;
+    if (id.x >= _PinnedRows * _SkirtColumns)
+    {
+        uint row = id.x / _SkirtColumns;
+        uint column = id.x % _SkirtColumns;
+        float3 around = _FoundRoom[row * _SkirtColumns + (column + 1) % _SkirtColumns].xyz
+            + _FoundRoom[row * _SkirtColumns + (column + _SkirtColumns - 1) % _SkirtColumns].xyz
+            + _FoundRoom[id.x - _SkirtColumns].xyz
+            + (row + 1 < _SkirtRows ? _FoundRoom[id.x + _SkirtColumns].xyz : 0);
+        around /= row + 1 < _SkirtRows ? 4 : 3;
+        move = _FoundRoom[id.x].xyz;
+        if (dot(around, around) > dot(move, move))
+            move = around;
+    }
+
+    _Dressed[id.x] = float4(SolverPosition(id.x) + move, 0);
+}
+
+// The extra room keeps the layers and the folds in order. It is negative for a point that lies inside the body at rest.
+float3 OutsideLegs(float3 position, float extraRoom)
+{
+    for (uint leg = 0; leg < _LegCount; leg++)
+    {
+        float4 from = _Capsules[leg * 2];
+        float3 axis = _Capsules[leg * 2 + 1].xyz - from.xyz;
+        float share = saturate(dot(position - from.xyz, axis) / dot(axis, axis));
+        float3 center = from.xyz + axis * share;
+        float3 way = position - center;
+        float distance = length(way);
+        float radius = from.w + LegRoom + extraRoom;
+        if (distance < radius)
+            position = center + way * (radius / max(distance, 1e-6));
+    }
+
+    return position;
+}
+
+float4x4 Mix(int4 bones, float4 weights)
+{
+    return _Bones[bones.x] * weights.x + _Bones[bones.y] * weights.y + _Bones[bones.z] * weights.z + _Bones[bones.w] * weights.w;
+}
+
+// Moves the points on the body with the bones.
+[numthreads(64, 1, 1)]
+void MoveSkin(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _SkinCount)
+        return;
+
+    SkinPoint skin = _SkinPoints[id.x];
+    float4x4 move = Mix(skin.bones, skin.weights);
+    _MovedSkin[id.x * 2] = float4(mul(move, float4(skin.position.xyz, 1)).xyz, 0);
+    _MovedSkin[id.x * 2 + 1] = float4(normalize(mul((float3x3)move, skin.normal.xyz)), 0);
+}
+
+// Moves a point of the skirt out of the body. The capsules of the legs are round, and the body is not.
+float3 OutsideSkin(float3 position, float extraRoom)
+{
+    // With the nearest point alone, two layers at one place can get two directions, and one goes through the other.
+    float3 surface = 0;
+    float3 normal = 0;
+    float sum = 0;
+    for (uint index = 0; index < _SkinCount; index++)
+    {
+        float3 way = position - _Skin[index * 2].xyz;
+        float distance = dot(way, way);
+        if (distance < DeepestSkin * DeepestSkin)
+        {
+            float weight = exp(distance / (-2 * SkinBlend * SkinBlend));
+            surface += _Skin[index * 2].xyz * weight;
+            normal += _Skin[index * 2 + 1].xyz * weight;
+            sum += weight;
+        }
+    }
+
+    if (sum == 0 || dot(normal, normal) < 1e-12 * sum * sum)
+        return position;
+
+    normal = normalize(normal);
+    return position + normal * max(SkinRoom + extraRoom - dot(position - surface / sum, normal), 0);
+}
+
+// Writes the place and the normal of each vertex of the real clothes into the mesh of the picture.
+[numthreads(64, 1, 1)]
+void Dress(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _VertexCount)
+        return;
+
+    ClothVertex vertex = _Vertices[id.x];
+    float4x4 skin = Mix(vertex.bones, vertex.weights);
+    float3 position = mul(skin, float4(vertex.position, 1)).xyz;
+    float3 normal = mul((float3x3)skin, vertex.normal);
+
+    float share = vertex.clothShare * _ClothWeight;
+    if (share > 0)
+    {
+        // ClothGeometry.Tie builds the same frame at rest.
+        float3 corner0 = _Cloth[vertex.corners.x].xyz;
+        float3 corner1 = _Cloth[vertex.corners.y].xyz;
+        float3 place = corner0 * vertex.shares.x + corner1 * vertex.shares.y + _Cloth[vertex.corners.z].xyz * vertex.shares.z;
+        float3 up = normalize(SolverNormal(vertex.corners.x) * vertex.shares.x
+            + SolverNormal(vertex.corners.y) * vertex.shares.y
+            + SolverNormal(vertex.corners.z) * vertex.shares.z);
+        float3 side = corner1 - corner0;
+        side = normalize(side - up * dot(side, up));
+        float3 front = cross(up, side);
+        float3 onCloth = place + side * vertex.offset.x + front * vertex.offset.y + up * vertex.offset.z;
+
+        // The folds of the skirt lie outside the plain skirt, and the cuff ends after the last ring of the plain sleeve. So
+        // both need their own look at the sleeves and at the fingers.
+        if (vertex.isSkirt > 0)
+        {
+            onCloth = OutsideSkin(OutsideLegs(onCloth, vertex.offset.w), vertex.offset.w);
+            if (all(vertex.corners.xyz >= (int)(_PinnedRows * _SkirtColumns)))
+                onCloth += AwayFromSleeves(onCloth);
+        }
+        else if (vertex.localNormal.z > 0)
+            onCloth = OverArms(onCloth, up);
+
+        position = lerp(position, onCloth, share);
+        float normalShare = share * (vertex.isSkirt > 0 ? SkirtNormalShare : 1);
+        normal = lerp(normal, side * vertex.localNormal.x + front * vertex.localNormal.y + up * vertex.localNormal.z, normalShare);
+    }
+
+    uint address = id.x * _Stride;
+    _Output.Store3(address + _PositionOffset, asuint(mul(_ToModel, float4(position, 1)).xyz));
+    _Output.Store3(address + _NormalOffset, asuint(normalize(mul((float3x3)_ToModel, normal))));
+}

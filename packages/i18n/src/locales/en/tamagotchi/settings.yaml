@@ -31,6 +31,9 @@ pages:
     unity-stage:
       back: Back to Built-in Stage
       cancel-waiting: Waiting for the Unity Editor. Select to cancel.
+      cloth:
+        title: 'Unity Stage: Cloth simulation (Experimental)'
+        description: Moves the skirt, the sleeves, and the hems of an MMD model as cloth. It works only with clothes that it can detect. It uses much of the GPU, so a game can run slower. It stops while the character sits, and while the Unity Stage is too slow for it.
       error-title: Unity Stage error
       output:
         fallback-description: This build of the Unity Stage cannot show the spatial reality display, so it shows a window. A build with the Sony plugin can show it.

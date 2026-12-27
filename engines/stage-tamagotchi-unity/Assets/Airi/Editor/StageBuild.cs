@@ -2,6 +2,7 @@ using System.IO;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
+using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
 namespace Airi.Stage.Editor
 {
@@ -47,6 +48,7 @@ namespace Airi.Stage.Editor
             }
 
             CopyShiftJisSupport();
+            CopyClothLicense();
         }
 
         /// <summary>
@@ -63,6 +65,22 @@ namespace Airi.Stage.Editor
             foreach (string file in new[] { "I18N.dll", "I18N.CJK.dll" })
             {
                 File.Copy(Path.Combine(source, file), Path.Combine(managed, file), true);
+            }
+        }
+
+        /// <summary>
+        /// Puts the license and the notice of NeuralClothUnity beside the player. Its Apache-2.0 license asks for both with
+        /// each copy of the compiled code.
+        /// </summary>
+        private static void CopyClothLicense()
+        {
+            string package = PackageInfo.FindForAssetPath("Packages/com.kblood.neuralcloth").resolvedPath;
+            string target = Path.Combine(Path.GetDirectoryName(OutputPath), "Licenses", "NeuralClothUnity");
+            Directory.CreateDirectory(target);
+
+            foreach (string file in new[] { "LICENSE", "NOTICE" })
+            {
+                File.Copy(Path.Combine(package, file), Path.Combine(target, file), true);
             }
         }
     }

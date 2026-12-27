@@ -300,6 +300,12 @@ namespace Airi.Stage
             }
         }
 
+        /// <summary>The cloth holds GPU buffers, and Unity warns about each buffer that is left at the end.</summary>
+        private void OnApplicationQuit()
+        {
+            _mmd?.Clear();
+        }
+
         private void OnDestroy()
         {
             _lifetime.Cancel();
@@ -452,6 +458,10 @@ namespace Airi.Stage
                 case CharacterAttentionMessage attention:
                     _attention = attention.ToViewer;
                     Debug.Log($"[Airi] Attention: {(attention.ToViewer ? "viewer" : "none")}.");
+                    break;
+                case CharacterClothMessage cloth:
+                    Debug.Log($"[Airi] Cloth: {(cloth.Enabled ? "on" : "off")}.");
+                    _mmd.SetCloth(cloth.Enabled);
                     break;
                 case RoomScreenMessage screen:
                     // Electron sends frames only during a commentary. Without a screen place, they go nowhere.

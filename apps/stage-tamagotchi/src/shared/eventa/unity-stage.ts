@@ -47,6 +47,7 @@ export type UnityStageSignal
     | { type: 'host.character.frame', payload: CharacterFrame }
     | { type: 'host.character.attention', payload: { target: CharacterAttentionTarget } }
     | { type: 'host.character.activity', payload: { activity: CharacterActivity } }
+    | { type: 'host.character.cloth', payload: { enabled: boolean } }
     | { type: 'host.room.screen', payload: { image: string } }
     | { type: 'host.chat.feed', payload: { entries: ChatFeedEntry[] } }
 

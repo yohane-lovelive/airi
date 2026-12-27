@@ -2,6 +2,7 @@ import type { InferOutput } from 'valibot'
 
 import {
   array,
+  boolean,
   check,
   finite,
   literal,
@@ -114,6 +115,15 @@ const characterActivitySchema = strictObject({
 })
 
 /**
+ * Whether a cloth solver moves the clothes of an MMD model, in place of the MMD physics. The solver needs much of the
+ * GPU, so the owner decides it in Settings. The sidecar keeps the last value until the next message, and a new sidecar
+ * starts without the solver.
+ */
+const characterClothSchema = strictObject({
+  enabled: boolean(),
+})
+
+/**
  * The longest frame of the room screen, in characters of base64. It holds about 1.5 MB of JPEG. A frame of 960 pixels
  * on its long side is far smaller.
  */
@@ -199,6 +209,10 @@ export const HostMessageSchema = variant('type', [
   strictObject({
     type: literal('host.character.activity'),
     payload: characterActivitySchema,
+  }),
+  strictObject({
+    type: literal('host.character.cloth'),
+    payload: characterClothSchema,
   }),
   strictObject({
     type: literal('host.room.screen'),

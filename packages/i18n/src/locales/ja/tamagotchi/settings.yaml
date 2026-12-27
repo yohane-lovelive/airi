@@ -26,6 +26,9 @@ pages:
     unity-stage:
       back: 標準のステージに戻す
       cancel-waiting: Unity Editor を待っています。選択するとキャンセルします。
+      cloth:
+        title: 'Unity ステージ: 布シミュレーション（実験的）'
+        description: MMD モデルのスカート、袖、裾を布として動かします。服の作りを見分けられたモデルでのみ動きます。GPU の負荷が大きいため、ゲームが重くなることがあります。キャラクターが座っている間と、Unity ステージの表示が遅い間は止まります。
       error-title: Unity ステージのエラー
       output:
         fallback-description: この Unity ステージのビルドは空間再現ディスプレイに表示できないため、ウィンドウに表示しています。Sony のプラグインを入れたビルドで表示できます。

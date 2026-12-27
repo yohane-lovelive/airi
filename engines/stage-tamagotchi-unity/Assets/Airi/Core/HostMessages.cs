@@ -218,6 +218,21 @@ namespace Airi.Stage.Core
     }
 
     /// <summary>
+    /// Whether a cloth solver moves the clothes of an MMD model. The sidecar keeps the last value until the next message,
+    /// and a new sidecar starts without the solver. A model without clothes for the solver ignores it.
+    /// </summary>
+    public sealed class CharacterClothMessage : HostMessage
+    {
+        /// <summary>False leaves the clothes to the MMD physics.</summary>
+        public readonly bool Enabled;
+
+        public CharacterClothMessage(bool enabled)
+        {
+            Enabled = enabled;
+        }
+    }
+
+    /// <summary>
     /// One frame of the game for the screen of the room, during a commentary. The sidecar shows it and keeps it in memory
     /// only, so it never reaches the disk.
     /// </summary>

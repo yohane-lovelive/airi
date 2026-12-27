@@ -67,6 +67,12 @@ At a place with a screen, for example the desk, the camera moves to a view of th
 
 The desk of the commentary gets a second monitor and a webcam. While she sits there, the second monitor shows her face from the front. During a commentary, she looks into the webcam for each line, and the first monitor shows the game. The frames of the game stay in memory.
 
+## Move the Clothes as Cloth
+
+The switch "Unity Stage: Cloth simulation" on the models page of Settings moves the skirt and the sleeves of an MMD model with a cloth solver. [The ADR of the cloth](../../docs/ai/adr/2026-12-23-unity-stage-cloth.md) has the design. It moves a skirt or a coat that goes around both legs, down to below the knees. On a model with such clothes, it also moves the hem of a jacket and each sleeve that is wide enough. The player log names each piece that moves as cloth, and the reason for each piece that does not. The MMD physics moves the other clothes. When the stage draws fewer than 43 pictures each second, the MMD physics moves all clothes for a time, because a slow stage breaks the cloth.
+
+The solver takes about 12.5 ms of GPU time for each picture on an RTX 5080, so a game beside it runs slower. While the character sits or crosses her arms, the solver stops.
+
 ## Import a Room
 
 A room is a Unity package of a world, for example a VRChat world from BOOTH. Read its license first. Most such licenses forbid redistribution, so the package and each imported file stay on your PC.
@@ -149,6 +155,8 @@ Unity runs only one `-executeMethod` in a batch run, so the setup and the build 
 - `Assets/Airi/Core/`: code with no `UnityEngine` reference. It must compile with C# 9 on .NET Standard 2.1, as in Unity.
 - `Assets/Airi/Stage/`: the connection, the VRM and MMD avatars, the `.vrma` clips, the display output, the looks, the rooms, and the walk.
 - `Assets/Airi/Editor/`: the project setup, the player build, the room import, and the motion import.
+- `Assets/Airi/Core/Cloth/`: makes the plain cloth and the capsules from the mesh of a model, and watches for a broken cloth.
+- `Assets/Airi/Cloth/Resources/AiriCloth/`: the compute shader that dresses the real clothes on the plain cloth.
 - `Assets/Airi/Looks/Resources/AiriLooks/`: material templates of the lilToon look. `setup:project` writes them.
 - `Assets/Airi/Room/Resources/AiriRoom/`: the unlit material of the screens that the stage adds to a room. `setup:project` writes it.
 - `Assets/StreamingAssets/AiriMotions/`: the clips that the player carries, for now the walk and the four sit clips.
@@ -181,11 +189,13 @@ dotnet format stage-tamagotchi-unity.slnx --verify-no-changes
 
 ## Dependencies
 
-`Core` uses Newtonsoft.Json. `dotnet` gets it from NuGet, and Unity gets it from the `com.unity.nuget.newtonsoft-json` package. `Stage` uses UniVRM v0.131.4, lilToon 2.4.1, AI Navigation 2.0.16, and URP, which `Packages/manifest.json` pins, and the vendored unity-mmd-loader v0.5.1.
+`Core` uses Newtonsoft.Json. `dotnet` gets it from NuGet, and Unity gets it from the `com.unity.nuget.newtonsoft-json` package. `Stage` uses UniVRM v0.131.4, lilToon 2.4.1, NeuralClothUnity 0.1.0, AI Navigation 2.0.16, and URP, which `Packages/manifest.json` pins, and the vendored unity-mmd-loader v0.5.1.
 
 The stage makes lilToon materials at runtime. So `setup:project` sets `LILTOON_DISABLE_OPTIMIZATION`, and a build keeps each feature of lilToon.
 
 MMD files use Shift_JIS, and a Mono player has no tables for it. So `StageBuild` copies `I18N.dll` and `I18N.CJK.dll` from the Editor to each player.
+
+NeuralClothUnity is under Apache-2.0. `StageBuild` copies its license and its notice to `Licenses/NeuralClothUnity` beside each player.
 
 A `dotnet` build cannot see a name that collides with `UnityEngine`, for example `HumanPose`. So build the player after a change of `Core`.
 

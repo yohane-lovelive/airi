@@ -30,6 +30,12 @@ import {
 } from '../../shared/eventa/unity-stage'
 import { readDisplayModelFile, readPmxPackage } from './display-model-file'
 
+/** Where the Unity stage shows the character. This device keeps the choice, because only it has the display. */
+export const UNITY_STAGE_OUTPUT_SETTING = defineDeviceSetting('unity-stage', 'output')
+
+/** Whether the cloth solver moves the clothes of an MMD model. This device keeps the choice, because its GPU does the work. */
+export const UNITY_STAGE_CLOTH_SETTING = defineDeviceSetting('unity-stage', 'cloth')
+
 /**
  * Makes the renderer of this window follow the sidecar.
  *
@@ -58,8 +64,8 @@ export function syncUnityStageRenderer(
  *
  * Owned state: the output of `useStageSidecarStore`, the last known status of the sidecar, the last attention target,
  * the last activity, and the last chat feed. All end with the scope of the page. A new `running` status sends the idle,
- * the model, a `viewer` attention, a `watching-screen` activity, and the chat feed again, because a new sidecar has
- * none of them.
+ * the model, a `viewer` attention, a `watching-screen` activity, an active cloth, and the chat feed again, because a new
+ * sidecar has none of them.
  */
 export function useUnityStageBridge() {
   const { t } = useI18n()
@@ -74,6 +80,7 @@ export function useUnityStageBridge() {
   const playVrmaGesture = useElectronEventaInvoke(unityStagePlayVrmaGesture)
   const reportError = useElectronEventaInvoke(unityStageReportError)
   const sidecarState = shallowRef<ElectronStageSidecarStatus['state']>('stopped')
+  const cloth = useDeviceSetting<boolean>(UNITY_STAGE_CLOTH_SETTING, false)
 
   /** A newer model or session replaces the sync in progress, so an old model cannot arrive last. */
   let sceneGeneration = 0
@@ -90,6 +97,10 @@ export function useUnityStageBridge() {
 
   function sendActivity() {
     context.value.emit(unityStageSignal, { type: 'host.character.activity', payload: { activity } })
+  }
+
+  function sendCloth() {
+    context.value.emit(unityStageSignal, { type: 'host.character.cloth', payload: { enabled: cloth.value } })
   }
 
   /** The same for the lines of the chat. Before the first feed, no lines exist. */
@@ -235,10 +246,20 @@ export function useUnityStageBridge() {
       void syncScene(model)
   })
 
+  // The owner sees a change of the setting at once. A sidecar that starts later learns it from its first status.
+  watch(cloth, () => {
+    if (sidecarState.value === 'running')
+      sendCloth()
+  })
+
   function applyStatus(status: ElectronStageSidecarStatus) {
     const started = status.state === 'running' && sidecarState.value !== 'running'
     sidecarState.value = status.state
     syncUnityStageRenderer(settingsStore, status)
+
+    // The cloth goes before the model, so the model starts with it. A new sidecar has no cloth, so `false` stays here.
+    if (started && cloth.value)
+      sendCloth()
 
     // A new sidecar starts with `none`, so only `viewer` and `watching-screen` need to go again.
     if (started && attention === 'viewer')
@@ -266,13 +287,11 @@ export function useUnityStageBridge() {
   })
 }
 
-/** Where the Unity stage shows the character. This device keeps the choice, because only it has the display. */
-export const UNITY_STAGE_OUTPUT_SETTING = defineDeviceSetting('unity-stage', 'output')
-
 /**
  * The switch of the Unity stage, for Settings.
  *
- * The output applies at a start, so Settings locks its choice while the stage is active. `outputFallback` is true while
+ * The output applies at a start, so Settings locks its choice while the stage is active. The cloth applies at once, and
+ * `useUnityStageBridge` sends it. `outputFallback` is true while
  * the running sidecar shows another output than the request, for example a build without the Sony plugin.
  *
  * @param stopOtherStage Runs before a start, because one sidecar draws at a time.
@@ -287,6 +306,7 @@ export function useUnityStageSwitch(stopOtherStage: () => Promise<unknown>) {
   const switching = ref(false)
   const switchError = ref<string>()
   const output = useDeviceSetting<StageOutput>(UNITY_STAGE_OUTPUT_SETTING, 'window')
+  const cloth = useDeviceSetting<boolean>(UNITY_STAGE_CLOTH_SETTING, false)
 
   /** True also while an attached sidecar has not connected, so the owner can cancel the wait. */
   const active = computed(() => status.value.state === 'starting' || status.value.state === 'running')
@@ -342,5 +362,5 @@ export function useUnityStageSwitch(stopOtherStage: () => Promise<unknown>) {
 
   onScopeDispose(() => disposeStatusListener?.())
 
-  return { active, errorMessage, output, outputFallback, stopIfActive, switching, toggle, waiting }
+  return { active, cloth, errorMessage, output, outputFallback, stopIfActive, switching, toggle, waiting }
 }

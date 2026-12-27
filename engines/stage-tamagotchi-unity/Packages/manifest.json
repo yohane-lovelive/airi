@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "com.kblood.neuralcloth": "https://github.com/kblood/NeuralClothUnity.git#b5a9454946bd3d2b4332100a61f1c2e0c4318695",
     "com.unity.ai.navigation": "2.0.16",
     "com.unity.modules.animation": "1.0.0",
     "com.unity.modules.assetbundle": "1.0.0",

@@ -1,5 +1,14 @@
 {
   "dependencies": {
+    "com.kblood.neuralcloth": {
+      "version": "https://github.com/kblood/NeuralClothUnity.git#b5a9454946bd3d2b4332100a61f1c2e0c4318695",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {
+        "com.unity.render-pipelines.universal": "17.3.0"
+      },
+      "hash": "b5a9454946bd3d2b4332100a61f1c2e0c4318695"
+    },
     "com.unity.ai.navigation": {
       "version": "2.0.16",
       "depth": 0,

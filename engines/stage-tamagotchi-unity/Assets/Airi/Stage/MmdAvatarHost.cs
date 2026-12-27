@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,7 +27,7 @@ namespace Airi.Stage
     public sealed class MmdAvatarHost : IAvatarHost
     {
         /// <summary>The default of the loader. MMD models are about 20 units tall.</summary>
-        private const float ImportScale = 0.1f;
+        internal const float ImportScale = 0.1f;
 
         /// <summary>A long frame must not throw the physics bodies away in one step.</summary>
         private const float MaxPhysicsStepSeconds = 0.1f;
@@ -40,6 +41,17 @@ namespace Airi.Stage
         private GameObject _current;
         private MmdHumanoidRetarget _retarget;
         private AiriMmdHostPose _hostPose;
+        private MmdUnityModelInstance _instance;
+        private string[] _boneNames;
+
+        /// <summary>The cloth of the current model, or null while the MMD physics moves the clothes.</summary>
+        private MmdCloth _cloth;
+
+        /// <summary>The last wish of the host. A new model takes it too.</summary>
+        private bool _clothEnabled;
+
+        /// <summary>The number of the newest change of the cloth. A slow start drops its result when the number changed.</summary>
+        private int _newestCloth;
         private Dictionary<string, int> _morphOfSlot = new Dictionary<string, int>();
         private int _newestLoad;
 
@@ -124,6 +136,8 @@ namespace Airi.Stage
             _current = root;
             _retarget = retarget;
             _hostPose = hostPose;
+            _instance = instance;
+            _boneNames = model.bones.Select(bone => bone.name).ToArray();
             _morphOfSlot = FindMorphsOfSlots(model);
             _look.Apply(root.GetComponentsInChildren<Renderer>(), AvatarMaterialFormat.Mmd, _lookMaterials);
 
@@ -135,6 +149,9 @@ namespace Airi.Stage
                 + $"{instance.LoadedDiffuseTextureCount} textures, {instance.MissingTextureReferenceCount} missing, "
                 + $"{instance.UnsupportedTextureReferenceCount} unsupported");
 
+            // The cloth comes a moment later, so the model does not wait for it.
+            _ = StartClothAsync();
+
             // The old model leaves large textures and arrays behind. A destroy frees them only at the
             // next unload, so a run of model changes grows without this call.
             await Resources.UnloadUnusedAssets();
@@ -143,11 +160,29 @@ namespace Airi.Stage
             return bounds;
         }
 
+        /// <summary>
+        /// Turns the cloth solver on or off, for the current model and for each later one. A model without clothes for
+        /// the solver keeps the MMD physics.
+        /// </summary>
+        public void SetCloth(bool enabled)
+        {
+            if (enabled == _clothEnabled)
+            {
+                return;
+            }
+
+            _clothEnabled = enabled;
+            StopCloth();
+            _ = StartClothAsync();
+        }
+
         public void Clear()
         {
+            StopCloth();
             if (_current != null)
             {
                 Object.Destroy(_current);
+                _instance = null;
                 _current = null;
                 _retarget = null;
                 _hostPose = null;
@@ -182,6 +217,9 @@ namespace Airi.Stage
             // pose looks better while the idle clip is missing. The physics keep running in this pose.
             if (character.HasMotion)
             {
+                // The cloth has no room between an arm and the hips, so the arms hang a little away from them. A sit has its
+                // own places for the hands.
+                _retarget.ArmOpenDegrees = _cloth != null ? _cloth.ArmOpenDegrees * (1f - character.Seat.Depth) : 0f;
                 _retarget.Apply(
                     character.Pose,
                     character.EyesYaw,
@@ -195,12 +233,43 @@ namespace Airi.Stage
             }
 
             _hostPose.Step(Mathf.Min(deltaSeconds, MaxPhysicsStepSeconds));
+            _cloth?.Step(deltaSeconds, character.Seat.IsPlaying);
+            if (_cloth?.Failed == true)
+            {
+                StopCloth();
+            }
 
             // The step writes the material morphs to the materials of the loader.
             if (morphsChanged)
             {
                 _lookMaterials.Sync();
             }
+        }
+
+        private async Task StartClothAsync()
+        {
+            if (!_clothEnabled || _instance == null)
+            {
+                return;
+            }
+
+            int start = ++_newestCloth;
+            try
+            {
+                _cloth = await MmdCloth.CreateAsync(_instance, _boneNames, () => start == _newestCloth) ?? _cloth;
+            }
+            catch (Exception error)
+            {
+                // The clothes are an extra, so the model stays on the stage without the solver.
+                Debug.LogError($"[Airi] The cloth did not start, so the MMD physics moves the clothes: {error}");
+            }
+        }
+
+        private void StopCloth()
+        {
+            _newestCloth++;
+            _cloth?.Dispose();
+            _cloth = null;
         }
 
         private static Dictionary<string, int> FindMorphsOfSlots(MmdModelDefinition model)

@@ -49,6 +49,7 @@ public static partial class Program
         TestGaze();
         TestSitting();
         TestActivity();
+        TestCloth();
         TestPlaceShot();
         TestChatPanel();
         TestSrDisplayFit();
@@ -87,7 +88,7 @@ public static partial class Program
         }
 
         // The TypeScript test checks that the fixtures cover every type of the schema.
-        Check(seen.Count == 10, $"host message types in the fixtures: {seen.Count}");
+        Check(seen.Count == 11, $"host message types in the fixtures: {seen.Count}");
     }
 
     /// <summary>Compares each parsed field with the fixture, so no field gets lost on the way.</summary>
@@ -129,6 +130,9 @@ public static partial class Program
                 break;
             case CharacterActivityMessage activity:
                 Check(activity.WatchingScreen == ((string)payload["activity"] == "watching-screen"), "activity");
+                break;
+            case CharacterClothMessage cloth:
+                Check(cloth.Enabled == (bool)payload["enabled"], "cloth");
                 break;
             case RoomScreenMessage screen:
                 Check(screen.Image.Length > 2 && screen.Image[0] == 0xFF && screen.Image[1] == 0xD8, "the screen image is a JPEG");

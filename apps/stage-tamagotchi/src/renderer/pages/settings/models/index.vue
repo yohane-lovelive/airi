@@ -18,7 +18,7 @@ import { useElectronEventaContext, useElectronEventaInvoke } from '@proj-airi/el
 import { ModelSettingsPanel } from '@proj-airi/stage-ui/components/scenarios/settings/model-settings'
 import { useAnalytics } from '@proj-airi/stage-ui/composables'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
-import { Alert, GhostButton, Select } from '@proj-airi/ui'
+import { Alert, FieldCheckbox, GhostButton, Select } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -438,6 +438,12 @@ onUnmounted(() => {
               :content-min-width="420"
             />
           </div>
+          <FieldCheckbox
+            v-model="unityStage.cloth.value"
+            :class="['w-full']"
+            :label="t('tamagotchi.settings.pages.models.unity-stage.cloth.title')"
+            :description="t('tamagotchi.settings.pages.models.unity-stage.cloth.description')"
+          />
         </template>
       </ModelSettingsPanel>
     </div>

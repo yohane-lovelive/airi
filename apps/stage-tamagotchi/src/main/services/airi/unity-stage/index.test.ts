@@ -410,6 +410,7 @@ describe('createUnityStageManager', () => {
       || message.type === 'host.character.frame'
       || message.type === 'host.character.attention'
       || message.type === 'host.character.activity'
+      || message.type === 'host.character.cloth'
       || message.type === 'host.room.screen'
       || (message.type === 'host.character.gesture' && message.payload?.kind === 'keys'))
 

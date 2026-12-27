@@ -31,7 +31,7 @@ import {
   unityStageStatusChanged,
   unityStageStop,
 } from '../../shared/eventa/unity-stage'
-import { UNITY_STAGE_OUTPUT_SETTING, useUnityStageBridge, useUnityStageSwitch } from './unity-stage'
+import { UNITY_STAGE_CLOTH_SETTING, UNITY_STAGE_OUTPUT_SETTING, useUnityStageBridge, useUnityStageSwitch } from './unity-stage'
 
 /** The type arguments make the context invocable, so `defineInvokeHandler` accepts it. */
 type MemoryContext = ReturnType<typeof createContext<unknown, { raw?: unknown }>>
@@ -113,6 +113,7 @@ describe('the Unity stage in the renderer', () => {
     order = []
     initialStatus = statusOf('stopped')
     deleteDeviceSetting(UNITY_STAGE_OUTPUT_SETTING)
+    deleteDeviceSetting(UNITY_STAGE_CLOTH_SETTING)
     start.mockReset().mockReturnValue(statusOf('running'))
     stop.mockReset().mockReturnValue(statusOf('stopped'))
     playVrma.mockReset().mockImplementation(payload => void gestures.push(payload))
@@ -262,6 +263,50 @@ describe('the Unity stage in the renderer', () => {
 
       await vi.waitFor(() => expect(signals).toHaveLength(2))
       expect(signals[1]).toEqual({ type: 'host.character.activity', payload: { activity: 'watching-screen' } })
+    })
+
+    it('sends each change of the cloth to a running sidecar in a form that the protocol accepts', async () => {
+      await mount(useUnityStageBridge)
+      emitStatus(statusOf('running'))
+      await nextTick()
+
+      setDeviceSettingValue(UNITY_STAGE_CLOTH_SETTING, true)
+      await vi.waitFor(() => expect(signals).toHaveLength(1))
+      setDeviceSettingValue(UNITY_STAGE_CLOTH_SETTING, false)
+      await vi.waitFor(() => expect(signals).toHaveLength(2))
+
+      expect(signals).toEqual([
+        { type: 'host.character.cloth', payload: { enabled: true } },
+        { type: 'host.character.cloth', payload: { enabled: false } },
+      ])
+      expect(() => signals.forEach(signal => parseHostMessage(signal))).not.toThrow()
+    })
+
+    it('sends an active cloth to each sidecar that starts', async () => {
+      setDeviceSettingValue(UNITY_STAGE_CLOTH_SETTING, true)
+      await mount(useUnityStageBridge)
+      emitStatus(statusOf('running'))
+      await vi.waitFor(() => expect(signals).toHaveLength(1))
+
+      emitStatus(statusOf('starting'))
+      await nextTick()
+      emitStatus(statusOf('running'))
+
+      await vi.waitFor(() => expect(signals).toHaveLength(2))
+      expect(signals[1]).toEqual({ type: 'host.character.cloth', payload: { enabled: true } })
+    })
+
+    it('sends no cloth while no sidecar runs, and none for the default', async () => {
+      await mount(useUnityStageBridge)
+
+      setDeviceSettingValue(UNITY_STAGE_CLOTH_SETTING, true)
+      await nextTick()
+      setDeviceSettingValue(UNITY_STAGE_CLOTH_SETTING, false)
+      await nextTick()
+      emitStatus(statusOf('running'))
+      await new Promise(resolve => setTimeout(resolve, 50))
+
+      expect(signals).toEqual([])
     })
 
     it('sends a frame of the room screen in a form that the protocol accepts', async () => {
@@ -610,6 +655,17 @@ describe('the Unity stage in the renderer', () => {
 
       expect(exposed.output.value).toBe('spatial-reality-display')
       expect(start).toHaveBeenCalledWith({ output: 'spatial-reality-display' })
+    })
+
+    it('keeps the cloth on this device, and it is off at first', async () => {
+      const { exposed } = await mount(() => useUnityStageSwitch(async () => {}))
+      expect(exposed.cloth.value).toBe(false)
+
+      exposed.cloth.value = true
+      await nextTick()
+
+      const again = await mount(() => useUnityStageSwitch(async () => {}))
+      expect(again.exposed.cloth.value).toBe(true)
     })
 
     it('tells when the sidecar shows another output than the request', async () => {

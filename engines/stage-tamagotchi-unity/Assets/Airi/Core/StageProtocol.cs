@@ -99,6 +99,9 @@ namespace Airi.Stage.Core
                     return ParseAttention(payload);
                 case "host.character.activity":
                     return ParseActivity(payload);
+                case "host.character.cloth":
+                    RequireOnlyFields(payload, "enabled");
+                    return new CharacterClothMessage(ReadBoolean(payload, "enabled"));
                 case "host.room.screen":
                     return ParseRoomScreen(payload);
                 case "host.chat.feed":
@@ -495,6 +498,17 @@ namespace Airi.Stage.Core
             }
 
             throw new StageProtocolException($"The field {field} must be an array.");
+        }
+
+        private static bool ReadBoolean(JObject parent, string field)
+        {
+            JToken token = ReadField(parent, field);
+            if (token.Type != JTokenType.Boolean)
+            {
+                throw new StageProtocolException($"The field {field} must be true or false.");
+            }
+
+            return (bool)token;
         }
 
         private static float ReadNumber(JObject parent, string field)

@@ -46,6 +46,14 @@ namespace Airi.Stage.Core
         private const float EyeYawLimit = 0.35f;
         private const float EyePitchLimit = 0.25f;
 
+        /// <summary>An arm at this angle from straight down, or below it, opens by the whole of <see cref="ArmOpenDegrees"/>.</summary>
+        private const double OpensBelowDegrees = 35;
+
+        /// <summary>An arm above this angle is away from the hips, so it stays as the pose has it.</summary>
+        private const double StaysAboveDegrees = 60;
+
+        private static readonly int LeftUpperArm = HumanBones.IndexOf("leftUpperArm");
+        private static readonly int RightUpperArm = HumanBones.IndexOf("rightUpperArm");
         private static readonly string[] LeftEyeNames = { "左目", "eye_L", "EyeLeft", "LeftEye" };
         private static readonly string[] RightEyeNames = { "右目", "eye_R", "EyeRight", "RightEye" };
         private static readonly string[] BothEyesNames = { "両目", "Eyes" };
@@ -59,6 +67,12 @@ namespace Airi.Stage.Core
         private readonly StageQuaternion[] _vrmWorld;
         private readonly StageQuaternion[] _boneWorld;
         private readonly int _hipsTarget;
+
+        /// <summary>
+        /// Turns each hanging arm away from the body by this angle. The hips of a model can be wider than the ones of the
+        /// person who made the motion, and then the sleeves lie inside the skirt. 0 keeps the pose.
+        /// </summary>
+        public float ArmOpenDegrees { get; set; }
 
         /// <summary>The indices of the PMX bones that this retarget writes.</summary>
         public IReadOnlyList<int> DrivenBones { get; }
@@ -140,7 +154,13 @@ namespace Airi.Stage.Core
             for (int human = 0; human < HumanBones.Count; human++)
             {
                 int parent = HumanBones.ParentOf(human);
-                _vrmWorld[human] = parent >= 0 ? _vrmWorld[parent] * pose.Rotations[human] : pose.Rotations[human];
+                StageQuaternion turn = pose.Rotations[human];
+                if (ArmOpenDegrees != 0 && (human == LeftUpperArm || human == RightUpperArm))
+                {
+                    turn = OpenArm(turn, human == LeftUpperArm ? 1 : -1);
+                }
+
+                _vrmWorld[human] = parent >= 0 ? _vrmWorld[parent] * turn : turn;
             }
 
             foreach (int index in _order)
@@ -178,6 +198,21 @@ namespace Airi.Stage.Core
                 localPositionOffsets[offset + 1] = pose.HipsY * HipHeight;
                 localPositionOffsets[offset + 2] = -pose.HipsZ * HipHeight;
             }
+        }
+
+        /// <summary>
+        /// Turns an upper arm away from the body.
+        /// </summary>
+        /// <param name="turn">The rotation of the arm from the T-pose, in the frame of the shoulder.</param>
+        /// <param name="side">1 for the left arm at +X, and -1 for the right arm.</param>
+        private StageQuaternion OpenArm(StageQuaternion turn, int side)
+        {
+            // The height of the arm direction: the rotated X axis of the T-pose.
+            double height = side * 2 * ((turn.X * turn.Y) + (turn.W * turn.Z));
+            double fromDown = Math.Acos(Math.Max(-1, Math.Min(1, -height))) * 180 / Math.PI;
+            double share = Math.Max(0, Math.Min(1, (StaysAboveDegrees - fromDown) / (StaysAboveDegrees - OpensBelowDegrees)));
+            double half = side * ArmOpenDegrees * share * share * (3 - (2 * share)) * Math.PI / 360;
+            return new StageQuaternion(0, 0, (float)Math.Sin(half), (float)Math.Cos(half)) * turn;
         }
 
         private static List<int> FindEyeBones(Dictionary<string, int> boneIndex)
