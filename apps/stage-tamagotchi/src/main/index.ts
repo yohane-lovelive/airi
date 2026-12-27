@@ -69,6 +69,7 @@ import { reviewAutoApproval } from './services/airi/mcp-servers/auto-review-clie
 import { deliverTerminalNotice } from './services/airi/mcp-servers/terminal-notice'
 import { setupMotionGenerator } from './services/airi/motion-generator'
 import { PerceptionRecorderService } from './services/airi/perception-recorder'
+import { setupPhone } from './services/airi/phone'
 import { setupExtensionHost } from './services/airi/plugins'
 import { createBuiltInExtensionKits } from './services/airi/plugins/kits'
 import { setupUnityStageManager } from './services/airi/unity-stage'
@@ -405,6 +406,10 @@ app.whenReady().then(async () => {
       })
       on('stop', () => hermesAgent.dispose())
     },
+  })
+  injeca.provide('services:phone', ({ on }) => {
+    const phone = setupPhone(createContext(ipcMain).context, { getRuntime: () => userFacingMainWindow?.webContents, getRoot: getRendererRoot })
+    on('stop', () => phone.dispose())
   })
   const approvalDispatch: { presentComputerUse?: (request: ComputerUseApprovalRequest, signal?: AbortSignal) => Promise<boolean> } = {}
   const computerUse = injeca.provide('services:computer-use', {

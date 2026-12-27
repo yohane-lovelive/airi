@@ -470,3 +470,33 @@ weather-tool-call:
     snow: Snow
     extreme-snow: Heavy snow
     thunderstorm: Thunderstorm
+phone:
+  loading: 'Loading {name}…'
+  retry: Try again
+  states:
+    connecting:
+      title: Connecting to AIRI…
+    unregistered:
+      title: This phone is not registered
+      description: On the PC, open "Settings > Modules > Phone" in AIRI, and scan the QR code with the camera of this phone.
+    code-expired:
+      title: This QR code no longer works
+      description: It is too old, or a phone already used it. Show a new QR code on the PC and scan it.
+    no-model:
+      title: A phone cannot show this model
+      description: Only MMD models work now. Choose an MMD model in AIRI on the PC, then try again.
+    failed:
+      title: AIRI did not answer
+      description: Check that AIRI runs on the PC, and that Tailscale is connected on this phone.
+  smoothness:
+    title: Smoothness
+    measure: Measure (about 40 seconds)
+    measuring: Measuring…
+    interrupted: The page was hidden, so the measurement stopped. Measure again.
+    result: '{fps} fps (lowest {slowest})'
+    trials:
+      standard: Standard
+      without-sway: Without swaying hair and clothes
+      lower-resolution: Lower resolution
+    heat: 'Open for {minutes} min'
+    heat-result: 'First {first} → now {latest} fps'

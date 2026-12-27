@@ -1367,6 +1367,55 @@ pages:
         airi-awkward: 気まずい
         airi-agree: 'はい'
         airi-disagree: 遠慮します
+    phone:
+      title: スマホ
+      description: 登録したスマホから、この PC の AIRI を使います
+      enable: スマホから使う
+      enable-description: 登録したスマホのブラウザーで、この PC の AIRI を開けるようにします。
+      safety: つなげるのは、あなたの Tailscale に入っていて、ここで登録した端末だけです。インターネットには公開しません。スマホから設定画面や API キーは見えません。使っている間は、この PC と AIRI が動いている必要があります。
+      failed: 'うまくいきませんでした。{message}'
+      connection:
+        checking: 接続を確認しています…
+        ready: スマホからつなげます
+        retry: もう一度確かめる
+        no-pages:
+          title: 開発者モードでは使えません
+          steps: start-airi.bat をそのまま実行して、通常モードで起動してください。
+        port-in-use:
+          title: ほかのアプリが、同じポートを使っています
+          steps: ポート 6130 を使っているアプリを閉じてから、もう一度確かめてください。
+        tailscale-missing:
+          title: Tailscale が見つかりません
+          steps: この PC に Tailscale をインストールして、サインインしてください。
+        tailscale-stopped:
+          title: Tailscale がつながっていません
+          steps: タスクトレイの Tailscale をつないでから、もう一度確かめてください。
+        tailscale-no-https:
+          title: Tailscale の HTTPS がオフです
+          steps: |-
+            1. Tailscale の管理画面で「DNS」を開きます。
+            2. 「HTTPS Certificates」の「Enable HTTPS」を押します。
+            3. ここに戻って、もう一度確かめてください。
+            この PC の名前は、証明書の公開記録に載ります。
+        failed:
+          title: Tailscale で公開できませんでした
+      pairing:
+        title: スマホの登録
+        description: |-
+          1. スマホの Tailscale をつなぎます。
+          2. QR コードを表示して、スマホのカメラで読み取ります。
+          3. ブラウザーで開くと、登録が終わります。
+        show: QR コードを表示
+        renew: 新しい QR コードを表示
+        image: スマホを登録する QR コード
+        remaining: 'この QR コードで登録できるのは 1 台だけです。残り {time}'
+      devices:
+        title: 登録したスマホ
+        empty: まだ登録したスマホはありません。
+        times: '登録 {registered} ・ 最後の利用 {seen}'
+        remove: 登録を取り消す
+        remove-confirm: 取り消す
+        cancel: やめる
     hermes-agent:
       title: Hermes エージェント
       description: PC での作業を、AIRI から hermes に任せます

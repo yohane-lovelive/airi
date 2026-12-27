@@ -1,3 +1,5 @@
+import type { ServeStaticOptions } from 'h3'
+
 import { readFile, stat } from 'node:fs/promises'
 
 import { H3, serveStatic } from 'h3'
@@ -13,6 +15,26 @@ function isAddressMissing(error: unknown) {
   return error instanceof Error && 'code' in error && (error.code === 'EADDRNOTAVAIL' || error.code === 'EAFNOSUPPORT')
 }
 
+/** Reads the built pages below a folder for `serveStatic`. It gives no file outside the folder. */
+export function pageFiles(getRoot: () => string): ServeStaticOptions {
+  const resolveFile = (id: string) => resolveStaticAssetFilePath(getRoot(), id)
+  return {
+    // The entry pages keep their names between two builds, so the browser asks for a newer file each time.
+    headers: { 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' },
+    getType: defaultStaticAssetMimeTypeResolver,
+    getMeta: async (id) => {
+      const path = await resolveFile(id)
+      const file = path ? await stat(path) : undefined
+      // The tag has no order, so the browser also takes an older build after a newer one.
+      return file?.isFile() ? { size: file.size, etag: `"${file.size.toString(36)}-${file.mtimeMs.toString(36)}"` } : undefined
+    },
+    getContents: async (id) => {
+      const path = await resolveFile(id)
+      return path ? await readFile(path) : undefined
+    },
+  }
+}
+
 /**
  * Serves the built pages at the address of the dev server.
  *
@@ -25,22 +47,8 @@ export class PageServer {
   private readonly servers: ReturnType<typeof createH3Server>[]
 
   constructor(pageUrl: string, getRoot: () => string) {
-    const resolveFile = (id: string) => resolveStaticAssetFilePath(getRoot(), id)
-    const app = new H3().all('/**', event => serveStatic(event, {
-      // The entry pages keep their names between two builds, so the browser asks for a newer file each time.
-      headers: { 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' },
-      getType: defaultStaticAssetMimeTypeResolver,
-      getMeta: async (id) => {
-        const path = await resolveFile(id)
-        const file = path ? await stat(path) : undefined
-        // The tag has no order, so the browser also takes an older build after a newer one.
-        return file?.isFile() ? { size: file.size, etag: `"${file.size.toString(36)}-${file.mtimeMs.toString(36)}"` } : undefined
-      },
-      getContents: async (id) => {
-        const path = await resolveFile(id)
-        return path ? await readFile(path) : undefined
-      },
-    }))
+    const files = pageFiles(getRoot)
+    const app = new H3().all('/**', event => serveStatic(event, files))
     const port = Number(new URL(pageUrl).port)
     this.servers = loopbackHosts.map(host => createH3Server({ app, host, port }))
   }

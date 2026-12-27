@@ -86,6 +86,7 @@ import { initializeElectronAuthCallbackBridge } from './bridges/electron-auth-ca
 import { initializeIOTraceHubBridge } from './bridges/io-trace-hub'
 import { createElectronOwnerPresenceSource } from './bridges/owner-presence'
 import { createElectronPerceptionRecorder } from './bridges/perception-recorder'
+import { initializePhoneCharacterBridge } from './bridges/phone-character'
 import { createElectronScreenSource } from './bridges/screen-source'
 import { initializeStageThreeRuntimeTraceBridge } from './bridges/stage-three-runtime-trace'
 import { syncUnityStageRenderer } from './composables/unity-stage'
@@ -231,6 +232,7 @@ function createFullStageRuntime() {
 
   if (windowContext.leadership === 'leader-only') {
     initializeCompanionBridge(context.value)
+    initializePhoneCharacterBridge(context.value)
     const companion = useCompanionStore()
     useFollowMusic({ enabled: () => beatSyncSettings.followMusic && companion.shown, parameters: () => beatSyncSettings.parameters })
   }

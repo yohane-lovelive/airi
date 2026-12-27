@@ -1,10 +1,11 @@
 import type { MMD } from '@moeru/three-mmd'
-import type { LoadingManager, SkinnedMesh } from 'three'
+import type { LoadingManager, Object3D, SkinnedMesh } from 'three'
 
 import type { MMDLoadedAssets, MMDModelFormat } from './mmd-zip-loader'
 
 import { createMMDLoaderContext, loadMMD } from '../composables/mmd/loader'
 import { prepareMMDMaterials, recordMMDTextureNames } from './mmd-materials'
+import { mmdTextures, shrinkMMDTextures } from './mmd-textures'
 import { loadMMDZip } from './mmd-zip-loader'
 import { OPFSCache } from './opfs-loader'
 
@@ -38,7 +39,15 @@ export interface LoadMMDOptions {
    * for previews. Defaults to `false`.
    */
   waitForTextures?: boolean
+  /**
+   * The video memory in bytes that the textures can use. The loader makes the largest ones smaller until all fit.
+   * Without it, every texture keeps its size.
+   */
+  textureBudget?: number
 }
+
+/** A phone can need this long to read the images of a heavy model. */
+const SHRINK_WAIT_MS = 30_000
 
 // ZIP local-file-header magic: "PK\x03\x04".
 function isZip(buffer: ArrayBuffer): boolean {
@@ -67,6 +76,18 @@ function waitForManagerIdle(manager: LoadingManager, timeoutMs = 4000): Promise<
     timer = setTimeout(finish, timeoutMs)
     manager.onLoad = finish
   })
+}
+
+/** Applies the options that concern the textures of a parsed model. */
+async function settleTextures(root: Object3D, manager: LoadingManager, options: LoadMMDOptions): Promise<void> {
+  if (options.waitForTextures)
+    await waitForManagerIdle(manager)
+  if (options.textureBudget === undefined)
+    return
+  // The manager reports its end only once, so wait only while an image is missing.
+  if (mmdTextures(root).some(texture => !texture.image))
+    await waitForManagerIdle(manager, SHRINK_WAIT_MS)
+  await shrinkMMDTextures(root, options.textureBudget)
 }
 
 function formatFromUrl(url: string): MMDModelFormat {
@@ -105,8 +126,7 @@ export async function loadMMDModelFromSource(src: string, options: LoadMMDOption
       mmd = await loadMMD(loader, assets.modelBlobUrl)
       prepareMMDMaterials(mmd.mesh)
       recordMMDTextureNames(mmd.mesh, mmd.pmx)
-      if (options.waitForTextures)
-        await waitForManagerIdle(manager)
+      await settleTextures(mmd.mesh, manager, options)
       if (options.cacheKey && !cachedSource)
         await OPFSCache.save(options.cacheKey, new Blob([buffer]), src)
       return {
@@ -131,8 +151,7 @@ export async function loadMMDModelFromSource(src: string, options: LoadMMDOption
   const mmd = await loadMMD(loader, src)
   prepareMMDMaterials(mmd.mesh)
   recordMMDTextureNames(mmd.mesh, mmd.pmx)
-  if (options.waitForTextures)
-    await waitForManagerIdle(manager)
+  await settleTextures(mmd.mesh, manager, options)
   return {
     mmd,
     mesh: mmd.mesh,

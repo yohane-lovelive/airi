@@ -1976,6 +1976,55 @@ pages:
         airi-awkward: Awkward
         airi-agree: 'Yes'
         airi-disagree: No thanks
+    phone:
+      title: Phone
+      description: Use the AIRI of this PC from the phones that you register
+      enable: Use AIRI from a phone
+      enable-description: A registered phone can open the AIRI of this PC in its browser.
+      safety: Only devices in your Tailscale network that you register here can connect. Nothing is open to the internet. A phone cannot see the settings or the API keys. This PC and AIRI must run while you use the phone.
+      failed: 'That did not work. {message}'
+      connection:
+        checking: Checking the connection…
+        ready: Phones can connect
+        retry: Check again
+        no-pages:
+          title: The dev mode has no page for phones
+          steps: Start AIRI in the normal mode.
+        port-in-use:
+          title: Another app uses the same port
+          steps: Close the app that uses port 6130, then check again.
+        tailscale-missing:
+          title: Tailscale is not on this PC
+          steps: Install Tailscale on this PC and sign in.
+        tailscale-stopped:
+          title: Tailscale is not connected
+          steps: Connect Tailscale on this PC, then check again.
+        tailscale-no-https:
+          title: HTTPS is off in Tailscale
+          steps: |-
+            1. Open "DNS" in the admin console of Tailscale.
+            2. Press "Enable HTTPS" under "HTTPS Certificates".
+            3. Come back here and check again.
+            The name of this PC then shows in the public log of certificates.
+        failed:
+          title: Tailscale did not open the connection
+      pairing:
+        title: Register a phone
+        description: |-
+          1. Connect Tailscale on the phone.
+          2. Show the QR code and scan it with the camera of the phone.
+          3. Open the link in the browser. The phone is then registered.
+        show: Show the QR code
+        renew: Show a new QR code
+        image: QR code that registers a phone
+        remaining: 'This QR code registers one phone. Time left: {time}'
+      devices:
+        title: Registered phones
+        empty: No phone is registered yet.
+        times: 'Registered {registered} · Last used {seen}'
+        remove: Remove
+        remove-confirm: Remove this phone
+        cancel: Cancel
     hermes-agent:
       title: Hermes agent
       description: Let AIRI give work on this PC to hermes

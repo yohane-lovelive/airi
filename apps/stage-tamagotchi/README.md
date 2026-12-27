@@ -22,6 +22,12 @@ Choose "Put away" in the app menu or in the tray, or close the main window. The 
 To start the app this way, add `--start-hidden`. On Windows, a setting in System > General does this at each sign-in. For a checkout, set `AIRI_START_COMMAND` to the full path of your start script, which must accept the word `stay`.
 See the [decision record](../../docs/ai/adr/2026-12-27-resident-app-and-companion.md).
 
+### The page for phones
+
+The normal mode can serve one page to the phones of the owner, through Tailscale. It is off at first. Turn it on in Settings > Modules > Phone, then scan the QR code with the phone. Only a registered phone gets the character, and the page reaches no settings and no API keys.
+The PC needs Tailscale with HTTPS certificates. The page has no mode for development. To try it on this PC, open the address of `phoneStartPairing` while HTTPS is off in Tailscale.
+See the [decision record](../../docs/ai/adr/2026-12-27-phone-access.md).
+
 The root install builds shared packages and the desktop dependency graph, including the Terminal MCP service.
 If you install with `--ignore-scripts`, run `pnpm build:packages` before typecheck, development, or build.
 This generates the MCP package entry point and declarations. Do not copy `dist` from another worktree.

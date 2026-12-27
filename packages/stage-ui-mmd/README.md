@@ -20,6 +20,9 @@ reaching feature parity with the Live2D and VRM renderers:
   preset, because GPUs differ. The alpha channel survives, so a transparent
   window still shows the desktop behind the model. Bloom adds light only, so
   it never darkens the desktop around the model.
+- **Texture budget** (`utils/mmd-textures`): the prop `textureBudget` limits the
+  video memory for the textures of a model. The largest textures shrink before
+  the first frame. The page for phones uses it.
 - **Shading** (`utils/mmd-pbr`, `utils/mmd-materials`,
   `composables/mmd/physical-lighting`): `toon` (the default) keeps the loaded
   toon materials. `hybrid` swaps each material for a physically based twin,

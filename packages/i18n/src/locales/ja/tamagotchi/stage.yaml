@@ -140,3 +140,33 @@ about:
       title: 利用可能なアップデートがあります
       description: 新しいバージョン({version})が利用可能です。
       no-release-notes-markdown: _リリースノートがありません。_
+phone:
+  loading: '{name} を読み込んでいます…'
+  retry: もう一度試す
+  states:
+    connecting:
+      title: AIRI につないでいます…
+    unregistered:
+      title: このスマホは登録されていません
+      description: PC の AIRI で「設定 > モジュール > スマホ」を開き、QR コードをこのスマホのカメラで読み取ってください。
+    code-expired:
+      title: この QR コードは使えません
+      description: 期限が切れたか、もう使われています。PC の画面で新しい QR コードを表示して、読み取ってください。
+    no-model:
+      title: このモデルはスマホに表示できません
+      description: 今は MMD のモデルだけに対応しています。PC の AIRI で MMD のモデルを選んでから、もう一度試してください。
+    failed:
+      title: AIRI につながりませんでした
+      description: PC で AIRI が動いているか、スマホの Tailscale がつながっているかを確かめてください。
+  smoothness:
+    title: 表示の滑らかさ
+    measure: 測る（約 40 秒）
+    measuring: 測っています…
+    interrupted: 画面が隠れたので、測定を止めました。もう一度測ってください。
+    result: '{fps} コマ/秒（最低 {slowest}）'
+    trials:
+      standard: 標準
+      without-sway: 髪や服の揺れなし
+      lower-resolution: 解像度を下げる
+    heat: '開いてから {minutes} 分'
+    heat-result: '最初 {first} → 今 {latest} コマ/秒'

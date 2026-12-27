@@ -97,6 +97,8 @@ const props = withDefaults(defineProps<{
   thinking?: boolean
   /** -1 quiet to 1 cheerful. The face at rest and the posture show it. */
   mood?: number
+  /** The video memory in bytes for the textures of a model that loads from now on. Without it, they keep their size. */
+  textureBudget?: number
 }>(), {
   paused: false,
   enableOrbitControls: false,
@@ -694,7 +696,7 @@ async function loadModel(src: string) {
   disposeModel()
 
   try {
-    const loaded = await loadMMDModelFromSource(src, { cacheKey: props.modelId })
+    const loaded = await loadMMDModelFromSource(src, { cacheKey: props.modelId, textureBudget: props.textureBudget })
     if (generation !== loadGeneration) {
       loaded.mmd.dispose()
       disposeMMDObject(loaded.mesh)

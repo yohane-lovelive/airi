@@ -27,6 +27,10 @@
       "types": "./dist/locales/en/index.d.mts",
       "default": "./dist/locales/en/index.mjs"
     },
+    "./locales/ja": {
+      "types": "./dist/locales/ja/index.d.mts",
+      "default": "./dist/locales/ja/index.mjs"
+    },
     "./locales/zh-Hans": {
       "types": "./dist/locales/zh-Hans/index.d.mts",
       "default": "./dist/locales/zh-Hans/index.mjs"

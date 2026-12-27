@@ -20,6 +20,7 @@ import { useMinecraftStore } from '../stores/modules/gaming-minecraft'
 import { useHearingStore } from '../stores/modules/hearing'
 import { useHermesAgentStore } from '../stores/modules/hermes-agent'
 import { useHomeAssistantStore } from '../stores/modules/home-assistant'
+import { usePhoneStore } from '../stores/modules/phone'
 import { usePhotonStore } from '../stores/modules/photon'
 import { useSpeechStore } from '../stores/modules/speech'
 import { useStickersStore } from '../stores/modules/stickers'
@@ -56,6 +57,7 @@ export function useModulesList() {
   const factorioStore = useFactorioStore()
   const hermesAgentStore = useHermesAgentStore()
   const homeAssistantStore = useHomeAssistantStore()
+  const phoneStore = usePhoneStore()
   const artistryStore = useArtistryStore()
   const mcpStore = useMcpStore()
   const missionsStore = useMissionsStore()
@@ -251,7 +253,7 @@ export function useModulesList() {
       configured: mcpStore.connected,
       category: 'essential',
     },
-    // Only the desktop app can reach hermes, which runs on the same PC.
+    // Only the desktop app can reach hermes, which runs on the same PC, and only it can serve the phones.
     ...(isStageTamagotchi()
       ? [{
           id: 'hermes-agent',
@@ -260,6 +262,14 @@ export function useModulesList() {
           icon: 'i-solar:case-round-bold-duotone',
           to: '/settings/modules/hermes-agent',
           configured: hermesAgentStore.configured,
+          category: 'essential',
+        }, {
+          id: 'phone',
+          name: t('settings.pages.modules.phone.title'),
+          description: t('settings.pages.modules.phone.description'),
+          icon: 'i-solar:smartphone-bold-duotone',
+          to: '/settings/modules/phone',
+          configured: phoneStore.enabled,
           category: 'essential',
         }]
       : []),
