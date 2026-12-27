@@ -316,6 +316,12 @@ export function parseWebSearchResults(text: string): { query: string, links: Web
 }
 
 /**
+ * Words in the no-results text of an MCP search tool that a search engine turned away.
+ * The ddg-search server names bot detection when DuckDuckGo answers with its challenge page.
+ */
+const MCP_SEARCH_TURNED_AWAY = /bot detection|captcha|rate limit|too many requests/i
+
+/**
  * Reads the numbered text of an MCP search tool: a title, then its `URL:` line, then its `Summary:` line.
  * A hit without a web address is left out, because the chat links each hit.
  *
@@ -345,7 +351,9 @@ async function searchMcp(mcp: WebSearchMcp, query: string, maxResults: number, s
   })
   const result = await Promise.race([mcp.callTool({ name: mcp.toolName, arguments: { query, max_results: maxResults } }), aborted])
   const text = (result.content ?? []).map(part => typeof part.text === 'string' ? part.text : '').join('\n').trim()
-  if (result.isError)
+  // A search engine can turn the server away and the server still answers "no results".
+  // Then the empty list does not show that the web has nothing, so the call fails.
+  if (result.isError || (/^no results/i.test(text) && MCP_SEARCH_TURNED_AWAY.test(text)))
     throw new Error(`web search failed: mcp: ${text.slice(0, 200) || 'the tool reported an error'}`)
 
   if (!text || /^no results/i.test(text))
