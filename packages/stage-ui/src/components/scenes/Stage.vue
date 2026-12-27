@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TurnRef } from '@proj-airi/core-agent'
 import type { Live2DLipSync, Live2DLipSyncOptions } from '@proj-airi/model-driver-lipsync'
 import type { Profile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
 import type { CaptionChannelEvent, PresenceBubbleState } from '@proj-airi/stage-shared'
@@ -10,6 +11,7 @@ import type { MotionEntry } from '../../stores/motion-library'
 import { defineInvokeHandler } from '@moeru/eventa'
 import { errorMessageFrom, sleep } from '@moeru/std'
 import { BrowserPlayback } from '@proj-airi/audio/browser'
+import { turnKey } from '@proj-airi/core-agent'
 import { createLive2DLipSync } from '@proj-airi/model-driver-lipsync'
 import { wlipsyncProfile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
 import { normalizeActPayload, Playback, tokenAct } from '@proj-airi/pipelines-audio'
@@ -160,8 +162,20 @@ const { audioContext } = useAudioContext()
 const speechOutputControlStore = useSpeechOutputControlStore()
 const { speechMuted, speechVolume } = storeToRefs(speechOutputControlStore)
 const companion = useCompanionStore()
-/** A character who is put away says nothing, as with the mute switch. Her replies stay in the chat. */
+/** A character who is put away says nothing here, as with the mute switch. Her replies stay in the chat. */
 const silent = computed(() => speechMuted.value || !companion.shown)
+/** The device that she stands on instead of this one. */
+const remoteStage = computed(() => companion.onRemote ? companion.remote : undefined)
+/** What draws her now. Another device draws MMD models only. */
+const shownRenderer = computed(() => remoteStage.value ? 'mmd' : stageModelRenderer.value)
+const mmdBody = computed(() => remoteStage.value ? remoteStage.value.scene : mmdSceneRef.value)
+
+/** The turns that sound on another device. The mute switch and the place of the character here do not stop them. */
+const remoteTurns = new Set<string>()
+/** Whether a turn makes no sound anywhere. */
+function isSilent(turn: TurnRef) {
+  return silent.value && !remoteTurns.has(turnKey(turn))
+}
 const lastVrmInteractionAt = new Map<VrmInteractionTarget, number>()
 const VRM_INTERACTION_COOLDOWN_MS = 450
 
@@ -326,7 +340,7 @@ useSharedLive2DExpressionPreview(live2d, selectedCharacterId, () => selectedAvat
 const emotionsQueue = createQueue<EmotionPayload & { gestureSeconds?: number }>({
   handlers: [
     async (ctx) => {
-      if (stageModelRenderer.value === 'vrm') {
+      if (shownRenderer.value === 'vrm') {
         // console.debug('VRM emotion anime: ', ctx.data)
         const value = EMOTION_VRMExpressionName_value[ctx.data.name]
         if (!value)
@@ -335,20 +349,20 @@ const emotionsQueue = createQueue<EmotionPayload & { gestureSeconds?: number }>(
         const holdMs = ctx.data.gestureSeconds ? ctx.data.gestureSeconds * 1000 : undefined
         await vrmViewerRef.value!.setExpression(value, ctx.data.intensity, holdMs)
       }
-      else if (stageModelRenderer.value === 'live2d') {
+      else if (shownRenderer.value === 'live2d') {
         currentMotion.value = { group: EMOTION_EmotionMotionName_value[ctx.data.name] }
       }
-      else if (stageModelRenderer.value === 'spine') {
+      else if (shownRenderer.value === 'spine') {
         spineSceneRef.value?.setEmotion(ctx.data.name, ctx.data.intensity)
       }
-      else if (stageModelRenderer.value === 'tachie') {
+      else if (shownRenderer.value === 'tachie') {
         tachieSceneRef.value?.setEmotion(ctx.data.name, ctx.data.intensity)
       }
-      else if (stageModelRenderer.value === 'mmd') {
+      else if (shownRenderer.value === 'mmd') {
         const holdMs = ctx.data.gestureSeconds ? ctx.data.gestureSeconds * 1000 : undefined
-        mmdSceneRef.value?.setEmotion(ctx.data.name, ctx.data.intensity, !ctx.data.gestureSeconds, holdMs)
+        mmdBody.value?.setEmotion(ctx.data.name, ctx.data.intensity, !ctx.data.gestureSeconds, holdMs)
       }
-      else if (stageModelRenderer.value === 'unity') {
+      else if (shownRenderer.value === 'unity') {
         // The sidecar owns the tables of VRM and MMD models. An MMD model shows emotions that a VRM model has no
         // expression for, so the name must stay as it is here.
         stageSidecar.setExpression(ctx.data.name, ctx.data.intensity, ctx.data.gestureSeconds ? ctx.data.gestureSeconds * 1000 : undefined)
@@ -365,7 +379,7 @@ const motionGeneration = useMotionGenerationStore()
 watch(chatSending, sending => motionGeneration.setBusy(sending), { immediate: true })
 
 /** The clips of the motion library play on these renderers. */
-const playsLibraryMotion = computed(() => stageModelRenderer.value === 'vrm' || stageModelRenderer.value === 'mmd' || stageModelRenderer.value === 'unity')
+const playsLibraryMotion = computed(() => shownRenderer.value === 'vrm' || shownRenderer.value === 'mmd' || shownRenderer.value === 'unity')
 
 /** Until when a gesture of a line or of the owner plays. The silent life of the character waits for its end. */
 let libraryGestureUntil = 0
@@ -384,11 +398,11 @@ async function playLibraryEntry(entry: MotionEntry, withExpressions: boolean) {
     return false
   libraryGestureUntil = Date.now() + entry.duration * 1000
   idleActionPlays = false
-  if (stageModelRenderer.value === 'unity')
+  if (shownRenderer.value === 'unity')
     return await stageSidecar.playGesture(source)
-  const played = stageModelRenderer.value === 'vrm'
+  const played = shownRenderer.value === 'vrm'
     ? await vrmViewerRef.value?.playGesture(source, { withExpressions })
-    : await mmdSceneRef.value?.playGesture(source)
+    : await mmdBody.value?.playGesture(source)
   return !!played
 }
 
@@ -582,10 +596,16 @@ const idleLife = useIdleLifeStore()
 const initiativeRunner = useInitiativeRunnerStore()
 const ownerTyping = useOwnerTypingStore()
 const voiceMessages = useVoiceMessagesStore()
-const idleLifeScene = computed(() => {
+const localScene = computed(() => {
   if (stageModelRenderer.value === 'vrm')
     return vrmViewerRef.value
   return stageModelRenderer.value === 'mmd' ? mmdSceneRef.value : undefined
+})
+/** The scene on this window or on the other device. */
+const idleLifeScene = computed(() => {
+  if (remoteStage.value)
+    return remoteStage.value.scene
+  return !props.paused && componentState.value === 'mounted' ? localScene.value : undefined
 })
 /** The mood of the character that the stage shows. The steps are large, so the face does not change each second. */
 const stageMood = computed(() => Math.round(moods.moodOf(selectedCharacterId.value, new Date(missionClock.value)).feeling * 10) / 10)
@@ -593,17 +613,19 @@ const stageMood = computed(() => Math.round(moods.moodOf(selectedCharacterId.val
 if (isBeatSyncSupported()) {
   onScopeDispose(listenBeatSyncBeatSignal(() => {
     if (!nowSpeaking.value && !speechVoicing.value)
-      idleLifeScene.value?.musicBeat()
+      localScene.value?.musicBeat()
   }))
 }
 // An MMD model keeps the face of a line until the next one. After the talk, it returns to the face of her mood.
 const inTalk = computed(() => presenceBubble.value.thinking || nowSpeaking.value || speechVoicing.value)
 watchDebounced(inTalk, (talking) => {
-  if (!talking && stageModelRenderer.value === 'mmd')
-    mmdSceneRef.value?.setEmotion(Emotion.Neutral, 1, false)
+  if (!talking && shownRenderer.value === 'mmd')
+    mmdBody.value?.setEmotion(Emotion.Neutral, 1, false)
 }, { debounce: 4_000 })
+// The scene of this window takes the mood as a prop. Another device gets each change.
+watch([() => remoteStage.value?.scene, stageMood], ([scene, mood]) => scene?.setMood(mood), { immediate: true })
 useIdleLife({
-  active: () => idleLife.enabled && !props.paused && componentState.value === 'mounted' && !!idleLifeScene.value,
+  active: () => idleLife.enabled && !!idleLifeScene.value,
   isBusy: () => presenceBubble.value.thinking || nowSpeaking.value || speechVoicing.value || voiceMessages.isRecording || voice.state?.phase === 'capturing'
     || isOwnerTyping(ownerTyping.typingUntil, missionClock.value) || isCommenting() || missionClock.value < libraryGestureUntil,
   pace: () => idleLife.pace,
@@ -659,6 +681,11 @@ function resetSpeakingState() {
 watch(() => voice.activeTurns, (turns) => {
   if (turns.length === 0)
     speechVoicing.value = false
+  const active = new Set(turns.map(turnKey))
+  for (const key of remoteTurns) {
+    if (!active.has(key))
+      remoteTurns.delete(key)
+  }
 })
 
 const cards = useAiriCardStore()
@@ -678,12 +705,20 @@ watch([() => shownChatSpeech.value?.provider, () => shownChatSpeech.value?.model
 }, { immediate: true })
 
 const disconnectVoiceOutput = voice.connectOutput((turn) => {
+  const remote = companion.soundsRemotely(turn.turnId)
+  // Without a player, the reply stays text.
+  const player = remote ? companion.remote?.playback : silent.value ? undefined : playback
+  if (remote && player)
+    remoteTurns.add(turnKey(turn))
   const output = {
-    playback,
+    playback: player ?? playback,
     onSpecial: (special: string) => playSpecialOfSession(special, turn.sessionId, turn.turnId),
     onPlaybackStart: ({ text }: { text: string }) => {
       playingCount += 1
       nowSpeaking.value = true
+      // The captions and the chat windows of this device follow the sound that it makes.
+      if (remote)
+        return
       speechVoicing.value = true
       assistantCaption.value += ` ${text}`
       try {
@@ -700,7 +735,7 @@ const disconnectVoiceOutput = voice.connectOutput((turn) => {
         resetSpeakingState()
     },
   }
-  if (silent.value)
+  if (!player)
     return { ...output, synthesize: async () => null }
   try {
     const [characterId] = chatSession.characterMembersOf(turn.sessionId)
@@ -791,7 +826,7 @@ function setupAnalyser() {
 
 watch(silent, (nowSilent) => {
   if (nowSilent) {
-    for (const turn of voice.activeTurns)
+    for (const turn of voice.activeTurns.filter(isSilent))
       voice.getSpeech(turn)?.cancel('Speech muted')
   }
 })
@@ -817,14 +852,14 @@ chatHookCleanups.push(onBeforeSend(async (_message, context) => {
 }))
 
 chatHookCleanups.push(onTokenLiteral(async (literal, context) => {
-  if (holdsVoice(context) && !silent.value)
+  if (holdsVoice(context) && !isSilent(context))
     await voice.getSpeech(context)?.write(literal)
 }))
 
 chatHookCleanups.push(onTokenSpecial(async (special, context) => {
   if (!holdsVoice(context))
     return
-  if (silent.value)
+  if (isSilent(context))
     await playSpecialToken(special, { turnId: context.turnId })
   else
     voice.getSpeech(context)?.special(special)
@@ -845,7 +880,7 @@ chatHookCleanups.push(onAssistantResponseEnd(async (_message, context) => {
 // the playback.
 chatHookCleanups.push(cardRuntime.onAct(({ sessionId, emotion, line }) => {
   const token = emotion ? `<|ACT ${JSON.stringify({ emotion: { name: emotion, intensity: 1 } })}|>` : undefined
-  if (!line || silent.value) {
+  if (!line || (silent.value && !remoteStage.value?.playback)) {
     if (token)
       playSpecialOfSession(token, sessionId)
     return

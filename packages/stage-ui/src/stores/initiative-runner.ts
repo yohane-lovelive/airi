@@ -38,6 +38,7 @@ import {
   topicVariety,
 } from '@proj-airi/core-agent'
 import { COMMENTARY_FRAME_POLICY, sceneAnchorAt } from '@proj-airi/stage-shared/perception'
+import { useTimeoutFn } from '@vueuse/core'
 import { sample } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, storeToRefs } from 'pinia'
@@ -104,6 +105,9 @@ function missionNote(mission: MissionInstance, change: 'started' | 'ended') {
       return `Mission ${change}: reminder "${mission.values.text}"`
   }
 }
+
+/** A phone that locks, or that changes its network, is back in this time. The small talk on it then goes on. */
+const REMOTE_RETURN_MS = 60_000
 
 /** The recent autonomous turns that the runner remembers, so it interrupts only its own speech. */
 const RECENT_TURN_COUNT = 5
@@ -591,8 +595,8 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       state.value = undefined
       return
     }
-    // She starts no talk on a device where she is put away, and the next talk waits until she is back.
-    if (!automaticResponse.enabled || !companion.shown) {
+    // She starts no talk while she is put away, and the next talk waits until she is back, here or on another device.
+    if (!automaticResponse.enabled || !companion.present) {
       pauseState()
       return
     }
@@ -818,14 +822,24 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
   })
 
   // The owner puts the character away. A commentary, a screen talk, or small talk needs her there, so it ends as by a
-  // stop of the owner.
-  watch(() => companion.shown, (shown) => {
-    if (shown)
-      return
-    dropRunningTurn()
-    pauseState()
+  // stop of the owner. On another device she can go on with small talk, but she sees no screen there.
+  function endForegroundMission() {
     if (leadership?.isLeader())
       void missions.endForeground('owner').catch(error => console.warn('[initiative] Failed to end the mission of a character who is put away:', errorMessageFrom(error)))
+  }
+  const remoteLoss = useTimeoutFn(endForegroundMission, REMOTE_RETURN_MS, { immediate: false })
+  watch([() => companion.shown, () => companion.present], ([shown, present], [wasShown]) => {
+    remoteLoss.stop()
+    if (shown)
+      return
+    if (!present) {
+      dropRunningTurn()
+      pauseState()
+    }
+    if (!present && !wasShown)
+      remoteLoss.start()
+    else if (!present || !smallTalkAt(Date.now()))
+      endForegroundMission()
   })
 
   // The owner starts to type. A chat input writes a new end time for typing, so the first write of a pause starts it.

@@ -1,0 +1,78 @@
+# The phone takes part in the chat of the desktop app
+
+Status: accepted
+
+Japanese version: [2026-12-27-phone-chat.ja-JP.md](2026-12-27-phone-chat.ja-JP.md)
+
+## Context
+
+A registered phone [can open a page of the desktop app](2026-12-27-phone-access.md) and draw the character. The owner wants to talk with her there, hear her voice, and give work to hermes. The conversation must be the same as on the PC.
+
+She must not stand in two places, and she must not speak in two places.
+
+## Decision
+
+The main window of the desktop app keeps the chat, the voice, the memory, and the tasks. The phone is a second screen for it. It shows what the window sends, and it asks the window for a few named things.
+
+### The line
+
+- The page opens one WebSocket, `/api/line`, on the entry for phones. The server checks the credential, the host, and the origin before it opens.
+- The main process passes the text between the socket and the main window. It does not read the text.
+- Both pages speak Eventa over the line. The contract is `apps/stage-tamagotchi/src/shared/phone/live.ts`.
+- The window checks each request of the phone with a Valibot schema. A frame of the phone has at most 256 KB.
+- One page has the line at a time. A newer page takes it, and the older one shows a button to take it back.
+- The line closes at once when the owner removes the phone or turns the feature off.
+- The page reports each 10 seconds that it is open. After 45 seconds without a report, the phone counts as gone.
+
+### The place of the character
+
+| She stands on | The phone shows | Own talk of AIRI | A reply to the phone |
+| --- | --- | --- | --- |
+| The PC | Text and voice | Sounds on the PC | Sounds on the phone |
+| The phone, while its page is open | 3D, text, and voice | Sounds on the phone | Sounds on the phone |
+| Nowhere: she is put away, and no page is open | – | Does not start | Stays text |
+
+- `useCompanionStore` holds the place. `shown` tells about the PC, and `remote` holds the phone.
+- "Call here" on the phone puts her away on the PC. When the owner shows her on the PC, she leaves the phone.
+- Commentary, screen talk, and watches need the screen of the PC, so they need her on the PC. Small talk works in both places.
+- A phone locks, or it changes its network. Small talk goes on when the phone is back within one minute.
+- The owner who touches the page counts as present.
+
+### Her voice and her body
+
+- The window makes each voice clip once and picks the player for it. The player for the phone sends the clip over the line.
+- A clip with a stream goes as blocks of 16-bit samples. The phone plays it while the rest is on its way.
+- The phone tells when a clip starts and ends. So the emotions and gestures keep their place in the words.
+- A clip ends when the phone goes out of reach. A reply never waits for a phone that is gone.
+- A browser allows sound only after a tap. The page asks for one tap.
+
+### Work and approvals
+
+- A message of the phone is a message of the owner, so it can give work to hermes.
+- The phone shows the tasks, stops a task after a second press, and answers a question of hermes.
+- The phone can allow an action that hermes asks for.
+- A command or a desktop action of AIRI itself can only be refused on the phone. The owner does not see the desktop there.
+
+## Alternatives
+
+- **The whole AIRI web app on the phone.** It has its own chat, memory, and keys. Two apps then have to agree about one conversation.
+- **The synchronized Pinia stores of the desktop windows.** They hold the settings and the keys, and a phone must not get them.
+- **The server channel of `packages/server-runtime`.** Plugins and services use it with wide rights. A phone needs a few named requests.
+- **WebRTC for the voice.** It handles a bad connection better. It needs more parts, and a clip already starts within the delay of the line.
+
+## Consequences
+
+- The PC must be on, and AIRI must run.
+- The phone shows the last 60 messages. Older messages and other conversations stay on the PC.
+- A model of another kind than MMD gets text and voice, without 3D.
+- The Unity room and its cloth stay on the PC.
+- A later step adds notifications and the microphone.
+
+## Test plan
+
+- `line` and `server` of `apps/stage-tamagotchi/src/main/services/airi/phone`, with real sockets.
+- `apps/stage-tamagotchi/src/renderer/phone-host`: the speaker, the chat lines, and the session with a stand-in for the phone.
+- The browser tests of the phone page, with a stand-in for AIRI, and of the voice with a real audio context.
+- `companion`, `chat.contract`, and `initiative-runner` of `packages/stage-ui`.
+- Live check: a phone-sized browser on the PC talks, calls her, and gives work to a test copy of hermes.
+- Live check on a real phone through Tailscale.

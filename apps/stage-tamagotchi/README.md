@@ -26,7 +26,9 @@ See the [decision record](../../docs/ai/adr/2026-12-27-resident-app-and-companio
 
 The normal mode can serve one page to the phones of the owner, through Tailscale. It is off at first. Turn it on in Settings > Modules > Phone, then scan the QR code with the phone. Only a registered phone gets the character, and the page reaches no settings and no API keys.
 The PC needs Tailscale with HTTPS certificates. The page has no mode for development. To try it on this PC, open the address of `phoneStartPairing` while HTTPS is off in Tailscale.
-See the [decision record](../../docs/ai/adr/2026-12-27-phone-access.md).
+The page continues the conversation of the PC in text and voice. It also starts, stops, and approves hermes tasks.
+The character shows in one place, on the PC or on the phone. The phone can call her when the PC shows her.
+See the decision records for [the access](../../docs/ai/adr/2026-12-27-phone-access.md) and [the chat](../../docs/ai/adr/2026-12-27-phone-chat.md).
 
 The root install builds shared packages and the desktop dependency graph, including the Terminal MCP service.
 If you install with `--ignore-scripts`, run `pnpm build:packages` before typecheck, development, or build.

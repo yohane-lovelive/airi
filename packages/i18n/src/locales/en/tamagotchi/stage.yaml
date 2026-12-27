@@ -482,12 +482,46 @@ phone:
     code-expired:
       title: This QR code no longer works
       description: It is too old, or a phone already used it. Show a new QR code on the PC and scan it.
-    no-model:
-      title: A phone cannot show this model
-      description: Only MMD models work now. Choose an MMD model in AIRI on the PC, then try again.
+    taken:
+      title: This page is open on another screen
+      description: You can use the AIRI page on one screen at a time.
     failed:
       title: AIRI did not answer
       description: Check that AIRI runs on the PC, and that Tailscale is connected on this phone.
+  use-here: Use this screen
+  call: Call here
+  stage-failed: 'The 3D view did not open. You can go on with the chat. {message}'
+  notices:
+    reconnecting: Connecting to AIRI again…
+    tap-for-sound: Tap the screen to turn on the voice
+    no-model: This model has no 3D view here. You can still chat.
+    call-failed: 'The character did not come. {message}'
+  chat:
+    history: Conversation
+    empty: 'Say something to {name}'
+    thinking: Thinking…
+    placeholder: Message
+    send: Send
+    stop: Stop the reply
+    failed: 'The message did not go. {message}'
+  requests:
+    hermes: Allow hermes to do this?
+    command: AIRI wants to run a command
+    computer: AIRI wants to use the PC
+    question: A question from hermes
+    task: 'Task: {request}'
+    only-on-pc: You can allow this only on the PC. Here you can refuse it.
+    allow: Allow once
+    refuse: Refuse
+    answer: Your answer
+    send-answer: Answer
+    failed: 'The answer did not go. {message}'
+  tasks:
+    title: Tasks of hermes
+    open: 'Open the tasks of hermes ({count} running)'
+    step: 'Now: {step}'
+    confirm-stop: Stop the task
+    keep: Go on
   smoothness:
     title: Smoothness
     measure: Measure (about 40 seconds)
@@ -498,5 +532,3 @@ phone:
       standard: Standard
       without-sway: Without swaying hair and clothes
       lower-resolution: Lower resolution
-    heat: 'Open for {minutes} min'
-    heat-result: 'First {first} → now {latest} fps'

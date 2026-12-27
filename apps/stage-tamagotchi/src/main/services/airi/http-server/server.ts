@@ -27,6 +27,8 @@ export function createH3Server(options: {
   host?: string
   port?: number
   silent?: boolean
+  /** Extends the server, for example with WebSocket support. */
+  plugins?: NonNullable<Parameters<typeof serve>[1]>['plugins']
 }) {
   const host = options.host ?? '127.0.0.1'
   const silent = options.silent ?? true
@@ -43,7 +45,7 @@ export function createH3Server(options: {
         }
 
         const port = options.port ?? await getRandomPort(host)
-        server = serve(options.app, { hostname: host, port, silent })
+        server = serve(options.app, { hostname: host, port, silent, plugins: options.plugins })
         // Keep start/stop serialized until listening begins. Closing before then
         // is a no-op in srvx and leaves the pending listener running.
         await server.ready()

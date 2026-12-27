@@ -2137,12 +2137,16 @@ describe('chat store contract', () => {
     automaticResponse.enabled = true
   })
 
-  it('starts no commentary while the character is put away, and tells the model why', async () => {
+  it.each([
+    { place: 'nowhere', remote: undefined, reason: 'The character is put away' },
+    { place: 'on the phone', remote: {}, reason: 'The character is on the phone' },
+  ])('starts no commentary while the character is $place, and tells the model why', async ({ remote, reason }) => {
     const missions = useMissionsStore()
     missions.supported = true
     missions.enabled = true
     const companion = useCompanionStore()
     companion.shown = false
+    companion.remote = remote
     let answer: unknown
     llmStreamMock.mockImplementation(async (_model: string, _provider: GenerationProvider, _messages: Conversation, options: StreamOptions) => {
       const tools = typeof options.tools === 'function' ? await options.tools() : options.tools
@@ -2153,10 +2157,11 @@ describe('chat store contract', () => {
 
     await useChatStore().send({ sessionId: 'session-1', text: 'Comment on my game' })
 
-    expect(String(answer)).toContain('The character is put away')
+    expect(String(answer)).toContain(reason)
     expect(missions.missions).toHaveLength(0)
     missions.enabled = false
     companion.shown = true
+    companion.remote = undefined
   })
 
   // ROOT CAUSE:

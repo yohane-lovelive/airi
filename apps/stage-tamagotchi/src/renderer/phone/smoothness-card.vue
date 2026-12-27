@@ -57,29 +57,6 @@ async function measure() {
   }
 }
 
-/** A warm phone slows down after some minutes. The latest frame rate beside the first one shows it. */
-const first = ref<number>()
-const latest = ref<number>()
-const minutes = ref(0)
-async function watchHeat() {
-  const start = Date.now()
-  while (!stop.signal.aborted) {
-    try {
-      const { framesPerSecond } = summarizeFrames(await measureFrames(trialMs, stop.signal))
-      // The trials change how much work a frame is.
-      if (!running.value) {
-        first.value ??= framesPerSecond
-        latest.value = framesPerSecond
-        minutes.value = Math.floor((Date.now() - start) / 60_000)
-      }
-    }
-    catch {
-      await sleep(1_000)
-    }
-  }
-}
-void watchHeat()
-
 /** Names the graphics chip, because the numbers mean little without it. */
 const device = computed(() => {
   const gl = document.createElement('canvas').getContext('webgl2')
@@ -93,9 +70,9 @@ const device = computed(() => {
 <template>
   <section
     :class="[
-      'rounded-2xl p-4',
+      'rounded-xl p-3',
       'flex flex-col gap-3',
-      'bg-white/80 backdrop-blur-md dark:bg-neutral-900/80',
+      'bg-neutral-100 dark:bg-neutral-800',
       'text-sm text-neutral-800 dark:text-neutral-100',
     ]"
   >
@@ -119,12 +96,6 @@ const device = computed(() => {
         </dt>
         <dd :class="['m-0', 'text-right tabular-nums']">
           {{ results[trial.id] ? t(`${KEY}.result`, { fps: results[trial.id]!.framesPerSecond, slowest: results[trial.id]!.slowest }) : '–' }}
-        </dd>
-      </div>
-      <div :class="['flex items-baseline justify-between gap-3']">
-        <dt>{{ t(`${KEY}.heat`, { minutes }) }}</dt>
-        <dd :class="['m-0', 'text-right tabular-nums']">
-          {{ latest === undefined ? '–' : t(`${KEY}.heat-result`, { first, latest }) }}
         </dd>
       </div>
     </dl>

@@ -152,12 +152,46 @@ phone:
     code-expired:
       title: この QR コードは使えません
       description: 期限が切れたか、もう使われています。PC の画面で新しい QR コードを表示して、読み取ってください。
-    no-model:
-      title: このモデルはスマホに表示できません
-      description: 今は MMD のモデルだけに対応しています。PC の AIRI で MMD のモデルを選んでから、もう一度試してください。
+    taken:
+      title: ほかの画面で開いています
+      description: AIRI のページは 1 つの画面だけで使えます。
     failed:
       title: AIRI につながりませんでした
       description: PC で AIRI が動いているか、スマホの Tailscale がつながっているかを確かめてください。
+  use-here: この画面で使う
+  call: こちらに呼ぶ
+  stage-failed: '3D で表示できませんでした。会話はこのまま続けられます。{message}'
+  notices:
+    reconnecting: AIRI につなぎ直しています…
+    tap-for-sound: 画面をタップすると声が出ます
+    no-model: このモデルは 3D で表示できません。会話はできます。
+    call-failed: '呼べませんでした。{message}'
+  chat:
+    history: 会話
+    empty: '{name} に話しかけてみましょう'
+    thinking: 考えています…
+    placeholder: メッセージ
+    send: 送る
+    stop: 返事を止める
+    failed: '送れませんでした。{message}'
+  requests:
+    hermes: hermes にこの操作を許可しますか？
+    command: AIRI がコマンドを実行しようとしています
+    computer: AIRI が PC を操作しようとしています
+    question: hermes からの質問
+    task: '作業: {request}'
+    only-on-pc: この操作を許可できるのは PC だけです。ここでは拒否だけできます。
+    allow: 今回だけ許可
+    refuse: 拒否
+    answer: 回答を入力
+    send-answer: 答える
+    failed: '送れませんでした。{message}'
+  tasks:
+    title: hermes の作業
+    open: 'hermes の作業を開く（作業中 {count} 件）'
+    step: '今の操作: {step}'
+    confirm-stop: 中止する
+    keep: 続ける
   smoothness:
     title: 表示の滑らかさ
     measure: 測る（約 40 秒）
@@ -168,5 +202,3 @@ phone:
       standard: 標準
       without-sway: 髪や服の揺れなし
       lower-resolution: 解像度を下げる
-    heat: '開いてから {minutes} 分'
-    heat-result: '最初 {first} → 今 {latest} コマ/秒'

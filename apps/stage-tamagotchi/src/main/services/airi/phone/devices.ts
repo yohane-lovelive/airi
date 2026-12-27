@@ -67,15 +67,15 @@ export class PhoneDevices {
     return `${device.id}.${secret}`
   }
 
-  /** Whether a request comes from a registered phone. It notes the time of the use. */
-  accepts(credential: string): boolean {
+  /** The id of the registered phone that sent a request, or `undefined` for any other device. It notes the time of the use. */
+  identify(credential: string): string | undefined {
     const device = this.find(credential)
     if (!device)
-      return false
+      return undefined
     const now = Date.now()
     if (now - device.seenAt >= seenStepMs)
       this.store.save(this.store.load().map(candidate => candidate.id === device.id ? { ...device, seenAt: now } : candidate))
-    return true
+    return device.id
   }
 
   private find(credential: string): StoredDevice | undefined {

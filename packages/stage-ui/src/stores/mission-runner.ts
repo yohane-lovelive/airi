@@ -82,7 +82,7 @@ export const useMissionRunnerStore = defineStore('mission-runner', () => {
    */
   async function deliver(sessionId: string, text: string, fixedText: string) {
     const result = await deliverReminder(notice => chat.deliverNotice(sessionId, { ...notice, mustSpeak: true }), text, fixedText)
-    if (result === 'unspoken' || !speechOutputOn() || !companion.shown)
+    if (result === 'unspoken' || !speechOutputOn() || !companion.present)
       notifySystem(fixedText)
   }
 

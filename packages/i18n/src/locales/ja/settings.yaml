@@ -1369,9 +1369,9 @@ pages:
         airi-disagree: 遠慮します
     phone:
       title: スマホ
-      description: 登録したスマホから、この PC の AIRI を使います
+      description: 登録したスマホで AIRI と話し、hermes に作業を頼みます
       enable: スマホから使う
-      enable-description: 登録したスマホのブラウザーで、この PC の AIRI を開けるようにします。
+      enable-description: 登録したスマホのブラウザーで、この PC の会話の続きを話せます。hermes への依頼もできます。
       safety: つなげるのは、あなたの Tailscale に入っていて、ここで登録した端末だけです。インターネットには公開しません。スマホから設定画面や API キーは見えません。使っている間は、この PC と AIRI が動いている必要があります。
       failed: 'うまくいきませんでした。{message}'
       connection:

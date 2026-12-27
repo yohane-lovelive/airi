@@ -8,6 +8,7 @@ import { minutesToMilliseconds } from 'date-fns'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { PhoneDevices } from './devices'
+import { PhoneLine } from './line'
 import { createPhoneApp } from './server'
 
 const host = 'pc.example.ts.net:8443'
@@ -30,6 +31,7 @@ beforeEach(async () => {
   app = createPhoneApp({
     getRoot: () => root,
     devices,
+    line: new PhoneLine(),
     hosts: () => [host],
     character: {
       get: async () => ({ language: 'ja', model: { id: 'model/1', name: 'ENE', format: 'pmx-zip' }, look: { albedoGlow: 0.4 } }),

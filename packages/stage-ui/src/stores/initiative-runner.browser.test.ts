@@ -176,6 +176,57 @@ describe('useInitiativeRunnerStore with the switch for automatic responses', () 
     expect(state.endForeground).toHaveBeenCalledWith('owner')
   })
 
+  it('talks on the phone while she is put away on the computer', async () => {
+    const companion = useCompanionStore()
+    companion.remote = {}
+    companion.shown = false
+    useInitiativeRunnerStore().initialize(runtime)
+
+    await expect.poll(() => state.notify.mock.calls.length, { timeout: 5_000 }).toBe(1)
+  })
+
+  it('goes silent when the phone closes the page while she is put away', async () => {
+    state.notify.mockImplementation(() => new Promise(() => {}))
+    const companion = useCompanionStore()
+    companion.remote = {}
+    companion.shown = false
+    useInitiativeRunnerStore().initialize(runtime)
+    await expect.poll(() => state.notify.mock.calls.length, { timeout: 5_000 }).toBe(1)
+
+    companion.remote = undefined
+
+    await expect.poll(() => state.cancel.mock.calls.length).toBe(1)
+  })
+
+  it('goes on with small talk when the phone is back soon, and ends it when the phone stays away', async () => {
+    state.solo = true
+    const companion = useCompanionStore()
+    companion.remote = {}
+    companion.shown = false
+    useInitiativeRunnerStore().initialize(runtime)
+    await nextTick()
+    state.endForeground.mockClear()
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      companion.remote = undefined
+      await nextTick()
+      vi.advanceTimersByTime(30_000)
+      companion.remote = {}
+      await nextTick()
+      vi.advanceTimersByTime(120_000)
+      expect(state.endForeground).not.toHaveBeenCalled()
+
+      companion.remote = undefined
+      await nextTick()
+      vi.advanceTimersByTime(60_000)
+      expect(state.endForeground).toHaveBeenCalledWith('owner')
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps the count of the turns of today across a pause', async () => {
     const runner = useInitiativeRunnerStore()
     const automaticResponse = useAutomaticResponseStore()

@@ -93,6 +93,7 @@ import { syncUnityStageRenderer } from './composables/unity-stage'
 import { useDevicePermissions } from './composables/use-device-permissions'
 import { useFollowMusic } from './composables/use-follow-music'
 import { useLanguage } from './composables/use-language'
+import { initializePhoneHost } from './phone-host'
 import { useFullscreenStore } from './stores/fullscreen'
 import { useServerChannelSettingsStore } from './stores/settings/server-channel'
 import { useStageWindowLifecycleStore } from './stores/stage-window-lifecycle'
@@ -230,9 +231,11 @@ function createFullStageRuntime() {
   useSettingsStageModel()
   useVisionStore()
 
+  let phone: ReturnType<typeof initializePhoneHost> | undefined
   if (windowContext.leadership === 'leader-only') {
     initializeCompanionBridge(context.value)
     initializePhoneCharacterBridge(context.value)
+    phone = initializePhoneHost(context.value)
     const companion = useCompanionStore()
     useFollowMusic({ enabled: () => beatSyncSettings.followMusic && companion.shown, parameters: () => beatSyncSettings.parameters })
   }
@@ -408,7 +411,7 @@ function createFullStageRuntime() {
       if (!isWidgetsWindow) {
         characterOrchestratorStore.initialize(syncedPinia)
         missionRunnerStore.initialize(syncedPinia)
-        const ownerPresence = createElectronOwnerPresenceSource(context.value)
+        const ownerPresence = createElectronOwnerPresenceSource(context.value, phone)
         useIdleLifeStore().presenceSource = ownerPresence
         initiativeRunnerStore.initialize(syncedPinia, ownerPresence)
         perceptionRunnerStore.initialize(syncedPinia, createElectronScreenSource(context.value), createElectronPerceptionRecorder(context.value))

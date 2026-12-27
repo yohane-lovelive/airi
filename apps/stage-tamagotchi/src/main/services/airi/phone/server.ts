@@ -1,10 +1,12 @@
 import type { PhoneCharacterSource } from '../../../../shared/eventa/phone'
 import type { PhoneDevices } from './devices'
+import type { PhoneLine } from './line'
 
 import { secondsInDay } from 'date-fns/constants'
-import { bodyLimit, getCookie, H3, HTTPError, readValidatedBody, serveStatic, setCookie } from 'h3'
+import { bodyLimit, defineWebSocketHandler, getCookie, H3, HTTPError, readValidatedBody, serveStatic, setCookie } from 'h3'
 
 import { PHONE_PAGE, phoneRegistrationSchema } from '../../../../shared/phone'
+import { PHONE_LINE_PATH } from '../../../../shared/phone/live'
 import { pageFiles } from '../../../app/page-server'
 
 const credentialCookie = 'airi-phone'
@@ -45,6 +47,7 @@ export function createPhoneApp(options: {
   devices: PhoneDevices
   /** The names under which a phone or this PC opens the page, with the port. */
   hosts: () => string[]
+  line: PhoneLine
   character: {
     get: () => Promise<PhoneCharacterSource>
     read: (id: string) => Promise<Uint8Array | undefined>
@@ -65,7 +68,8 @@ export function createPhoneApp(options: {
       // Tailscale Funnel opens a port to the internet. This entry is only for the devices of the owner.
       if (headers.has('tailscale-funnel-request'))
         throw new HTTPError({ status: 403 })
-      if (method !== 'GET' && method !== 'HEAD' && !options.hosts().includes(URL.parse(headers.get('origin') ?? '')?.host ?? ''))
+      // A foreign page can also open a socket, and a browser sends that request as a GET.
+      if (((method !== 'GET' && method !== 'HEAD') || headers.has('upgrade')) && !options.hosts().includes(URL.parse(headers.get('origin') ?? '')?.host ?? ''))
         throw new HTTPError({ status: 403 })
       for (const [name, value] of Object.entries(securityHeaders))
         event.res.headers.set(name, value)
@@ -85,10 +89,13 @@ export function createPhoneApp(options: {
       if (event.url.pathname === '/api/devices')
         return
       const credential = getCookie(event, credentialCookie)
-      if (!credential || !options.devices.accepts(credential))
+      const deviceId = credential && options.devices.identify(credential)
+      if (!deviceId)
         throw new HTTPError({ status: 401 })
+      event.context.phoneDeviceId = deviceId
       remember(event, credential)
     })
+    .get(PHONE_LINE_PATH, defineWebSocketHandler(event => options.line.hooks(event.context.phoneDeviceId as string)))
     .get('/api/character', () => options.character.get())
     .get('/api/character/models/:id', async (event) => {
       const data = await options.character.read(decodeURIComponent(event.context.params?.id ?? ''))

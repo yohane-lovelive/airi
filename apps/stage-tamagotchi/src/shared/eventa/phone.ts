@@ -1,6 +1,6 @@
 import type { PhoneCharacterModel } from '../phone'
 
-import { defineInvokeEventa } from '@moeru/eventa'
+import { defineEventa, defineInvokeEventa } from '@moeru/eventa'
 
 /** A phone that the owner registered. */
 export interface PhoneDevice {
@@ -55,3 +55,18 @@ export const phoneRemoveDevice = defineInvokeEventa<PhoneStatus, { id: string }>
 export const phoneCharacterGet = defineInvokeEventa<PhoneCharacterSource>('eventa:invoke:phone:character-get')
 /** The file of the model, or `undefined` when the character has another model now. */
 export const phoneCharacterRead = defineInvokeEventa<{ data: Uint8Array } | undefined, { id: string }>('eventa:invoke:phone:character-read')
+
+/**
+ * The live line of a phone, which the main process passes to the window that runs the chat. `line` is the id of one
+ * connection, and `text` is a frame that only the two pages read.
+ */
+export interface PhoneLineFrame {
+  line: string
+  text: string
+}
+/** The window takes the lines of the phones from now on. No phone gets a line before that. */
+export const phoneLineAttach = defineInvokeEventa<void>('eventa:invoke:phone:line-attach')
+export const phoneLineSend = defineInvokeEventa<void, PhoneLineFrame>('eventa:invoke:phone:line-send')
+export const phoneLineOpened = defineEventa<{ line: string }>('eventa:event:phone:line-opened')
+export const phoneLineReceived = defineEventa<PhoneLineFrame>('eventa:event:phone:line-received')
+export const phoneLineClosed = defineEventa<{ line: string }>('eventa:event:phone:line-closed')

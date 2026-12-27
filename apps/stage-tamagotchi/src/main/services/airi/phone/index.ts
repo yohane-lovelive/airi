@@ -10,16 +10,19 @@ import { useLogg } from '@guiiai/logg'
 import { defineInvoke, defineInvokeHandler } from '@moeru/eventa'
 import { errorMessageFrom } from '@moeru/std'
 import { Mutex } from 'async-mutex'
+import { plugin as ws } from 'crossws/server'
 import { minutesToMilliseconds } from 'date-fns'
 import { BrowserWindow } from 'electron'
 import { array, boolean, object } from 'valibot'
 
-import { phoneCharacterGet, phoneCharacterRead, phoneGetStatus, phoneRemoveDevice, phoneSetEnabled, phoneStartPairing } from '../../../../shared/eventa/phone'
+import { phoneCharacterGet, phoneCharacterRead, phoneGetStatus, phoneLineAttach, phoneLineClosed, phoneLineOpened, phoneLineReceived, phoneLineSend, phoneRemoveDevice, phoneSetEnabled, phoneStartPairing } from '../../../../shared/eventa/phone'
 import { PHONE_PAGE, PHONE_REGISTER_HASH } from '../../../../shared/phone'
+import { PHONE_LINE_CLOSED } from '../../../../shared/phone/live'
 import { createConfig } from '../../../libs/electron/persistence'
 import { createWindowContext, requireMainFrameSender } from '../../../libs/electron/window-context'
 import { createH3Server } from '../http-server/server'
 import { PhoneDevices, storedDeviceSchema } from './devices'
+import { PhoneLine } from './line'
 import { createPhoneApp } from './server'
 import { readTailscale, serveOnTailnet, stopServingOnTailnet } from './tailscale'
 
@@ -29,6 +32,10 @@ const localPort = 6130
 const httpsPort = 8443
 /** A window that still loads has no handler, so its call never ends without a limit. */
 const characterTimeoutMs = minutesToMilliseconds(1)
+/** AIRI pings the phone this often. A line without an answer ends at the next ping. */
+const linePingSeconds = 15
+/** A phone sends text and short reports. The sound and the pictures go the other way. */
+const lineFrameLimit = 256 * 1024
 
 /**
  * Registers the entry for the phones of the owner.
@@ -79,12 +86,15 @@ export function setupPhone(context: ReturnType<typeof createContext>['context'],
   }
 
   let connection: PhoneConnection = { state: 'off' }
+  const line = new PhoneLine()
 
   const server = createH3Server({
     port: localPort,
+    plugins: [ws({ options: { node: { idleTimeout: linePingSeconds, serverOptions: { maxPayload: lineFrameLimit } } } })],
     app: createPhoneApp({
       getRoot: options.getRoot,
       devices,
+      line,
       hosts: () => [`localhost:${localPort}`, ...connection.state === 'ready' ? [new URL(connection.address).host] : []],
       character: {
         get: () => withRuntime((windowContext, signal) => defineInvoke(windowContext, phoneCharacterGet)(undefined, { signal })),
@@ -129,6 +139,8 @@ export function setupPhone(context: ReturnType<typeof createContext>['context'],
   async function disconnect() {
     await changes.runExclusive(async () => {
       connection = { state: 'off' }
+      // The server waits for each open line.
+      line.close(PHONE_LINE_CLOSED.removed)
       await server.stop()
       // The closed port already keeps the phones out, so a refusal of Tailscale only leaves an address without an answer.
       if (!read().served)
@@ -163,11 +175,43 @@ export function setupPhone(context: ReturnType<typeof createContext>['context'],
   defineInvokeHandler(context, phoneRemoveDevice, ({ id }, invocation) => {
     requireMainFrameSender(invocation)
     devices.remove(id)
+    line.closeDevice(id)
     return status()
+  })
+
+  /** The connection to the window that has the lines now. A reload of the page replaces it. */
+  let host: ReturnType<typeof createWindowContext> | undefined
+  /** Only the window that runs the chat can speak for the character. */
+  function requireRuntime(invocation: Parameters<typeof requireMainFrameSender>[0]) {
+    const sender = requireMainFrameSender(invocation)
+    if (sender !== options.getRuntime())
+      throw new Error('Only the window that runs the chat can answer the phones.')
+    return sender
+  }
+  defineInvokeHandler(context, phoneLineAttach, async (_, invocation) => {
+    const window = BrowserWindow.fromWebContents(requireRuntime(invocation))
+    if (!window)
+      throw new Error('The window that runs the chat is not open.')
+    await host?.dispose()
+    const { context: windowContext } = host = createWindowContext(window)
+    line.attach({
+      opened: line => void windowContext.emit(phoneLineOpened, { line }),
+      received: (line, text) => void windowContext.emit(phoneLineReceived, { line, text }),
+      closed: line => void windowContext.emit(phoneLineClosed, { line }),
+    })
+  })
+  defineInvokeHandler(context, phoneLineSend, ({ line: id, text }, invocation) => {
+    requireRuntime(invocation)
+    line.send(id, text)
   })
 
   if (read().enabled)
     void connect()
 
-  return { dispose: () => server.stop() }
+  return {
+    dispose: async () => {
+      line.close(PHONE_LINE_CLOSED.quit)
+      await server.stop()
+    },
+  }
 }

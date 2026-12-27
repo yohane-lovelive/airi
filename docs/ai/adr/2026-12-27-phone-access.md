@@ -58,7 +58,7 @@ The server also checks the host name and the origin of each request. A foreign w
 - The owner must turn on HTTPS certificates in Tailscale. The name of the PC then shows in the public log of certificates.
 - A dev start has no built page for phones, so the feature works only in the normal mode.
 - A lost phone keeps its access until the owner removes it, in AIRI or in Tailscale.
-- A later step adds the chat to this page.
+- The page also has the chat, the voice, and the hermes tasks. See [the phone chat](2026-12-27-phone-chat.md).
 
 ## Test plan
 

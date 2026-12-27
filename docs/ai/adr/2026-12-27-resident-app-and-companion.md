@@ -68,7 +68,7 @@ A chat reply in the hidden window came after 1.4 seconds. Its timers kept their 
 
 - The model loads again each time she comes back.
 - A mission that ended does not start again by itself.
-- A later step shows her on a phone. The state then has to name the place where she is.
+- While she is put away, a phone can show her. See [the phone chat](2026-12-27-phone-chat.md).
 
 ## Test plan
 

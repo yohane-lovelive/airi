@@ -299,6 +299,7 @@ const inSpeechPlayer = { roles: [syncedRoles.speechPlayer] }
 /** A typed request cannot start a mission that would stay silent. The model tells the owner why. */
 const AUTOMATIC_RESPONSES_OFF = 'Automatic responses are off. The owner can turn them on with the face button on the stage.'
 const COMPANION_AWAY = 'The character is put away on the desktop, so she cannot speak on her own or see the screen. The owner can show her with the AIRI icon in the taskbar tray.'
+const COMPANION_ON_REMOTE = 'The character is on the phone of the owner now, so she cannot see the screen of the computer. The owner can show her on the computer with the AIRI icon in the taskbar tray.'
 
 export const useChatStore = defineStore('chat', () => {
   // A watcher or an await runs outside the setup of this store. The active
@@ -986,12 +987,14 @@ export const useChatStore = defineStore('chat', () => {
     }
     // Only the owner's private conversations start or save recipes. Each recipe runs in its own space.
     const ownerOnly = isOwnerSession(sessionId)
-    /** Why the character cannot speak on her own or look at the screen now. */
-    const absenceReason = () => {
+    /** Why the character cannot speak on her own now. */
+    const silenceReason = () => {
       if (!automaticResponse.enabled)
         return AUTOMATIC_RESPONSES_OFF
-      return companion.shown ? undefined : COMPANION_AWAY
+      return companion.present ? undefined : COMPANION_AWAY
     }
+    /** Why the character cannot look at the screen now. */
+    const absenceReason = () => silenceReason() ?? (companion.shown ? undefined : COMPANION_ON_REMOTE)
     return async () => [
       ...await sourceTools(),
       // A mission speaks to the owner later, so only the owner's own conversation starts one. The owner can turn missions
@@ -1002,7 +1005,7 @@ export const useChatStore = defineStore('chat', () => {
             addReminder: request => missions.addReminder(request, sessionId),
             // Small talk speaks through autonomous turns, so it needs them on.
             addSmallTalk: async (request) => {
-              const absence = absenceReason()
+              const absence = silenceReason()
               if (absence)
                 return { ok: false, reason: absence }
               if (!initiative.enabled || !initiative.supported)
