@@ -4,8 +4,14 @@ export const OWNER_PRESENCE_LIMITS = {
   awayAfterMs: 10 * 60_000,
   /** A return after this long away gets a welcome back. */
   welcomeBackAfterMs: 30 * 60_000,
-  /** The runner reads the idle time this often. */
-  pollMs: 15_000,
+  /** The runner reads the idle time this often. A due line waits for a pause of the owner, so the reading must be fresh. */
+  pollMs: 2_000,
+  /** The owner counts as busy for this time after the last input. */
+  busyAfterInputMs: 4_000,
+  /** A screen that moves for this long, while the owner gives no input, shows something that the owner watches. */
+  watchingAfterMs: 30_000,
+  /** The least screen activity of a video, from 0 to 1. A page that the owner reads stays far below it. */
+  watchingActivity: 0.2,
   /** At app start, a conversation quiet for this long gets a greeting. */
   greetingAfterMs: 3 * 60 * 60_000,
   /** A greeting or a welcome back that cannot start within this time is dropped. It is about this moment only. */
@@ -46,6 +52,27 @@ export function observePresence(presence: OwnerPresence, idleMs: number, now: nu
   if (presence.awaySince === undefined || now - idleMs <= presence.awaySince + IDLE_READING_ERROR_MS)
     return { presence }
   return { presence: {}, returnedAfterMs: Math.max(0, now - idleMs - presence.awaySince) }
+}
+
+/**
+ * Follows whether the owner watches something that plays: the screen moves, and no input comes. Returns the start of
+ * the watching, or undefined. A short calm scene of a video does not end it, only an input does.
+ *
+ * @example
+ * observeWatching(undefined, { activity: 0.6, idleMs: 40_000, now: 100_000 })
+ * // => 60_000
+ */
+export function observeWatching(since: number | undefined, reading: { activity: number, idleMs: number, now: number }): number | undefined {
+  if (reading.idleMs < OWNER_PRESENCE_LIMITS.busyAfterInputMs)
+    return undefined
+  if (since !== undefined)
+    return since
+  return reading.activity >= OWNER_PRESENCE_LIMITS.watchingActivity ? reading.now - reading.idleMs : undefined
+}
+
+/** Whether the owner watched for long enough at `now` to count as watching. */
+export function isWatching(since: number | undefined, now: number) {
+  return since !== undefined && now - since >= OWNER_PRESENCE_LIMITS.watchingAfterMs
 }
 
 /** Marks the owner away now, for example at a screen lock. An earlier start of the absence stays. */

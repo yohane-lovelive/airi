@@ -1,9 +1,9 @@
-import type { ChatHistoryItem, TopicLine, TopicSeed } from '@proj-airi/core-agent'
+import type { ChatHistoryItem, Timeline, TopicLine, TopicSeed } from '@proj-airi/core-agent'
 
 import type { MemoryEntry } from '../../types/memory'
 
 import { extractMessageText } from '../chat-sync/wire-message'
-import { memoryIndexEntries } from '../memory-index'
+import { isGameAccount, memoryIndexEntries } from '../memory-index'
 import { INITIATIVE_SOURCE } from './conversation'
 
 /**
@@ -44,8 +44,22 @@ export function initiativeTopicLines(messages: readonly ChatHistoryItem[], since
 /**
  * Seeds from the memory index of a card: the description line of each listed entry.
  * The index already holds what matters most now, so the seeds follow the same entries, `limit` at most.
+ * The player name of the owner in a game is no topic.
  */
 export function memoryTopicSeeds(entries: readonly MemoryEntry[], personaId: string, limit?: number): TopicSeed[] {
   const { own, general } = memoryIndexEntries(entries, personaId, limit)
-  return [...own, ...general].map(entry => ({ text: entry.description, source: 'memory' }))
+  return [...own, ...general].filter(entry => !isGameAccount(entry)).map(entry => ({ text: entry.description || entry.body, source: 'memory' }))
+}
+
+/** A screen note is a topic after this time. A newer one is still what the owner does now. */
+const SCREEN_TOPIC_MIN_AGE_MS = 20 * 60_000
+/** The newest screen notes that can be topics. */
+const SCREEN_TOPIC_COUNT = 8
+
+/** Seeds from what the character noted on the owner's screen earlier, so she can come back to it. */
+export function screenTopicSeeds(timeline: Timeline, now: number): TopicSeed[] {
+  return timeline.notes
+    .filter(note => note.source === 'model' && now - note.at >= SCREEN_TOPIC_MIN_AGE_MS)
+    .slice(-SCREEN_TOPIC_COUNT)
+    .map(note => ({ text: `earlier on the owner's screen: ${note.text}`, source: 'screen' }))
 }

@@ -1,4 +1,4 @@
-import type { InitiativeMode, InitiativeOptions, InitiativeScreenContext, InitiativeTrigger, SpeechType, Timeline } from '@proj-airi/core-agent'
+import type { InitiativeMode, InitiativeOptions, InitiativeScreenContext, InitiativeTrigger, LineAngle, SpeechType, Timeline } from '@proj-airi/core-agent'
 import type { FramePolicyName, ScreenEvent } from '@proj-airi/stage-shared/perception'
 
 import type { RecordedFrame, Recording } from './recording'
@@ -11,16 +11,19 @@ import {
   commentaryIntervalFactor,
   createInitiativeState,
   decideInitiative,
+  drawLineAngle,
   drawLineLength,
   EMPTY_ROSTER_WATCH,
   EMPTY_TIMELINE,
   freshTimelineCast,
+  INITIATIVE_RECENT_LINE_COUNT,
   initiativeEndMarker,
   initiativeNoticeText,
   initiativeTimeFrom,
   nextFromMarker,
   observeInitiative,
   observeRosterLook,
+  RECENT_ANGLE_COUNT,
   resolveInitiativeOptions,
   setTimelineCast,
   setTimelineScene,
@@ -180,6 +183,8 @@ function optionsFor(mode: InitiativeMode, activity: number): InitiativeOptions {
  */
 export async function replayRecording(recording: Recording, options: ReplayOptions, speak: (turn: ReplayTurn) => Promise<SpokenReply>): Promise<ReplayResult> {
   const random = seededRandom(options.seed)
+  /** The angles draw from their own numbers, so the times of the turns stay the same with and without them. */
+  const angleRandom = seededRandom(options.seed + 1)
   const detector = new ScreenDetector({ width: 64, height: 36 })
   const maxImages = options.maxImagesPerTurn ?? (options.mode === 'commentary' ? 2 : 3)
   const firstAt = recording.frames[0]?.at ?? recording.startedAt
@@ -195,6 +200,8 @@ export async function replayRecording(recording: Recording, options: ReplayOptio
   let toolCalls = 0
   let cuts = 0
   let missingEnd = 0
+  /** The ways of talking of the last lines, as the runner of the app keeps them. */
+  let recentAngles: LineAngle[] = []
   let speakingUntil = 0
   /** The end of the last spoken line, until the policy hears of it. */
   let speechEnd: number | undefined
@@ -301,16 +308,18 @@ export async function replayRecording(recording: Recording, options: ReplayOptio
       ...(anchor ? { anchorAgeMs: frame.at - anchor.at } : {}),
       events: fresh.map(event => ({ type: event.type, ageMs: frame.at - event.at, ...(event.app ? { app: event.app } : {}) })),
     }
+    const angle = drawLineAngle({ onScreen: true, ...(decision.speechType ? { speechType: decision.speechType } : {}), recent: recentAngles }, angleRandom)
     const notice = initiativeNoticeText({
       mode: options.mode,
       lineLength: drawLineLength({ mode: options.mode, smallTalk: false, activity: detector.activity, hasNotes: timeline.notes.length > 0 }, random),
       trigger: decision.trigger,
       ...(decision.speechType ? { speechType: decision.speechType } : {}),
+      ...(angle ? { angle } : {}),
       now: frame.at,
       localMinutes: time.localMinutes,
       ...(lastOwnerAt !== undefined ? { lastOwnerAt } : {}),
       ...(lines.length ? { lastSpokeAt: lines.at(-1)!.at } : {}),
-      recentLines: lines.slice(-3).map(line => line.text),
+      recentLines: lines.slice(-INITIATIVE_RECENT_LINE_COUNT).map(line => line.text),
       screen,
       timeline,
       ...(options.ownerAccounts?.length ? { ownerAccounts: options.ownerAccounts } : {}),
@@ -350,6 +359,8 @@ export async function replayRecording(recording: Recording, options: ReplayOptio
         : setTimelineScene(timeline, marker.text, frame.at)
     }
     if (spoken) {
+      if (angle)
+        recentAngles = [...recentAngles, angle].slice(-RECENT_ANGLE_COUNT)
       lines.push({ at: frame.at, text: spoken, trigger: decision.trigger, ...(decision.speechType ? { speechType: decision.speechType } : {}), frames: sheet?.length ? [...sheet, ...picked] : picked, ...(reply.firstTextMs !== undefined ? { firstTextMs: reply.firstTextMs } : {}) })
       speakingUntil = frame.at + spoken.length * SPEECH_MS_PER_CHARACTER
       speechEnd = speakingUntil

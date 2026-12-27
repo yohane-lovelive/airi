@@ -127,11 +127,13 @@ devtools:
         speech-playing: Waiting while speech plays
         turn-running: A turn runs now
         no-view: The commentary cannot see its window now
+        owner-away: You are away from the computer
         quiet-hours: Quiet hours
         owner-quiet: Quiet, because you asked
         daily-budget: The tries of today are used up
         refractory: Resting after a turn
         below-threshold: The drive is below the threshold
+        owner-busy: You use the keyboard or the mouse now. The line waits for a pause
         ready: Ready to talk
       mode: 'Mode: {mode}'
       turn: 'Trigger: {trigger} · speech type: {type}'

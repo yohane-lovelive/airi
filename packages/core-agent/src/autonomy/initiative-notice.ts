@@ -2,16 +2,20 @@ import type { InitiativeMode, InitiativeTrigger } from './initiative'
 import type { Intention } from './intentions'
 import type { LineLength } from './line-length'
 import type { SpeechType } from './speech-types'
+import type { LineAngle, TalkSegment } from './talk-ideas'
 import type { Timeline } from './timeline'
 import type { TopicSeed, TopicThread } from './topics'
 
 import { dayPartOf } from './initiative'
 import { LINE_LENGTH_TEXT } from './line-length'
+import { isScreenAngle, lineAngleText, overusedEdges } from './talk-ideas'
 import { freshTimelineCast, TIMELINE_LIMITS } from './timeline'
 import { TOPIC_LIMITS } from './topics'
 
-/** The count of recent lines in the notice. The model reads them to avoid the same opening and structure. */
-export const INITIATIVE_RECENT_LINE_COUNT = 3
+/** The count of recent lines that a host gives to the notice. The notice finds overused openings and endings in them. */
+export const INITIATIVE_RECENT_LINE_COUNT = 6
+/** The notice shows this many of them, the newest ones. The model reads them to avoid the same structure. */
+const SHOWN_RECENT_LINE_COUNT = 3
 
 /** The text beside the scene anchor frame, which the request holds near its start. */
 export const SCENE_ANCHOR_TEXT = 'The anchor frame of the current scene on the owner\'s screen. It changes only when the scene changes.'
@@ -20,8 +24,10 @@ export const SCENE_ANCHOR_TEXT = 'The anchor frame of the current scene on the o
 const RECENT_LINE_MAX_LENGTH = 120
 /** The notice names at most this many player names of the owner. */
 const OWNER_ACCOUNT_COUNT = 8
+/** The first line of a segment names at most this many earlier topics, the newest ones. */
+const SEGMENT_LEFT_TOPIC_COUNT = 4
 /** The memory of a `recall` turn is cut to this length, like a recent line. */
-const RECALL_MEMORY_LENGTH = 120
+const RECALL_MEMORY_LENGTH = 200
 
 const MINUTE_MS = 60_000
 
@@ -58,6 +64,12 @@ export interface InitiativeNoticeContext {
   readonly trigger: InitiativeTrigger
   /** The hint of the decision. Undefined in the hintless share of turns. */
   readonly speechType?: SpeechType
+  /** How this line talks. The host draws it with `drawLineAngle`. It is more exact than the speech type, so it replaces it. */
+  readonly angle?: LineAngle
+  /** The topic that solo talk is on. It replaces the thread, the seeds, and the hint. */
+  readonly segment?: TalkSegment
+  /** The topics of the last lines, newest last. A new topic of solo talk leaves them behind. */
+  readonly recentTopics?: readonly string[]
   /** Epoch milliseconds of the turn. */
   readonly now: number
   /** Minutes since local midnight, 0 to 1439. */
@@ -106,8 +118,18 @@ export interface InitiativeNoticeContext {
 /**
  * What a line about the screen talks about. Without it, a live check on 2026-11-15 heard the score in 24 of 31 lines,
  * a character name in 2, and no skill name. The words fit any game, so they name no game.
+ *
+ * A replay on 2026-12-26 heard mostly reports of what the screen showed, and 13 of 15 lines started with a cry. So the
+ * line now gives the view of the character, and `LineAngle` tells what it does. With "say the score only when the lead
+ * changes" and no ban of the numbers, the next replay found a new lead in 12 of 17 lines, and read out each score.
  */
-const COMMENTARY_FOCUS = '- What to talk about: what happens in the scene, not the numbers of a scoreboard. Pick one: what the character of the owner just did, a skill that someone used, how the two sides stand, or a choice of an item or an upgrade. React to it like a friend who watches, and do not give advice in every line. Say the score only when the lead changes.'
+const COMMENTARY_FOCUS = '- What to talk about: what happens in the scene, not the numbers of a scoreboard. Pick one moment: what the character of the owner just did, a skill that someone used, how the two sides stand, or a choice of an item or an upgrade. The owner sees the same screen, so do not report it like an announcer. Talk like a friend on the sofa who has feelings about it. Say no score, no kill count, and no other number. Give advice only now and then.'
+
+/**
+ * The rule for a screen that the owner did not ask her to talk about. Without it, the character told the owner which
+ * window was open, or asked what the owner did there.
+ */
+const IDLE_SCREEN_FOCUS = '- The owner sees the same screen. Do not tell the owner what is open or what the owner does, and do not ask about it. React to one detail that you find funny, nice, or strange, or talk about something else.'
 
 /**
  * The focus of screen talk. Commentary picks one event of the scene for each line, and screen talk does not. The owner
@@ -190,7 +212,9 @@ export function initiativeNoticeText(context: InitiativeNoticeContext): string {
     lines.push(`- Mode: you watch a video together with the owner, ${context.screenTalk.app}, for ${durationSince(context.now, context.screenTalk.endsAt)} more. ${WATCH_TOGETHER_FOCUS}`)
   else if (context.screenTalk)
     lines.push(`- Mode: small talk while you see the owner's screen, ${context.screenTalk.app}, for ${durationSince(context.now, context.screenTalk.endsAt)} more. ${SCREEN_TALK_FOCUS}`)
-  if (context.speechType)
+  if (context.segment)
+    lines.push(...segmentLines(context.segment, context.thread?.topic, context.recentTopics ?? []))
+  else if (context.speechType && !context.angle)
     lines.push(`- Idea, only if it fits: ${SPEECH_TYPE_HINTS[context.speechType]}.`)
   if (context.speechType === 'recall' && context.recallMemory)
     lines.push(`- A memory you can bring up: "${truncate(context.recallMemory, RECALL_MEMORY_LENGTH)}"`)
@@ -204,6 +228,8 @@ export function initiativeNoticeText(context: InitiativeNoticeContext): string {
     if (context.timeline)
       lines.push(...timelineLines(context.timeline, context.now))
     lines.push(...screenLines(context.screen))
+    if (context.mode === 'idle' && !context.screenTalk)
+      lines.push(IDLE_SCREEN_FOCUS)
     lines.push('- If the screen shows something worth remembering later, add <|NOTE a short fact|>, at most two. If the scene changed, write <|SCENE the current scene: the app or game, the place, the goal, the state|>. Nobody sees or hears them, and you can write them also when you stay quiet.')
     if (context.mode === 'commentary' && !context.castFromReads) {
       const castKnown = Boolean(freshTimelineCast(context.timeline, context.now))
@@ -214,7 +240,7 @@ export function initiativeNoticeText(context: InitiativeNoticeContext): string {
     }
   }
 
-  if (context.thread) {
+  if (context.thread && !context.segment) {
     const topic = truncate(context.thread.topic, TOPIC_LIMITS.maxLabelLength)
     lines.push(context.thread.cold
       ? `- Your current topic "${topic}" is cold. Move to a new topic.`
@@ -222,21 +248,25 @@ export function initiativeNoticeText(context: InitiativeNoticeContext): string {
   }
   // Seeds come from memories and earlier topics, which every character shares. A live check heard two characters drift
   // to the same night topics, so a new topic can also come from the character. Commentary and a video follow the screen instead.
-  if (context.mode !== 'commentary' && !context.screenTalk?.video && (!context.thread || context.thread.cold)) {
+  if (context.mode !== 'commentary' && !context.segment && !context.screenTalk?.video && (!context.thread || context.thread.cold)) {
     lines.push('- A new topic can also come from what you like or do, as your profile says.')
     if (context.canSearch)
       lines.push('- You can also find a new topic with web_search, for example news about what you like.')
   }
-  if (context.seeds?.length) {
+  if (context.seeds?.length && !context.segment) {
     lines.push('- Topic ideas, only if one fits:')
     lines.push(...context.seeds.map(seed => `  - ${truncate(seed.text, TOPIC_LIMITS.maxSeedLength)}`))
   }
 
   const recent = context.recentLines.slice(-INITIATIVE_RECENT_LINE_COUNT).map(line => line.trim()).filter(Boolean)
   if (recent.length) {
-    lines.push('- Your last lines that you started. Do not repeat their opening or structure:')
-    lines.push(...recent.map(line => `  - "${truncate(line, RECENT_LINE_MAX_LENGTH)}"`))
+    lines.push('- Your last lines that you started. Do not repeat their opening, their structure, or their question:')
+    lines.push(...recent.slice(-SHOWN_RECENT_LINE_COUNT).map(line => `  - "${truncate(line, RECENT_LINE_MAX_LENGTH)}"`))
   }
+  lines.push(...overusedEdgeLines(recent))
+  // The angle stands near the end. In the middle of the notice, a replay mostly ignored it and reported the scene.
+  if (context.angle && !context.segment)
+    lines.push(`- What this line does: ${lineAngleText(context.angle)}.${isScreenAngle(context.angle) ? ' The moment on the screen is only the reason to speak, so give it a few words at most.' : ''}`)
   // A short line lost the voice of a lively character in a live check, so the notice asks for it in every length.
   lines.push(`${LINE_LENGTH_TEXT[context.lineLength]} Keep it natural, in your own voice and habits.`)
   lines.push('If you speak, end with <|TOPIC a few words|> that name your topic, in the language of your line. Nobody sees or hears it.')
@@ -296,6 +326,41 @@ export function castReadNoticeText(): string {
     '- When the screen marks one player, for example with a player name in another color, put * before that entry.',
     `End with <|${CAST_READ_END_MARKER} done|>.`,
   ].join('\n')
+}
+
+/** What the model does with the topic of a segment: the first line opens it, and the last line closes it. */
+function segmentLines(segment: TalkSegment, threadTopic: string | undefined, recentTopics: readonly string[]) {
+  const seed = truncate(segment.seed.text, TOPIC_LIMITS.maxSeedLength)
+  // A memory or a diary entry is a fact about the owner or an earlier day. The other seeds only name a topic.
+  const remembered = segment.seed.source === 'memory' || segment.seed.source === 'diary'
+  const lines: string[] = []
+  if (segment.line === 1) {
+    const left = [...new Set(recentTopics)].slice(-SEGMENT_LEFT_TOPIC_COUNT).map(topic => `"${truncate(topic, TOPIC_LIMITS.maxLabelLength)}"`)
+    // Without the rule, a replay read out a seed as it is, for example "It is December.", in the middle of Japanese.
+    lines.push(`- Start a new topic with this line: ${remembered ? 'something that you remember, ' : ''}"${seed}". This is a note for you, so do not read it out. Make the topic your own, with something concrete that only you can say.`)
+    // The angle opens the topic only. A replay with the angle in each line gave the same top three three times.
+    lines.push(`- How to talk about it: ${lineAngleText(segment.angle)}.`)
+    if (left.length)
+      lines.push(`- You talked enough about ${left.join(', ')}. Do not go back to them.`)
+  }
+  else {
+    const topic = truncate(threadTopic ?? segment.seed.text, TOPIC_LIMITS.maxLabelLength)
+    lines.push(segment.line === segment.lines
+      ? `- Finish your topic "${topic}" with this line. End with a punchline, a surprise, or an honest feeling.`
+      : `- Stay on your topic "${topic}", and take it somewhere new. Do not say the same point again.`)
+  }
+  lines.push('- Give no tips and no advice, and do not cheer the owner on. The owner wants to hear you, not a coach.')
+  return lines
+}
+
+/** The openings and endings that the last lines overused, as a rule for this line. */
+function overusedEdgeLines(recentLines: readonly string[]) {
+  const { openings, endings } = overusedEdges(recentLines)
+  const quoted = (values: readonly string[]) => values.map(value => `"${value}"`).join(' or ')
+  return [
+    ...(openings.length ? [`- You started too many lines with ${quoted(openings)}. Start this line with the main words, and not with a short call or cry.`] : []),
+    ...(endings.length ? [`- You ended too many lines with ${quoted(endings)}. End this line in another way.`] : []),
+  ]
 }
 
 function ownerAccountLines(ownerAccounts: readonly string[] | undefined) {

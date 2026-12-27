@@ -163,8 +163,21 @@ export function currentTopicThread(lines: readonly TopicLine[], similarity: Topi
   return { topic: topicOf(newest), lines: count, heat, cold: heat <= TOPIC_LIMITS.coldHeat }
 }
 
-/** Where a seed comes from. */
-export type TopicSeedSource = 'memory' | 'calendar' | 'diary'
+/**
+ * Where a seed comes from.
+ *
+ * - `memory`: a memory of the character. `diary`: the topic of a recent diary entry.
+ * - `screen`: something that happened on the owner's screen earlier.
+ * - `calendar`: the date.
+ * - `own`: something from the profile of the character. `everyday`: a small topic that anyone can talk about.
+ */
+export type TopicSeedSource = 'memory' | 'diary' | 'screen' | 'calendar' | 'own' | 'everyday'
+
+/**
+ * The share of each source in a draw, whatever its count of seeds. So one memory does not drown in a long list of
+ * everyday topics, and many memories do not push everything else out.
+ */
+const SOURCE_SHARES: Record<TopicSeedSource, number> = { memory: 3, diary: 2, screen: 2, calendar: 0.5, own: 2, everyday: 3 }
 
 /** Something that the character can talk about. */
 export interface TopicSeed {
@@ -219,7 +232,7 @@ export interface TopicSeedRequest {
 }
 
 /**
- * Draws seeds by weight, without repeats. A seed near a recent topic gets a lower weight, and a seed with
+ * Draws seeds by weight, without repeats. Each source has its own share. A seed near a recent topic gets a lower weight, and a seed with
  * `staleSeedSimilarity` or more to one is never drawn. A cold thread is a recent topic too, so its seeds go away.
  * A resting seed is never drawn.
  */
@@ -237,6 +250,16 @@ export function pickTopicSeeds(request: TopicSeedRequest): TopicSeed[] {
       continue
     // The square makes a seed far from every recent topic much more likely than a near one.
     pool.push({ seed: { ...seed, text }, weight: (1 - nearest) ** 2 })
+  }
+
+  // The seeds of one source divide the share of the source.
+  for (const [source, share] of Object.entries(SOURCE_SHARES)) {
+    const members = pool.filter(entry => entry.seed.source === source)
+    const total = members.reduce((sum, entry) => sum + entry.weight, 0)
+    // A source with only near topics keeps its low weight.
+    const best = Math.max(0, ...members.map(entry => entry.weight))
+    for (const entry of members)
+      entry.weight = total ? entry.weight / total * share * best : 0
   }
 
   const picked: TopicSeed[] = []

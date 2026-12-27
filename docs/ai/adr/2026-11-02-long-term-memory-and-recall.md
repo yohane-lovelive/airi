@@ -147,7 +147,8 @@ Step M5a built the memory work and the profile as follows. Step M5b, the merge o
 - After a pass that saved facts, the model writes the owner profile again from the memories of the card and the general ones, 1,200 characters at most. Settings shows it, and the owner can edit it, clear it, or write it now.
 - The profile is one record of the kind `profile` in the autonomy records, so every device sends the same one. The ADR did not say where the profile lives.
 - The system prompt of the owner's own conversations holds the profile. It changes only after a pass, so the cached prefix rarely changes.
-- Both the memory work and the profile are settings of long-term memory, off by default. Their calls count as the usage purpose `memory`.
+- Both the memory work and the profile are settings of long-term memory. Their calls count as the usage purpose `memory`. The profile is off by default.
+- Since [ADR 2026-12-26](2026-12-26-talk-pace-and-variety.md), the memory work is on by default, and it also reads the other conversations of the last 7 days.
 
 Step M5b built the merge as follows.
 

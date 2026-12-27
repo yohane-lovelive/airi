@@ -122,11 +122,13 @@ devtools:
         speech-playing: 読み上げ中なので待機中
         turn-running: ターンを実行中
         no-view: 実況のウィンドウが見えていない
+        owner-away: 席を外している
         quiet-hours: 静かな時間帯
         owner-quiet: 頼まれたので静かにしている
         daily-budget: 今日の回数を使い切った
         refractory: ターンの後の休み
         below-threshold: 欲求がしきい値より低い
+        owner-busy: キーボードかマウスを操作中。手が止まるのを待っている
         ready: 話せる状態
       mode: 'モード: {mode}'
       turn: 'きっかけ: {trigger} · 発話タイプ: {type}'

@@ -11,14 +11,17 @@ import { encodeFrame } from '../libs/perception/encode-frame'
 import { useAutomaticResponseStore } from './automatic-response'
 import { useInitiativeStore } from './initiative'
 import { useInitiativeRunnerStore } from './initiative-runner'
+import { useOwnerTypingStore } from './owner-typing'
 import { usePerceptionStore } from './perception'
 
 const state = vi.hoisted(() => ({
   commentary: false,
   screenTalk: false,
+  solo: false,
+  activity: 0,
   setTarget: vi.fn<(app: string | undefined) => void>(),
   frames: [] as CapturedFrame[],
-  notify: vi.fn<(sessionId: string, notice: { source: string }, turnId: string) => Promise<'spoke' | 'silent'>>(),
+  notify: vi.fn<(sessionId: string, notice: { source: string, text: string }, turnId: string) => Promise<'spoke' | 'silent'>>(),
   cancel: vi.fn(async () => {}),
   decide: vi.fn(async () => ({ probabilities: {} })),
   sessionMessages: vi.fn<() => never[]>(() => []),
@@ -42,7 +45,7 @@ vi.mock('./missions', () => {
         return state.screenTalk ? [screenTalk] : []
       },
       missions: [],
-      smallTalkAt: () => undefined,
+      smallTalkAt: () => state.solo ? { id: 'solo', template: 'small-talk', values: { solo: true, minutes: 60, endsAt: Number.MAX_SAFE_INTEGER } } : undefined,
       commentaryAt: () => state.commentary ? { template: 'commentary', values: { app: 'Game' } } : undefined,
       screenTalkAt: () => state.screenTalk ? screenTalk : undefined,
     }),
@@ -50,11 +53,11 @@ vi.mock('./missions', () => {
 })
 vi.mock('./perception-runner', () => ({
   usePerceptionRunnerStore: () => ({
-    running: () => state.commentary,
+    running: () => state.commentary || state.activity > 0,
     targetInView: () => state.commentary,
     excludedNow: () => false,
     foregroundApp: () => 'Game',
-    activity: () => 0,
+    activity: () => state.activity,
     frames: () => state.frames,
     events: () => [],
     onEvents: () => () => {},
@@ -96,6 +99,8 @@ describe('useInitiativeRunnerStore with the switch for automatic responses', () 
   beforeEach(async () => {
     state.commentary = false
     state.screenTalk = false
+    state.solo = false
+    state.activity = 0
     state.setTarget.mockClear()
     state.frames = []
     state.notify.mockReset()
@@ -174,6 +179,80 @@ describe('useInitiativeRunnerStore with the switch for automatic responses', () 
       vi.setSystemTime(new Date(2026, 11, 26, 14))
       await expect.poll(() => state.notify.mock.calls.length, { timeout: 5_000 }).toBe(1)
       expect(runner.state?.budget.turns).toBe(2)
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // ROOT CAUSE:
+  // Solo talk took its topics from the last lines and a few memories. In a live check, 15 lines had two topics.
+  it('gives solo talk a topic for a few lines, and then another one', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 26, 12) })
+    try {
+      state.solo = true
+      state.notify.mockResolvedValue('spoke')
+      useInitiativeRunnerStore().initialize(runtime)
+      const spoken = () => state.notify.mock.calls.map(([, notice]) => notice.text).filter(text => text.includes('Mode: solo talk'))
+      // The first turn is a greeting. Each later turn needs its pause, so the clock moves on.
+      for (let count = 1; spoken().length < 4 && count < 12; count++) {
+        await expect.poll(() => state.notify.mock.calls.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(count)
+        vi.setSystemTime(Date.now() + 5 * 60_000)
+      }
+
+      const topics = spoken().flatMap(text => text.match(/- Start a new topic with this line: (.+?)\. This is a note/)?.[1] ?? [])
+      expect(spoken()[0]).toContain('- Start a new topic with this line:')
+      expect(spoken()[1]).not.toContain('- Start a new topic with this line:')
+      expect(topics.length).toBeGreaterThanOrEqual(2)
+      expect(new Set(topics).size).toBe(topics.length)
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('holds idle talk while the owner types, and while the owner is away', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 26, 12) })
+    try {
+      let idleMs = 0
+      const runner = useInitiativeRunnerStore()
+      useInitiativeStore().greetingEnabled = false
+      runner.initialize(runtime, { idleMs: async () => idleMs })
+      await expect.poll(() => runner.state, { timeout: 5_000 }).toBeDefined()
+      // The clock jumps, so the last reading of the input is old. The typing in the chat holds the turn until the next one.
+      const typing = useOwnerTypingStore()
+      typing.typingUntil = Date.now() + 2 * 60 * 60_000
+      vi.setSystemTime(Date.now() + 60 * 60_000)
+      await wait(SEVERAL_TICKS_MS)
+      typing.clear()
+      await expect.poll(() => runner.state?.busySince, { timeout: 5_000 }).toBeDefined()
+      expect(state.notify).not.toHaveBeenCalled()
+
+      // The owner left 20 minutes ago, so the line that waited is dropped.
+      idleMs = 20 * 60_000
+      await expect.poll(() => runner.state?.busySince, { timeout: 5_000 }).toBeUndefined()
+      await wait(SEVERAL_TICKS_MS)
+      expect(state.notify).not.toHaveBeenCalled()
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
+  // An owner who watches a film gives no input for a long time, and still hears her.
+  it('does not take an owner who watches a video as away', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 26, 12) })
+    try {
+      state.activity = 0.6
+      const runner = useInitiativeRunnerStore()
+      useInitiativeStore().greetingEnabled = false
+      runner.initialize(runtime, { idleMs: async () => 20 * 60_000 })
+      await expect.poll(() => runner.state, { timeout: 5_000 }).toBeDefined()
+      await wait(SEVERAL_TICKS_MS)
+      vi.setSystemTime(Date.now() + 2 * 60 * 60_000)
+
+      await expect.poll(() => state.notify.mock.calls.length, { timeout: 5_000 }).toBe(1)
+      expect(state.notify.mock.calls[0][1].text).toContain('Length: one short sentence.')
     }
     finally {
       vi.useRealTimers()

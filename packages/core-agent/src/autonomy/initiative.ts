@@ -171,9 +171,27 @@ const INNER_DYNAMICS = {
   unansweredIntervalStep: 1.3,
   /** The idle interval grows up to this multiple of its setting. */
   maxUnansweredIntervalFactor: 3,
+  /**
+   * Idle talk feels an event at full strength only after it was quiet for this share of its interval. Before, the event
+   * counts in part. So events move a line to a good moment, and they do not add lines. Without this rule, a simulated
+   * hour with a new web page each 25 seconds got 8 lines at an interval of 15 minutes, and now gets 4.
+   */
+  eventBoredomShare: 0.5,
+  /** While the owner watches a video, the idle interval is this much longer. */
+  watchingIntervalFactor: 2,
+  /** An absence takes boredom down to this value at most, so the character does not talk the moment the owner is back. */
+  awayBoredom: 0.5,
   /** At night, the threshold is this much higher, so the character talks less. */
   nightThresholdFactor: 1.5,
 }
+
+/** How idle talk waits for the owner. A mission of the owner does not wait. */
+export const OWNER_ATTENTION_LIMITS = {
+  /** A due line waits for a pause of the owner for this time at most. */
+  maxBusyWaitMs: 2 * 60_000,
+  /** The one nudge after an open question comes only when the owner wrote in this time. Later, the owner does something else. */
+  conversationMs: 5 * 60_000,
+} as const
 
 /** A part of the local day. The notice names it, and the night changes the threshold and the speech types. */
 export type DayPart = 'morning' | 'afternoon' | 'evening' | 'night'
@@ -285,6 +303,8 @@ export interface InitiativeState {
    * owner did not react.
    */
   readonly unanswered: number
+  /** Since when a due line of idle talk waits for a pause of the owner. */
+  readonly busySince?: number
   readonly budget: { readonly day: string, readonly turns: number }
   /** The turn that follows the last line, when the line asked for one. */
   readonly followUp?: FollowUp
@@ -328,6 +348,12 @@ export interface InitiativeHost {
    * can go to the model.
    */
   readonly commentaryBlind?: boolean
+  /** The owner left the device. Nobody hears idle talk then. */
+  readonly ownerAway?: boolean
+  /** The owner uses the mouse or the keyboard at this moment. A due line of idle talk waits for a pause. */
+  readonly ownerBusy?: boolean
+  /** The owner watches something that plays, for example a video. Idle talk comes less often then. */
+  readonly ownerWatching?: boolean
 }
 
 /**
@@ -339,11 +365,13 @@ export type InitiativeWaitReason
     | 'speech-playing'
     | 'turn-running'
     | 'no-view'
+    | 'owner-away'
     | 'quiet-hours'
     | 'owner-quiet'
     | 'daily-budget'
     | 'refractory'
     | 'below-threshold'
+    | 'owner-busy'
 
 /** The result of one decision. On `turn`, the host starts one model call and later reports `turn-finished`. */
 export type InitiativeDecision
@@ -485,7 +513,15 @@ export function decideInitiative(
         budget: countTurn(current.budget, options),
         ...(followUp.kind === 'follow-up' ? { nudged: true } : {}),
       },
-      decision: { kind: 'turn', trigger: followUp.kind, drive: driveOf(current, host).total, threshold: thresholdOf(current.inner, current.jitter ?? 1, time, options) },
+      decision: { kind: 'turn', trigger: followUp.kind, drive: driveOf(current, host, options).total, threshold: thresholdOf(current.inner, current.jitter ?? 1, time, options) },
+    }
+  }
+  if (reason === 'owner-away') {
+    // The events of the empty room are old when the owner is back, and so is the wait for a pause.
+    const { busySince: _old, ...rest } = current
+    return {
+      state: { ...rest, pressure: 0, inner: { ...current.inner, boredom: Math.min(current.inner.boredom, INNER_DYNAMICS.awayBoredom) } },
+      decision: { kind: 'wait', reason },
     }
   }
   if (reason)
@@ -496,19 +532,22 @@ export function decideInitiative(
   current = { ...current, jitter }
 
   const threshold = thresholdOf(current.inner, jitter, time, options)
-  const { total: drive, intention: intentionDrive } = driveOf(current, host)
+  const { total: drive, pressure, boredom, intention: intentionDrive } = driveOf(current, host, options)
+  const { busySince, ...notWaiting } = current
   if (drive < threshold)
-    return { state: current, decision: { kind: 'wait', reason: 'below-threshold' } }
+    return { state: notWaiting, decision: { kind: 'wait', reason: 'below-threshold' } }
+  if (waitsForPause(current, host, time.now, options))
+    return { state: { ...current, busySince: busySince ?? time.now }, decision: { kind: 'wait', reason: 'owner-busy' } }
 
-  const trigger = triggerOf(current.pressure, current.inner.boredom, intentionDrive)
+  const trigger = triggerOf(pressure, boredom, intentionDrive)
   const speechType = random() < options.hintlessShare
     ? undefined
-    : drawSpeechType({ ...current.inner, mood: host.mood, eventShare: current.pressure / drive, recentTypes: current.recentTypes, night: dayPartOf(time.localMinutes) === 'night', noQuestions: options.solo }, random)
+    : drawSpeechType({ ...current.inner, mood: host.mood, eventShare: pressure / drive, recentTypes: current.recentTypes, night: dayPartOf(time.localMinutes) === 'night', noQuestions: options.solo }, random)
 
   const turn: PendingTurn = { startedAt: time.now, trigger, ...(speechType ? { speechType } : {}) }
   return {
     state: {
-      ...current,
+      ...notWaiting,
       turn,
       budget: countTurn(current.budget, options),
     },
@@ -539,7 +578,7 @@ export function requestRhythmTurn(
 
   return {
     state: { ...current, turn: { startedAt: time.now, trigger: rhythm }, budget: countTurn(current.budget, options) },
-    decision: { kind: 'turn', trigger: rhythm, drive: driveOf(current, host).total, threshold: thresholdOf(current.inner, current.jitter ?? 1, time, options) },
+    decision: { kind: 'turn', trigger: rhythm, drive: driveOf(current, host, options).total, threshold: thresholdOf(current.inner, current.jitter ?? 1, time, options) },
   }
 }
 
@@ -580,9 +619,10 @@ export function initiativeReadout(state: InitiativeState, host: InitiativeHost, 
   if (current.budget.day !== time.localDay)
     current = { ...current, budget: { day: time.localDay, turns: 0 } }
 
-  const drive = driveOf(current, host)
+  const drive = driveOf(current, host, options)
   const threshold = thresholdOf(current.inner, current.jitter ?? 1, time, options)
-  const reason = waitReason(current, host, time, options) ?? (drive.total < threshold ? 'below-threshold' : undefined)
+  const reason = waitReason(current, host, time, options)
+    ?? (drive.total < threshold ? 'below-threshold' : waitsForPause(current, host, time.now, options) ? 'owner-busy' : undefined)
   return {
     mode: current.mode,
     ...(reason ? { waitReason: reason } : {}),
@@ -628,6 +668,9 @@ function waitReason(state: InitiativeState, host: InitiativeHost, time: Initiati
   // the model made up what it could not see. A check on 2026-11-19 heard the same after the image budget ran out.
   if (host.commentaryBlind)
     return 'no-view'
+  // Nobody hears idle talk in an empty room. A mission ends or goes on by its own rules.
+  if (!options.missionRunning && host.ownerAway)
+    return 'owner-away'
   // The owner started small talk or commentary, so the quiet hours stop idle talk only. A live check on 2026-11-05 found
   // a commentary that stayed silent after 23:00. A request for quiet with words still stops a mission below.
   if (!options.missionRunning && options.quietHours && inQuietHours(time.localMinutes, options.quietHours))
@@ -641,6 +684,16 @@ function waitReason(state: InitiativeState, host: InitiativeHost, time: Initiati
   return undefined
 }
 
+/**
+ * Whether a due line of idle talk waits, because the owner works at this moment. A person takes a remark better in a
+ * pause than in the middle of a sentence. The wait has a limit, so an owner who never rests still hears the line.
+ */
+function waitsForPause(state: InitiativeState, host: InitiativeHost, now: number, options: InitiativeOptions) {
+  if (!host.ownerBusy || options.missionRunning || state.mode !== 'idle')
+    return false
+  return state.busySince === undefined || now - state.busySince < OWNER_ATTENTION_LIMITS.maxBusyWaitMs
+}
+
 /** The follow-up that a spoken line asks for with its `NEXT` marker, inside the limits. */
 function followUpAfter(state: InitiativeState, next: TurnNext | undefined, now: number, options: InitiativeOptions, random: () => number): Pick<InitiativeState, 'continuations'> & { followUp?: FollowUp } {
   if (options.solo)
@@ -652,7 +705,9 @@ function followUpAfter(state: InitiativeState, next: TurnNext | undefined, now: 
   }
   // A wait hands the talk to the owner, so it starts the count again, also when the one nudge is used up.
   if (next === 'wait') {
-    if (state.nudged)
+    // Outside of a mission, a nudge fits only a conversation that goes on. An owner who works did not ask for one.
+    const inConversation = options.missionRunning || (state.lastOwnerAt !== undefined && now - state.lastOwnerAt < OWNER_ATTENTION_LIMITS.conversationMs)
+    if (state.nudged || !inConversation)
       return { continuations: 0 }
     const delayMs = pause(FOLLOW_UP_LIMITS.ownerAnswerWaitMs)
     return { continuations: 0, followUp: { kind: 'follow-up', delayMs, dueAt: now + delayMs } }
@@ -785,9 +840,12 @@ function thresholdOf(inner: InnerState, jitter: number, time: InitiativeTime, op
 }
 
 /** The drive and its parts. Intentions add a capped part. */
-function driveOf(state: InitiativeState, host: InitiativeHost) {
+function driveOf(state: InitiativeState, host: InitiativeHost, options: Pick<InitiativeOptions, 'missionRunning'>) {
   const intention = Math.min(INNER_DYNAMICS.maxIntentionDrive, Math.max(0, host.intentions) * INNER_DYNAMICS.drivePerIntention)
-  return { total: state.pressure + state.inner.boredom + intention, pressure: state.pressure, boredom: state.inner.boredom, intention }
+  const idleTalk = state.mode === 'idle' && !options.missionRunning
+  const boredom = idleTalk && host.ownerWatching ? state.inner.boredom / INNER_DYNAMICS.watchingIntervalFactor : state.inner.boredom
+  const pressure = idleTalk ? state.pressure * Math.min(1, boredom / INNER_DYNAMICS.eventBoredomShare) : state.pressure
+  return { total: pressure + boredom + intention, pressure, boredom, intention }
 }
 
 /** The trigger is the largest part of the drive. A tie goes to the event, then to boredom. */

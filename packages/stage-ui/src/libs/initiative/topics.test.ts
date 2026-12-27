@@ -3,7 +3,7 @@ import type { ChatHistoryItem } from '@proj-airi/core-agent'
 import { describe, expect, it } from 'vitest'
 
 import { INITIATIVE_SOURCE } from './conversation'
-import { initiativeTopicLines, memoryTopicSeeds } from './topics'
+import { initiativeTopicLines, memoryTopicSeeds, screenTopicSeeds } from './topics'
 
 function owner(text: string, createdAt: number, notice = false): ChatHistoryItem {
   return { role: 'user', content: text, createdAt, id: `user-${createdAt}`, ...(notice ? { notice: { source: 'mission:reminder' } } : {}) }
@@ -59,5 +59,31 @@ describe('memoryTopicSeeds', () => {
     ], 'card')
 
     expect(seeds).toEqual([{ text: 'I like cats', source: 'memory' }, { text: 'The owner likes ramen', source: 'memory' }])
+  })
+
+  it('leaves out player names, and gives the text of a memory without a description', () => {
+    const seeds = memoryTopicSeeds([
+      { id: 'a', description: 'Game account: Chess', body: 'moonrabbit', updatedAt: 2 },
+      { id: 'b', description: '', body: 'The owner has a sister', updatedAt: 1 },
+    ], 'card')
+
+    expect(seeds).toEqual([{ text: 'The owner has a sister', source: 'memory' }])
+  })
+})
+
+describe('screenTopicSeeds', () => {
+  const HOUR = 60 * 60_000
+
+  it('gives what the character noted some time ago, and not what code noted or what happens now', () => {
+    const seeds = screenTopicSeeds({
+      notes: [
+        { at: 1 * HOUR, text: 'the owner won a close match', source: 'model' },
+        { at: 2 * HOUR, text: 'The owner switched to Browser', source: 'code' },
+        { at: 5 * HOUR - 60_000, text: 'the owner opened a recipe', source: 'model' },
+      ],
+    }, 5 * HOUR)
+
+    expect(seeds).toEqual([{ text: 'earlier on the owner\'s screen: the owner won a close match', source: 'screen' }])
+    expect(screenTopicSeeds({ notes: [] }, HOUR)).toEqual([])
   })
 })

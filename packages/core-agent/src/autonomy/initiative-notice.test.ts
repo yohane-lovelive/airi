@@ -125,11 +125,68 @@ describe('initiativeNoticeText', () => {
     expect(text).not.toContain('"first"')
     expect(text).toContain('"second"')
     expect(text).toContain(`"${'a'.repeat(119)}…"`)
-    // About 500 tokens at most. English text has about 4 characters for each token.
-    // A line about the screen gets what to talk about and the rules for names. They are about 210 of these tokens.
-    expect(initiativeNoticeText(context({ mode: 'commentary', speechType: 'recall', recentLines: [long, long, long] })).length).toBeLessThan(2000)
+    // About 650 tokens at most. English text has about 4 characters for each token.
+    // A line about the screen gets what to talk about and the rules for names. They are about 230 of these tokens.
+    // The opening and the ending that the last lines share are about 120 more.
+    expect(initiativeNoticeText(context({ mode: 'commentary', speechType: 'recall', recentLines: [long, long, long] })).length).toBeLessThan(2600)
     // While the cast is not known, the notice with the screen also tells how to write it: about 180 tokens more.
-    expect(initiativeNoticeText(context({ mode: 'commentary', speechType: 'recall', recentLines: [long, long, long], screen: { frameAgesMs: [0], events: [] } })).length).toBeLessThan(3400)
+    expect(initiativeNoticeText(context({ mode: 'commentary', speechType: 'recall', recentLines: [long, long, long], screen: { frameAgesMs: [0], events: [] } })).length).toBeLessThan(4000)
+  })
+
+  it('gives the way of talking in place of the speech type', () => {
+    const text = initiativeNoticeText(context({ mode: 'commentary', speechType: 'joke', angle: 'voice' }))
+
+    expect(text).toContain('- What this line does: speak for someone or something in the scene, as a joke. The moment on the screen is only the reason to speak')
+    expect(text).not.toContain('Idea, only if it fits')
+    expect(initiativeNoticeText(context({ angle: 'confession' }))).toContain('- What this line does: admit a small failure or a silly habit of yours.\n')
+  })
+
+  it('names the opening and the ending that the last lines share', () => {
+    const text = initiativeNoticeText(context({ recentLines: ['ご主人、いいですね！', 'ご主人、すごいですね！', 'ご主人、夜ですね！'] }))
+
+    expect(text).toContain('- You started too many lines with "ご主人". Start this line with the main words, and not with a short call or cry.')
+    expect(text).toContain('- You ended too many lines with "ですね". End this line in another way.')
+    expect(initiativeNoticeText(context({ recentLines: ['ご主人、いいですね！'] }))).not.toContain('too many lines')
+  })
+
+  // ROOT CAUSE:
+  // Without this rule, the character told an owner at work which window was open, or asked what the owner did there.
+  it('asks a line of idle talk with the screen for no description of it', () => {
+    const screen = { frameAgesMs: [0], events: [] }
+    const rule = 'Do not tell the owner what is open or what the owner does'
+
+    expect(initiativeNoticeText(context({ screen }))).toContain(rule)
+    expect(initiativeNoticeText(context({ screen, screenTalk: { app: 'Game', endsAt: NOW + 60_000 } }))).not.toContain(rule)
+    expect(initiativeNoticeText(context())).not.toContain(rule)
+  })
+
+  // ROOT CAUSE:
+  // Solo talk had a warm thread and a few seeds, and nobody answered. A live check heard two topics in 15 lines, and
+  // 11 of them were advice. A segment gives each topic a few lines, and code picks the next one.
+  it('gives solo talk one topic for a few lines: it opens, goes on, and closes', () => {
+    const solo = { smallTalkEndsAt: NOW + 10 * 60_000, solo: true, thread: { topic: '自販機', lines: 1, heat: 0.8, cold: false }, seeds: [{ text: 'vending machines', source: 'everyday' as const }] }
+    const segment = { seed: solo.seeds[0], angle: 'story' as const, line: 1, lines: 3 }
+    const first = initiativeNoticeText(context({ ...solo, segment, recentTopics: ['休憩', '休憩', '水分'] }))
+    const second = initiativeNoticeText(context({ ...solo, segment: { ...segment, line: 2 } }))
+    const last = initiativeNoticeText(context({ ...solo, segment: { ...segment, line: 3 } }))
+
+    expect(first).toContain('- Start a new topic with this line: "vending machines". This is a note for you, so do not read it out.')
+    expect(first).toContain('- How to talk about it: tell a short story from your own life')
+    expect(first).toContain('- You talked enough about "休憩", "水分". Do not go back to them.')
+    expect(second).toContain('- Stay on your topic "自販機", and take it somewhere new.')
+    expect(second).not.toContain('How to talk about it')
+    expect(last).toContain('- Finish your topic "自販機" with this line.')
+    for (const text of [first, second, last]) {
+      expect(text).toContain('Give no tips and no advice')
+      expect(text).not.toContain('Your current topic')
+      expect(text).not.toContain('Topic ideas')
+    }
+  })
+
+  it('tells solo talk that a memory is something it remembers', () => {
+    const segment = { seed: { text: 'The owner likes ramen', source: 'memory' as const }, angle: 'wonder' as const, line: 1, lines: 2 }
+
+    expect(initiativeNoticeText(context({ solo: true, segment }))).toContain('something that you remember, "The owner likes ramen"')
   })
 
   // ROOT CAUSE:
@@ -147,7 +204,7 @@ describe('initiativeNoticeText', () => {
     expect(text).toContain('Mode: small talk while you see the owner\'s screen, Game, for 40 minutes more.')
     expect(text).toContain('The screen is one topic among others.')
     expect(text).toContain('A new topic can also come from what you like or do')
-    expect(text).not.toContain('What to talk about: what happens in the scene')
+    expect(text).not.toContain('Pick one moment')
     expect(initiativeNoticeText(context({ mode: 'commentary' }))).not.toContain('The screen is one topic among others.')
   })
 
@@ -190,9 +247,10 @@ describe('initiativeNoticeText', () => {
     const screen = { frameAgesMs: [0], events: [] }
     const text = initiativeNoticeText(context({ mode: 'commentary', trigger: 'event', screen }))
 
-    expect(text).toContain('- What to talk about: what happens in the scene, not the numbers of a scoreboard.')
-    expect(text).toContain('Say the score only when the lead changes.')
-    expect(text).toContain('React to it like a friend who watches, and do not give advice in every line.')
+    expect(text).toContain('- What to talk about: what happens in the scene, not the numbers of a scoreboard. Pick one moment:')
+    // A replay of 2026-12-26 read out the score in 9 of 17 lines when the notice allowed it for a new lead.
+    expect(text).toContain('Say no score, no kill count, and no other number.')
+    expect(text).toContain('do not report it like an announcer')
     expect(text).toContain('Name a character or an item only when its name is written on the screen or the cast of the scene names it.')
     expect(text).toContain('For a character of the cast, name the skill that it uses when you know that skill.')
     // A replay let the model write the cast from portraits. It took the wrong character for the owner's.
@@ -204,7 +262,7 @@ describe('initiativeNoticeText', () => {
     expect(text).toContain('When you cannot tell, write "The owner plays: not known".')
     // An idle turn can talk about anything, so it gets none of these lines.
     const idle = initiativeNoticeText(context({ screen }))
-    expect(idle).not.toContain('What to talk about')
+    expect(idle).not.toContain('Pick one moment')
     expect(idle).not.toContain('<|CAST')
   })
 

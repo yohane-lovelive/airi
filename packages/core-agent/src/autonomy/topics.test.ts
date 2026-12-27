@@ -114,13 +114,28 @@ describe('pickTopicSeeds', () => {
   it('gives a lower weight to a seed that is a little near a recent topic', () => {
     // "The owner plays the piano" shares pairs with "The owner", so the far seed fills most of the weight.
     const picked = pickTopicSeeds({
-      seeds: [{ text: 'The owner plays the piano', source: 'memory' }, { text: 'It is November.', source: 'calendar' }],
+      seeds: [{ text: 'The owner plays the piano', source: 'memory' }, { text: 'Sushi with friends', source: 'memory' }],
       recentTopics: ['The owner'],
       random: sequence(0.5),
       count: 1,
     })
 
-    expect(picked.map(seed => seed.text)).toEqual(['It is November.'])
+    expect(picked.map(seed => seed.text)).toEqual(['Sushi with friends'])
+  })
+
+  // ROOT CAUSE:
+  // Each seed had the same weight, so seventy everyday topics hid the few memories, and memories hid everything else.
+  it('gives each source its share, whatever the count of its seeds', () => {
+    const everyday = Array.from({ length: 70 }, (_, index): TopicSeed => ({ text: `topic number ${index}`, source: 'everyday' }))
+    const picked = { memory: 0, everyday: 0 }
+    for (let step = 0; step < 100; step++) {
+      const [seed] = pickTopicSeeds({ seeds: [{ text: 'ラーメン', source: 'memory' }, ...everyday], recentTopics: [], random: () => (step + 0.5) / 100, count: 1 })
+      picked[seed.source as 'memory' | 'everyday']++
+    }
+
+    // Memories and everyday topics have the same share.
+    expect(picked.memory).toBeGreaterThan(40)
+    expect(picked.everyday).toBeGreaterThan(40)
   })
 })
 

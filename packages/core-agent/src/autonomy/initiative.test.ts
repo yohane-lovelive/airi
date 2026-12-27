@@ -9,6 +9,7 @@ import {
   initiativeTimeFrom,
   isSpeechStale,
   observeInitiative,
+  OWNER_ATTENTION_LIMITS,
   requestRhythmTurn,
   resolveInitiativeOptions,
   unansweredIntervalFactor,
@@ -133,12 +134,25 @@ describe('speech pressure', () => {
   })
 
   it('starts an event turn when a salient event and some boredom pass the threshold', () => {
-    const bored = decideInitiative(createInitiativeState(at(0)), IDLE, at(300), middle, options).state
-    const state = observeInitiative(bored, { type: 'perceived', salience: 1 }, at(300), options)
-    const result = decideInitiative(state, IDLE, at(300), middle, options)
+    const bored = decideInitiative(createInitiativeState(at(0)), IDLE, at(400), middle, options).state
+    const state = observeInitiative(bored, { type: 'perceived', salience: 1 }, at(400), options)
+    const result = decideInitiative(state, IDLE, at(400), middle, options)
 
     expect(result.decision.kind).toBe('turn')
     expect(result.decision.kind === 'turn' && result.decision.trigger).toBe('event')
+  })
+
+  // ROOT CAUSE:
+  // Each app switch added its full pressure soon after a line. An owner who reads web pages got 8 lines in an hour at
+  // an interval of 15 minutes.
+  it('feels an event in part only while idle talk was quiet for a short time, and in full in a commentary', () => {
+    const soon = observeInitiative(createInitiativeState(at(0)), { type: 'perceived', salience: 1 }, at(90), options)
+    const commentary = observeInitiative(createInitiativeState(at(0), 'commentary'), { type: 'perceived', salience: 1 }, at(9), options)
+
+    expect(initiativeReadout(soon, IDLE, at(90), options).drive.pressure).toBeCloseTo(0.8 * 0.2)
+    expect(initiativeReadout(commentary, IDLE, at(9), options).drive.pressure).toBeCloseTo(1.5)
+    // The owner asked for small talk, so an event counts in full there too.
+    expect(initiativeReadout(soon, IDLE, at(90), { ...options, missionRunning: true }).drive.pressure).toBeCloseTo(0.8)
   })
 
   // A commentary mission talks often. Its boredom interval is 45 seconds.
@@ -335,6 +349,53 @@ describe('turn results', () => {
   })
 })
 
+describe('attention of the owner', () => {
+  const options = resolveInitiativeOptions()
+  const due = decideInitiative(createInitiativeState(at(0)), { ...IDLE, ownerBusy: true }, at(1_000), middle, options)
+
+  it('holds a due line while the owner types, and speaks in the pause', () => {
+    expect(due.decision).toEqual({ kind: 'wait', reason: 'owner-busy' })
+    expect(initiativeReadout(due.state, { ...IDLE, ownerBusy: true }, at(1_000), options).waitReason).toBe('owner-busy')
+    const pause = decideInitiative(due.state, IDLE, at(1_010), middle, options)
+    expect(pause.decision.kind).toBe('turn')
+    expect(pause.state.busySince).toBeUndefined()
+  })
+
+  it('speaks after a limit when no pause comes', () => {
+    const limit = OWNER_ATTENTION_LIMITS.maxBusyWaitMs / 1_000
+
+    expect(decideInitiative(due.state, { ...IDLE, ownerBusy: true }, at(1_000 + limit - 1), middle, options).decision.kind).toBe('wait')
+    expect(decideInitiative(due.state, { ...IDLE, ownerBusy: true }, at(1_000 + limit), middle, options).decision.kind).toBe('turn')
+  })
+
+  // The owner plays while the character talks about the game, so input is no reason to wait there.
+  it('does not wait for a pause in a commentary or a mission', () => {
+    const commentary = createInitiativeState(at(0), 'commentary')
+
+    expect(decideInitiative(commentary, { ...IDLE, ownerBusy: true }, at(100), middle, options).decision.kind).toBe('turn')
+    expect(decideInitiative(createInitiativeState(at(0)), { ...IDLE, ownerBusy: true }, at(1_000), middle, { ...options, missionRunning: true }).decision.kind).toBe('turn')
+  })
+
+  // ROOT CAUSE:
+  // Idle talk went on in an empty room, and each line made the next interval longer. The owner came back to lines that
+  // nobody heard, and to a character that was quiet for up to three intervals.
+  it('stays quiet while the owner is away, and does not talk the moment the owner is back', () => {
+    const away = decideInitiative(createInitiativeState(at(0)), { ...IDLE, ownerAway: true }, at(5_000), middle, options)
+
+    expect(away.decision).toEqual({ kind: 'wait', reason: 'owner-away' })
+    expect(away.state.unanswered).toBe(0)
+    expect(decideInitiative(away.state, IDLE, at(5_001), middle, options).decision).toEqual({ kind: 'wait', reason: 'below-threshold' })
+    expect(decideInitiative(createInitiativeState(at(0)), { ...IDLE, ownerAway: true }, at(5_000), middle, { ...options, missionRunning: true }).decision.kind).toBe('turn')
+  })
+
+  it('talks less often while the owner watches a video', () => {
+    const watching = { ...IDLE, ownerWatching: true }
+
+    expect(decideInitiative(createInitiativeState(at(0)), watching, at(1_000), middle, options).decision.kind).toBe('wait')
+    expect(decideInitiative(createInitiativeState(at(0)), watching, at(1_801), middle, options).decision.kind).toBe('turn')
+  })
+})
+
 describe('stale speech', () => {
   const options = resolveInitiativeOptions()
 
@@ -351,9 +412,9 @@ describe('stale speech', () => {
   })
 
   it('is not stale for the event that caused the turn', () => {
-    const bored = decideInitiative(createInitiativeState(at(0)), IDLE, at(300), middle, options).state
-    const excited = observeInitiative(bored, { type: 'perceived', salience: 1 }, at(300), options)
-    const decided = decideInitiative(excited, IDLE, at(301), middle, options)
+    const bored = decideInitiative(createInitiativeState(at(0)), IDLE, at(400), middle, options).state
+    const excited = observeInitiative(bored, { type: 'perceived', salience: 1 }, at(400), options)
+    const decided = decideInitiative(excited, IDLE, at(401), middle, options)
 
     expect(decided.decision.kind).toBe('turn')
     expect(isSpeechStale(decided.state, IDLE)).toBe(false)

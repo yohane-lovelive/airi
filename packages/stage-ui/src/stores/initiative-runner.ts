@@ -1,12 +1,14 @@
-import type { ChatAttachment, InitiativeDecision, InitiativeEvent, InitiativeHost, InitiativeRhythm, InitiativeScreenContext, InitiativeState, InitiativeTime, InitiativeWaitReason, MissionInstance, RosterWatch, SpeechType, TimelineNote, TopicSeed } from '@proj-airi/core-agent'
+import type { ChatAttachment, InitiativeDecision, InitiativeEvent, InitiativeHost, InitiativeRhythm, InitiativeScreenContext, InitiativeState, InitiativeTime, InitiativeWaitReason, LineAngle, MissionInstance, RosterWatch, SpeechType, TalkSegment, TimelineNote, TopicSeed } from '@proj-airi/core-agent'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { OwnerPresence, OwnerPresenceSource } from '../libs/initiative/presence'
 import type { CapturedFrame } from '../libs/perception/frame-ring'
 import type { ScreenLookResult } from '../libs/perception/screen-look'
+import type { MemoryEntry } from '../types/memory'
 
 import { errorMessageFrom } from '@moeru/std'
 import {
+  advanceTalkSegment,
   calendarTopicSeeds,
   CAST_READ_END_MARKER,
   castReadNoticeText,
@@ -14,6 +16,7 @@ import {
   currentTopicThread,
   decideInitiative,
   decideInterruption,
+  drawLineAngle,
   drawLineLength,
   EMPTY_ROSTER_WATCH,
   initiativeEndMarker,
@@ -23,26 +26,30 @@ import {
   observeInitiative,
   observeRosterLook,
   pickTopicSeeds,
+  RECENT_ANGLE_COUNT,
   requestRhythmTurn,
   resolveInitiativeOptions,
   SCREEN_GATE,
+  standingTopicSeeds,
   startRosterRead,
+  startTalkSegment,
   TOPIC_LIMITS,
   topicOf,
   topicVariety,
 } from '@proj-airi/core-agent'
 import { COMMENTARY_FRAME_POLICY, sceneAnchorAt } from '@proj-airi/stage-shared/perception'
+import { sample } from 'es-toolkit'
 import { nanoid } from 'nanoid'
 import { defineStore, storeToRefs } from 'pinia'
 import { computed, onScopeDispose, readonly, shallowRef, watch } from 'vue'
 
 import { extractMessageText } from '../libs/chat-sync/wire-message'
 import { INITIATIVE_SOURCE, initiativeConversationFacts, initiativeEventOf } from '../libs/initiative/conversation'
-import { markAway, observePresence, OWNER_PRESENCE_LIMITS, shouldGreet } from '../libs/initiative/presence'
+import { isWatching, markAway, observePresence, observeWatching, OWNER_PRESENCE_LIMITS, shouldGreet } from '../libs/initiative/presence'
 import { TopicVectors } from '../libs/initiative/topic-vectors'
-import { initiativeTopicLines, memoryTopicSeeds } from '../libs/initiative/topics'
+import { initiativeTopicLines, memoryTopicSeeds, screenTopicSeeds } from '../libs/initiative/topics'
 import { isOwnerTyping } from '../libs/initiative/typing'
-import { gameAccounts, MEMORY_INDEX_LIMIT, MEMORY_INDEX_LIMIT_WITH_RECALL } from '../libs/memory-index'
+import { gameAccounts, isGameAccount, MEMORY_INDEX_LIMIT, MEMORY_INDEX_LIMIT_WITH_RECALL } from '../libs/memory-index'
 import { eventPressureFactor, IMAGE_BUDGET_LIMITS } from '../libs/perception/image-budget'
 import { ScreenLook } from '../libs/perception/screen-look'
 import { buildScreenTurn, imageAttachment } from '../libs/perception/screen-turn'
@@ -202,6 +209,10 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
   /** Whether the owner is away now. The leader reads the presence source to keep it. */
   const presence = shallowRef<OwnerPresence>({})
   let lastPresenceReadAt = 0
+  /** The time of the owner's last input, as the last reading told it. Undefined without a presence source. */
+  let lastInputAt: number | undefined
+  /** Since when the owner watches something that plays. See `observeWatching`. */
+  let watchingSince: number | undefined
   /** When they last watched a video together. The owner gives no input then, and is there. */
   let watchedAt = 0
   /** Whether this runner checked the greeting of this app start. It greets once at most. */
@@ -218,6 +229,10 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
   const seedOfferedAt = new Map<string, number>()
   /** The memories that `recall` turns brought up, by id. They rest as long as seeds, so one memory does not come back each turn. */
   const recalledMemoryAt = new Map<string, number>()
+  /** The ways of talking of the last lines, newest last. It is runtime state only. */
+  let recentAngles: LineAngle[] = []
+  /** The topic of the solo talk that runs now. It is runtime state only. */
+  let talkSegment: TalkSegment | undefined
   /** The memory of the last `recall` turn, for the inspector. */
   let lastRecalledMemory: string | undefined
   /** When the last turn with the screen started. Later frames and events are news to the model. */
@@ -268,6 +283,10 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       mood: moods.moodOf(chat.personaOf(activeSessionId.value), new Date(now)).feeling,
       // Without a frame, a commentary makes up what it cannot see. So an empty image budget counts like a hidden window.
       commentaryBlind: Boolean(commentaryAt(now)) && (!perceptionRunner.targetInView() || perception.budgetAt(now, true).remaining <= 0),
+      // An owner who watches a film gives no input for long, and still sits there.
+      ownerAway: presence.value.awaySince !== undefined && !isWatching(watchingSince, now),
+      ownerBusy: lastInputAt !== undefined && now - lastInputAt < OWNER_PRESENCE_LIMITS.busyAfterInputMs,
+      ownerWatching: isWatching(watchingSince, now),
     }
   }
 
@@ -292,50 +311,61 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
   }
 
   /**
-   * The current thread and a few seeds far from the recent topics. While a thread is warm, the memories that fit its
-   * topic join the seeds, not only the newest memories.
+   * The current thread and a few seeds far from the recent topics. While a thread is warm, only the memories that fit
+   * its topic and the newest memories are seeds. A new topic can come from anywhere: the memories, the diary, the
+   * screen of the last hours, the date, the profile of the character, and small everyday things.
+   *
+   * Solo talk gets one seed, because its segment is about that topic.
    */
   async function topicsOf(sessionId: string, time: InitiativeTime) {
     const persona = chat.personaOf(sessionId)
     const lines = recentTopicLines(sessionId, time.now)
     const recentTopics = lines.map(topicOf)
+    const solo = Boolean(smallTalkAt(time.now)?.values.solo)
     const indexSeeds = memory.enabled ? memoryTopicSeeds(memory.entries, persona, memorySync.active ? MEMORY_INDEX_LIMIT_WITH_RECALL : MEMORY_INDEX_LIMIT) : []
     const calendarSeeds = calendarTopicSeeds(time.localDay)
     const diarySeeds = diary.recentOf(persona, time.now).flatMap(entry => entry.topic ? [{ text: entry.topic, source: 'diary' as const }] : [])
     await topicVectors.prepare([...recentTopics, ...[...diarySeeds, ...indexSeeds, ...calendarSeeds].map(seed => seed.text)])
     // Nobody answers solo talk, so its topics cool slower.
-    const thread = currentTopicThread(lines, topicVectors.similarity, smallTalkAt(time.now)?.values.solo ? TOPIC_LIMITS.soloHeatStep : TOPIC_LIMITS.unansweredHeatStep)
-    const recalled = memory.enabled && thread && !thread.cold ? await memoryRecall.recall(thread.topic, persona) : undefined
-    const recalledSeeds = (recalled?.entries ?? []).map(entry => ({ text: entry.description || entry.body, source: 'memory' as const }))
+    const thread = currentTopicThread(lines, topicVectors.similarity, solo ? TOPIC_LIMITS.soloHeatStep : TOPIC_LIMITS.unansweredHeatStep)
+    const warm = Boolean(thread) && !thread?.cold
+    const recalled = memory.enabled && thread && warm ? await memoryRecall.recall(thread.topic, persona) : undefined
+    const recalledSeeds = memoryTopicSeeds(recalled?.entries ?? [], persona)
     if (recalledSeeds.length)
       await topicVectors.prepare(recalledSeeds.map(seed => seed.text))
+    const newTopicSeeds = warm && !solo
+      ? []
+      : [...screenTopicSeeds(await timeline.load(sessionId).catch(() => timeline.timelineOf(sessionId)), time.now), ...standingTopicSeeds()]
     for (const [text, at] of seedOfferedAt) {
       if (time.now - at >= TOPIC_LIMITS.seedRestMs)
         seedOfferedAt.delete(text)
     }
     const seeds = pickTopicSeeds({
-      seeds: [...recalledSeeds, ...diarySeeds, ...indexSeeds, ...calendarSeeds],
+      seeds: [...recalledSeeds, ...diarySeeds, ...indexSeeds, ...calendarSeeds, ...newTopicSeeds],
       recentTopics,
       resting: [...seedOfferedAt.keys()],
       random: Math.random,
       similarity: topicVectors.similarity,
+      ...(solo ? { count: 1 } : {}),
     })
-    return { thread, seeds }
+    return { thread, seeds, recentTopics }
   }
 
   /**
    * The memory that a `recall` turn can bring up: the best one for the current topic, the scene, or the last line,
-   * that did not come up in the rest time.
+   * that did not come up in the rest time. When none fits, any rested memory comes, so an old fact is not lost.
    */
   async function recallMemoryOf(sessionId: string, query: string | undefined, now: number) {
-    if (!memory.enabled || !query)
+    if (!memory.enabled)
       return undefined
     for (const [id, at] of recalledMemoryAt) {
       if (now - at >= TOPIC_LIMITS.seedRestMs)
         recalledMemoryAt.delete(id)
     }
-    const { entries } = await memoryRecall.recall(query, chat.personaOf(sessionId))
-    return entries.find(entry => !recalledMemoryAt.has(entry.id))
+    const persona = chat.personaOf(sessionId)
+    const rested = (entry: MemoryEntry) => !recalledMemoryAt.has(entry.id) && !isGameAccount(entry)
+    const fitting = query ? (await memoryRecall.recall(query, persona)).entries.find(rested) : undefined
+    return fitting ?? sample(memory.entries.filter(entry => (!entry.persona || entry.persona === persona) && rested(entry)))
   }
 
   /**
@@ -384,6 +414,7 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
   async function runTurn(decision: Extract<InitiativeDecision, { kind: 'turn' }>, sessionId: string, awayMs?: number) {
     const date = new Date()
     const time = initiativeTimeFrom(date)
+    const mode = state.value?.mode ?? 'idle'
     const facts = initiativeConversationFacts(chatSession.getSessionMessages(sessionId))
     // A greeting and a welcome back have their own reason. Topic ideas would pull them away from it.
     const rhythm = decision.trigger === 'greeting' || decision.trigger === 'welcome-back'
@@ -392,19 +423,27 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
     // A video is the topic while they watch it together.
     const video = Boolean(screenTalk?.values.video)
     const topics = rhythm || video ? undefined : await topicsOf(sessionId, time)
-    lastSeeds = topics?.seeds ?? []
     // Solo talk is not about the screen, so it spends no images and stays fast.
     const solo = Boolean(smallTalk?.values.solo)
+    // Solo talk goes from topic to topic, a few lines each. Another mode ends the segment.
+    const [firstSeed] = topics?.seeds ?? []
+    const segment = solo ? talkSegment ?? (firstSeed ? startTalkSegment(firstSeed, recentAngles, Math.random) : undefined) : undefined
+    // Commentary follows the screen, and a segment has its topic, so neither gets topic ideas.
+    const seeds = mode === 'commentary' ? [] : segment ? [segment.seed] : topics?.seeds ?? []
+    lastSeeds = seeds
     const screen = rhythm || solo ? undefined : await screenOf(time.now)
     const screenTimeline = screen ? await timeline.load(sessionId).catch(() => timeline.timelineOf(sessionId)) : undefined
-    const speechType = video ? undefined : decision.speechType
+    const speechType = video || segment ? undefined : decision.speechType
     const recallMemory = speechType === 'recall'
       ? await recallMemoryOf(sessionId, topics?.thread?.topic ?? screenTimeline?.scene?.text ?? facts.recentLines.at(-1), time.now)
       : undefined
     lastRecalledMemory = recallMemory?.id
-    const mode = state.value?.mode ?? 'idle'
+    // A line that an event on the screen started is about that moment. A line out of boredom starts its own topic.
+    const onScreen = Boolean(screen) && (mode === 'commentary' || decision.trigger === 'event')
+    const angle = rhythm || video || segment ? undefined : drawLineAngle({ onScreen, ...(speechType ? { speechType } : {}), recent: recentAngles }, Math.random)
     // A greeting is a few words, and so is a line beside a video. Other lines draw a length, so small talk and calm commentary can talk longer.
-    const lineLength = rhythm || video
+    const watching = mode === 'idle' && !smallTalk && !screenTalk && isWatching(watchingSince, time.now)
+    const lineLength = rhythm || video || watching
       ? 'short'
       : drawLineLength({
           mode,
@@ -418,6 +457,8 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       lineLength,
       trigger: decision.trigger,
       ...(speechType ? { speechType } : {}),
+      ...(angle ? { angle } : {}),
+      ...(segment ? { segment, recentTopics: topics?.recentTopics ?? [] } : {}),
       now: time.now,
       localMinutes: time.localMinutes,
       ...facts,
@@ -435,8 +476,8 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       // With the decision model, the cast reads keep the cast. Without it, a turn about the screen writes the cast.
       ...(mode === 'commentary' && screen && decisionModel.configured ? { castFromReads: true } : {}),
       ...(topics?.thread ? { thread: topics.thread } : {}),
-      ...(topics?.seeds.length ? { seeds: topics.seeds } : {}),
-      ...(recallMemory ? { recallMemory: recallMemory.body } : {}),
+      ...(seeds.length ? { seeds } : {}),
+      ...(recallMemory ? { recallMemory: [recallMemory.description, recallMemory.body].filter(Boolean).join(': ') } : {}),
     })
     const turn = { sessionId, turnId: nanoid(), dropped: false }
     running = turn
@@ -456,8 +497,12 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       running = undefined
     }
     if (outcome === 'spoke') {
-      for (const seed of topics?.seeds ?? [])
+      for (const seed of seeds)
         seedOfferedAt.set(seed.text, time.now)
+      const usedAngle = segment?.line === 1 ? segment.angle : angle
+      if (usedAngle)
+        recentAngles = [...recentAngles, usedAngle].slice(-RECENT_ANGLE_COUNT)
+      talkSegment = segment ? advanceTalkSegment(segment) : undefined
       if (recallMemory)
         recalledMemoryAt.set(recallMemory.id, time.now)
     }
@@ -626,6 +671,8 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       const readAt = Date.now()
       if (screenTalkAt(readAt)?.values.video)
         watchedAt = readAt
+      lastInputAt = readAt - idleMs
+      watchingSince = perceptionRunner.running() ? observeWatching(watchingSince, { activity: perceptionRunner.activity(), idleMs, now: readAt }) : undefined
       const { presence: next, returnedAfterMs } = observePresence(presence.value, Math.min(idleMs, readAt - watchedAt), readAt)
       presence.value = next
       const recentRhythm = lastRhythm.value && readAt - lastRhythm.value.at < OWNER_PRESENCE_LIMITS.rhythmGapMs
@@ -647,6 +694,8 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       return
     if (event.type === 'owner-message') {
       dropRunningTurn()
+      // The reply follows the owner, so solo talk does not go back to the topic from before.
+      talkSegment = undefined
       noteScreenHistory([{ at: message.createdAt ?? Date.now(), text: 'The owner sent a message', source: 'code' }])
       perceptionRunner.recordOwnerMessage(message.createdAt ?? Date.now())
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { markAway, observePresence, OWNER_PRESENCE_LIMITS, shouldGreet } from './presence'
+import { isWatching, markAway, observePresence, observeWatching, OWNER_PRESENCE_LIMITS, shouldGreet } from './presence'
 
 const NOW = Date.UTC(2026, 10, 1, 12, 0)
 const MINUTE = 60_000
@@ -37,6 +37,20 @@ describe('owner presence', () => {
 
     expect(observePresence(locked, 6_000, NOW + 5_000)).toEqual({ presence: locked })
     expect(observePresence(locked, 1_000, NOW + 5 * MINUTE)).toEqual({ presence: {}, returnedAfterMs: 5 * MINUTE - 1_000 })
+  })
+
+  // The screen moves and no input comes: a video plays. A page that the owner reads does not move.
+  it('takes a moving screen without input as watching, until the next input', () => {
+    const since = observeWatching(undefined, { activity: 0.6, idleMs: 20_000, now: NOW })
+
+    expect(since).toBe(NOW - 20_000)
+    expect(isWatching(since, NOW)).toBe(false)
+    expect(isWatching(since, NOW + 10_000)).toBe(true)
+    // A calm scene of the video does not end it.
+    expect(observeWatching(since, { activity: 0, idleMs: 60_000, now: NOW + 40_000 })).toBe(since)
+    expect(observeWatching(since, { activity: 0.6, idleMs: 1_000, now: NOW + 41_000 })).toBeUndefined()
+    expect(observeWatching(undefined, { activity: 0.05, idleMs: 60_000, now: NOW })).toBeUndefined()
+    expect(isWatching(undefined, NOW)).toBe(false)
   })
 
   it('greets in a new conversation or after a long quiet time only', () => {

@@ -295,6 +295,8 @@ Step 2-3b built the inspector as follows. It changed the place of the inspector.
 
 ### Speech pressure
 
+[ADR 2026-12-26](2026-12-26-talk-pace-and-variety.md) adds the attention of the owner: away, busy, or watching something.
+
 - An event adds pressure by its salience. Pressure decays with time. A long silence adds a boredom term.
 - Salience counts squared. Many small screen changes then add less pressure than one large change.
 - Each mode has a base threshold. Code draws a random jitter for it once in each cycle between turns, so the gaps between turns vary.
@@ -322,7 +324,7 @@ Without the screen, a decision turn works as follows. Step 2-1 built it.
 
 ### Commentary
 
-The pace of commentary follows the scene, not a fixed interval.
+The pace of commentary follows the scene, not a fixed interval. [ADR 2026-12-26](2026-12-26-talk-pace-and-variety.md) tells what a line does with the scene.
 
 - Boredom grows faster in an active scene and slower in a calm scene. A calm scene can stay silent for a long time.
 - One commentary line is short, about one sentence. A long line cannot keep up with the next event.
@@ -506,7 +508,7 @@ After a closed app, the next start reports the missed reminders:
 
 ### Small talk
 
-Topics flow. Code does not assign one topic for the whole talk.
+Topics flow. Code does not assign one topic for the whole talk. Since [ADR 2026-12-26](2026-12-26-talk-pace-and-variety.md), solo talk takes one topic for 2 or 3 lines, and more sources give topics.
 
 - **Topic seeds.** A pool collects seeds from memories, owner interests, recent screen events, the season, intentions, and the interests of the character. A cheap background call can add seeds.
 - **Choices in each turn.** The model can continue the current thread, move to a related topic from the last line, or take a new seed. Code offers two or three seeds.

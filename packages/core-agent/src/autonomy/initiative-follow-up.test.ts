@@ -2,7 +2,7 @@ import type { InitiativeHost, InitiativeOptions, InitiativeState, InitiativeTime
 
 import { describe, expect, it } from 'vitest'
 
-import { createInitiativeState, decideInitiative, FOLLOW_UP_LIMITS, initiativeReadout, observeInitiative, resolveInitiativeOptions } from './initiative'
+import { createInitiativeState, decideInitiative, FOLLOW_UP_LIMITS, initiativeReadout, observeInitiative, OWNER_ATTENTION_LIMITS, resolveInitiativeOptions } from './initiative'
 
 const START = Date.UTC(2026, 9, 29, 1, 0)
 const IDLE: InitiativeHost = { ownerActive: false, speechPlaying: false, turnRunning: false, intentions: 0, mood: 0 }
@@ -51,7 +51,7 @@ describe('follow-up turns', () => {
   })
 
   it('nudges once after a wait without an answer, and not again until the owner writes', () => {
-    const spoke = spokeAt(createInitiativeState(at(0)), options, 900, 'wait')
+    const spoke = spokeAt({ ...createInitiativeState(at(0)), lastOwnerAt: at(800).now }, options, 900, 'wait')
 
     expect(decideInitiative(spoke, IDLE, at(901 + wait - 1), middle, options).decision.kind).toBe('wait')
     const nudge = decideInitiative(spoke, IDLE, at(901 + wait), middle, options)
@@ -63,6 +63,17 @@ describe('follow-up turns', () => {
     // A wait after the used nudge kept the count of an earlier chain, so a later continue never went on until the
     // owner wrote. A wait hands the talk to the owner, so it now starts the count again.
     expect(waitedAgain.continuations).toBe(0)
+  })
+
+  // ROOT CAUSE:
+  // The model ends nearly every line with `wait`, so each remark to an owner who works got a second line half a minute
+  // later, for example "are you still there?".
+  it('nudges only in a conversation that goes on, or in a mission', () => {
+    const quiet = { ...createInitiativeState(at(0)), lastOwnerAt: at(900).now - OWNER_ATTENTION_LIMITS.conversationMs }
+
+    expect(spokeAt(createInitiativeState(at(0)), options, 900, 'wait').followUp).toBeUndefined()
+    expect(spokeAt(quiet, options, 900, 'wait').followUp).toBeUndefined()
+    expect(spokeAt(quiet, { ...options, missionRunning: true }, 900, 'wait').followUp).toMatchObject({ kind: 'follow-up' })
   })
 
   it('drops the follow-up when the owner writes, and keeps every gate but the refractory time', () => {
