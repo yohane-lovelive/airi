@@ -32,14 +32,18 @@ export interface OwnerPresence {
   awaySince?: number
 }
 
+/** The desktop reads the idle time in whole seconds, so the last input can look this much newer than it is. */
+const IDLE_READING_ERROR_MS = 2_000
+
 /**
- * Applies one idle reading. A long idle time makes the owner away. A short one after that means that the owner came
- * back, and `returnedAfterMs` tells how long the owner was away.
+ * Applies one idle reading. A long idle time makes the owner away. An input after the start of the absence means that
+ * the owner came back, and `returnedAfterMs` tells how long the owner was away. Right after a screen lock, the idle time
+ * is still short, but no new input came, so the owner stays away.
  */
 export function observePresence(presence: OwnerPresence, idleMs: number, now: number): { presence: OwnerPresence, returnedAfterMs?: number } {
   if (idleMs >= OWNER_PRESENCE_LIMITS.awayAfterMs)
     return { presence: { awaySince: presence.awaySince ?? now - idleMs } }
-  if (presence.awaySince === undefined)
+  if (presence.awaySince === undefined || now - idleMs <= presence.awaySince + IDLE_READING_ERROR_MS)
     return { presence }
   return { presence: {}, returnedAfterMs: Math.max(0, now - idleMs - presence.awaySince) }
 }

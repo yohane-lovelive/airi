@@ -27,7 +27,7 @@ function nameOf(mission: MissionInstance) {
   if (mission.template === 'commentary')
     return t(`${KEY}.commentary.name`, { app: mission.values.app })
   if (mission.template === 'screen-talk')
-    return t(`${KEY}.screen-talk.name`, { app: mission.values.app })
+    return t(`${KEY}.${mission.values.video ? 'watch-together' : 'screen-talk'}.name`, { app: mission.values.app })
   if (mission.template === 'watch')
     return t(`${KEY}.watch.name`, { condition: mission.values.condition, app: mission.values.app })
   if (mission.template === 'small-talk')

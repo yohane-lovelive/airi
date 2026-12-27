@@ -11,7 +11,9 @@ import { useCharacterOrchestratorStore } from '@proj-airi/stage-ui/stores/charac
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useDeviceFloorStore } from '@proj-airi/stage-ui/stores/device-floor'
 import { useDevicePermissionsStore } from '@proj-airi/stage-ui/stores/device-permissions'
+import { useDiaryWorkStore } from '@proj-airi/stage-ui/stores/diary-work'
 import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
+import { useIdleLifeStore } from '@proj-airi/stage-ui/stores/idle-life'
 import { useInitiativeRunnerStore } from '@proj-airi/stage-ui/stores/initiative-runner'
 import { useMemoryWorkStore } from '@proj-airi/stage-ui/stores/memory-work'
 import { useMissionRunnerStore } from '@proj-airi/stage-ui/stores/mission-runner'
@@ -123,6 +125,7 @@ const watchRunnerStore = useWatchRunnerStore()
 const deviceFloorStore = useDeviceFloorStore()
 const autonomySyncStore = useAutonomySyncStore()
 const memoryWorkStore = useMemoryWorkStore()
+const diaryWorkStore = useDiaryWorkStore()
 const settingsAudioDeviceStore = useSettingsAudioDevice()
 const { showingSetup } = storeToRefs(onboardingStore)
 const { isDark } = useTheme()
@@ -238,12 +241,14 @@ async function loadStartup() {
       contextBridgeStore.initialize()
       characterOrchestratorStore.initialize(syncedPinia)
       missionRunnerStore.initialize(syncedPinia)
+      useIdleLifeStore().presenceSource = ownerPresence
       initiativeRunnerStore.initialize(syncedPinia, ownerPresence)
       perceptionRunnerStore.initialize(syncedPinia, createPageScreenSource())
       watchRunnerStore.initialize(syncedPinia)
       deviceFloorStore.initialize(syncedPinia)
       autonomySyncStore.initialize(syncedPinia)
       memoryWorkStore.initialize(syncedPinia)
+      diaryWorkStore.initialize(syncedPinia)
     })
     await startup.run('modelData', () => displayModelsStore.loadDisplayModelsFromIndexedDB())
     await startup.run('modelSelection', () => settingsStore.initializeStageModel())

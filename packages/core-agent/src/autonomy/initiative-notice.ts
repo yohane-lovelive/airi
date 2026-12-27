@@ -79,7 +79,7 @@ export interface InitiativeNoticeContext {
   /** The small talk is solo talk: the owner only listens. */
   readonly solo?: boolean
   /** The screen talk that the owner asked for: the app of the window that the character sees, and when the talk ends. */
-  readonly screenTalk?: { readonly app: string, readonly endsAt: number }
+  readonly screenTalk?: { readonly app: string, readonly endsAt: number, readonly video?: boolean }
   /** The owner's screen, while screen perception runs. */
   readonly screen?: InitiativeScreenContext
   /** The screen history of the conversation. It goes with the screen only. */
@@ -114,6 +114,9 @@ const COMMENTARY_FOCUS = '- What to talk about: what happens in the scene, not t
  * asked for a talk while the character sees the screen, so the screen is one topic, and the talk can leave it.
  */
 const SCREEN_TALK_FOCUS = 'The screen is one topic among others. You can react to it, ask the owner about it, share what you know about it, or talk about something related or new. Do not describe each change of the screen. Talk freely, and keep the talk going.'
+
+/** The focus while they watch a video together. The owner wants to hear the video, so the face and the body answer first. */
+const WATCH_TOGETHER_FOCUS = 'React like a friend beside the owner. Show what you feel with an ACT marker first. Say a few words only at a funny, surprising, or touching moment. Do not explain the video, ask questions, or start another topic. In a calm moment, write only an ACT marker and no words.'
 
 /** With the focus alone, the model made up names of characters that were not in the match. */
 const COMMENTARY_NAMES = '- Name a character or an item only when its name is written on the screen or the cast of the scene names it. Do not guess a character from a look. Without a sure name, say "an ally" or "an opponent". For a character of the cast, name the skill that it uses when you know that skill. A name in brackets in the cast is the player name of that person. Do not say the player name of another person.'
@@ -183,7 +186,9 @@ export function initiativeNoticeText(context: InitiativeNoticeContext): string {
       ? `- Mode: solo talk, like a radio host, for ${durationSince(context.now, context.smallTalkEndsAt)} more. The owner only listens. Keep talking on your own. Do not stay silent, ask the owner anything, or wait for an answer.`
       : `- Mode: small talk. The owner asked you to keep them company for ${durationSince(context.now, context.smallTalkEndsAt)} more. Talk freely, and keep the talk going.`)
   }
-  if (context.screenTalk)
+  if (context.screenTalk?.video)
+    lines.push(`- Mode: you watch a video together with the owner, ${context.screenTalk.app}, for ${durationSince(context.now, context.screenTalk.endsAt)} more. ${WATCH_TOGETHER_FOCUS}`)
+  else if (context.screenTalk)
     lines.push(`- Mode: small talk while you see the owner's screen, ${context.screenTalk.app}, for ${durationSince(context.now, context.screenTalk.endsAt)} more. ${SCREEN_TALK_FOCUS}`)
   if (context.speechType)
     lines.push(`- Idea, only if it fits: ${SPEECH_TYPE_HINTS[context.speechType]}.`)
@@ -216,8 +221,8 @@ export function initiativeNoticeText(context: InitiativeNoticeContext): string {
       : `- Your current topic: "${topic}". You can continue it or move to a related topic.`)
   }
   // Seeds come from memories and earlier topics, which every character shares. A live check heard two characters drift
-  // to the same night topics, so a new topic can also come from the character. Commentary follows the screen instead.
-  if (context.mode !== 'commentary' && (!context.thread || context.thread.cold)) {
+  // to the same night topics, so a new topic can also come from the character. Commentary and a video follow the screen instead.
+  if (context.mode !== 'commentary' && !context.screenTalk?.video && (!context.thread || context.thread.cold)) {
     lines.push('- A new topic can also come from what you like or do, as your profile says.')
     if (context.canSearch)
       lines.push('- You can also find a new topic with web_search, for example news about what you like.')

@@ -7,6 +7,7 @@ import type { MorphController } from './morph'
 import { VRMHumanBoneList } from '@pixiv/three-vrm-core'
 import { BUILT_IN_GESTURES, gestureGroupOfHumanBone } from '@proj-airi/stage-shared/body-motion'
 import { fixtureText } from '@proj-airi/stage-shared/stage-sidecar/fixture-text'
+import { omit } from 'es-toolkit'
 import { Quaternion, QuaternionKeyframeTrack, QuaternionLinearInterpolant, Vector3, VectorKeyframeTrack } from 'three'
 import { describe, expect, it } from 'vitest'
 
@@ -130,6 +131,9 @@ function createMorphs(): MorphController {
 /** The slots that the emotions own alone. Lip sync writes the vowels each frame, so they stay out of this record. */
 const EXPRESSION_SLOTS: MorphSlot[] = ['smile', 'anger', 'sad', 'surprise', 'troubled', 'serious']
 
+/** The slots of the face at rest in a mood. The sidecar does not show a mood, so its table has none of them. */
+const MOOD_SLOTS = ['mouthCornersUp', 'mouthCornersDown', 'gentleBrows', 'heavyLids', 'blush'] satisfies MorphSlot[]
+
 function emoteTimeline() {
   const morphs = createMorphs()
   const emote = useMMDEmote(morphs)
@@ -164,7 +168,7 @@ describe('the fixtures of the C# tests of the Unity sidecar', () => {
       humanBones: VRMHumanBoneList
         .filter(bone => mmdBoneNamesOfHumanBone(bone).length > 0)
         .map(bone => ({ name: bone, mmd: mmdBoneNamesOfHumanBone(bone)[0], group: gestureGroupOfHumanBone(bone) ?? null })),
-      morphCandidates: MORPH_CANDIDATES,
+      morphCandidates: omit(MORPH_CANDIDATES, MOOD_SLOTS),
       emotions: EMOTION_MORPHS,
       emoteTimeline: emoteTimeline(),
       rig: BONES.map(([name, parent, position]) => ({ name, parent: parent ?? null, position })),

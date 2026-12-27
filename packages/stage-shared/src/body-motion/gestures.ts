@@ -3,6 +3,31 @@ import { quaternionFromEuler } from './pose-applier'
 /** One rotation key of a bone: the time in seconds, and the Euler angles X, Y, and Z in degrees. */
 export type GestureKey = readonly [time: number, x: number, y: number, z: number]
 
+/** An amount from 0 to 1 at a time in seconds. */
+export type AmountKey = readonly [time: number, amount: number]
+
+/** What the eyelids and the mouth do while a gesture plays. The renderers own these morphs, so a clip cannot hold them. */
+export interface GestureFace {
+  eyesClosed?: readonly AmountKey[]
+  mouthOpen?: readonly AmountKey[]
+}
+
+/**
+ * Where she looks instead of at the pointer: `down` at a thing in her hands, or `free` with small moves of the eyes, for
+ * example while the head turns to the side.
+ */
+export type GestureGaze = 'down' | 'free'
+
+/** The things that a gesture can hold. `handPropParts` gives their shapes. */
+export type HandPropKind = 'book' | 'phone'
+
+/** A thing in the hands, shown from one time of the gesture to another, in seconds. */
+export interface GestureProp {
+  kind: HandPropKind
+  from: number
+  to: number
+}
+
 /**
  * A gesture that ships with the app, as data, so its license is clear and a review can read it.
  *
@@ -17,11 +42,14 @@ export interface GestureDefinition {
   tags: readonly string[]
   duration: number
   tracks: Readonly<Record<string, readonly GestureKey[]>>
+  face?: GestureFace
+  prop?: GestureProp
+  gaze?: GestureGaze
 }
 
 /** The upper arm hangs down at the side. A key at the start and the end uses it, and the cross-fade hides the gap to the idle. */
-const LEFT_ARM_DOWN = -72
-const RIGHT_ARM_DOWN = 72
+export const LEFT_ARM_DOWN = -72
+export const RIGHT_ARM_DOWN = 72
 
 /** Curls the index, middle, ring, and little fingers of one hand. Each key is a time in seconds and the curl in degrees. */
 export function fingerCurl(side: 'left' | 'right', curl: readonly (readonly [time: number, degrees: number])[]) {

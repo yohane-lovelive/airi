@@ -151,6 +151,17 @@ The character can start to talk without an owner message. It is step 2 of [the a
 Settings > Modules > Autonomous speech changes the settings. It also shows the changes from the owner's words, and resets them.
 Settings > Developer > Autonomous Speech Inspector shows why the character talks or stays quiet.
 
+## Living companion
+
+The character lives on the screen while nobody talks. [ADR 2026-12-25](../../docs/ai/adr/2026-12-25-living-companion.md) describes it.
+
+- `useIdleLife()` (`composables/idle-life.ts`) runs the policy of `@proj-airi/core-agent` in the stage, and plays its actions on VRM and MMD models. `useIdleLifeStore()` keeps the switch and the pace. Each app gives it an `OwnerPresenceSource`.
+- `useMoodStore()` keeps the mood of each character in the profile. The stage passes it to the face and the posture, and a reply gets one sentence about it (`stores/chat/context-providers/mood.ts`).
+- `useDiaryStore()` keeps the diary, and `useDiaryWorkStore()` writes it on the leader, once a day. Each app calls `initialize` of the work store once. The rules are in `libs/diary.ts`.
+
+Settings > Modules > Motions changes the idle life, the mood, and the sway to music. Settings > Modules > Diary shows and deletes the entries.
+Use them for a character on a stage. Do not start `useDiaryWorkStore()` in an app without a chat, because the diary comes from its conversations.
+
 ## Screen perception
 
 The character can see the screen of the device. It is step 3 of [the autonomy ADR](../../docs/ai/adr/2026-10-28-autonomous-character-perception-and-missions.md). It is off by default.

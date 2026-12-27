@@ -1,6 +1,8 @@
 export { castFromRoster } from './cast-roster'
 export { COMMENTARY_LIMITS, commentaryIntervalFactor, decideInterruption } from './commentary'
 export type { InterruptionDecision } from './commentary'
+export { createIdleLifeState, IDLE_LIFE_LIMITS, startedIdleAction, stepIdleLife } from './idle-life'
+export type { IdleLifeAction, IdleLifeCommand, IdleLifePace, IdleLifeSituation, IdleLifeState } from './idle-life'
 export {
   createInitiativeState,
   dayPartOf,
@@ -98,6 +100,8 @@ export type {
   WatchRequest,
   WatchValues,
 } from './missions'
+export { moodAt, moodText, moveMood, NEUTRAL_MOOD } from './mood'
+export type { Mood, MoodEvent, MoodState } from './mood'
 export { nextFromMarker } from './next-marker'
 export { SCREEN_GATE, SCREEN_GATE_QUESTION, screenGateInput } from './screen-gate'
 export { EMPTY_ROSTER_WATCH, observeRosterLook, SCREEN_ICON_LIST_QUESTION, SCREEN_LOOK_QUESTIONS, SCREEN_ROSTER, SCREEN_ROSTER_QUESTION, startRosterRead } from './screen-roster'

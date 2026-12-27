@@ -127,6 +127,7 @@ export function runScenario(scenario: Scenario, options: InitiativeOptions, seed
       speechPlaying: offset < speechEndsAt,
       turnRunning: false,
       intentions: 0,
+      mood: 0,
     }
 
     if (pending && playbackAt !== undefined && offset >= playbackAt) {

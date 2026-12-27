@@ -893,7 +893,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         ...(options.notice ? { notice: { source: options.notice.source } } : {}),
         ...(options.sentByCard ? { sentByCard: { ...options.sentByCard } } : {}),
       },
-      contexts: scope ? {} : deps.context.snapshot(),
+      contexts: scope ? {} : deps.context.snapshot(sessionId),
       composedMessage: [],
       input: options.input,
       // The owner hears the reply unless it answers a scene or runs in the background.
@@ -1343,7 +1343,7 @@ export function createChatOrchestratorRuntime(deps: ChatOrchestratorRuntimeDeps)
         })
       }
 
-      const contextsSnapshot = scope ? {} : deps.context.snapshot()
+      const contextsSnapshot = scope ? {} : deps.context.snapshot(sessionId)
       const entries = Object.entries(contextsSnapshot).flatMap(([source, messages]) => messages.map(message => ({ source, text: message.text })))
       if (entries.length) {
         const lastMessage = context.turns.at(-1)

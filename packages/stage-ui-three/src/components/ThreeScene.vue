@@ -64,6 +64,8 @@ import { presenceBubblePaletteKey } from './presence-bubble-palette'
 const props = withDefaults(defineProps<{
   /** Drives the bubble above the character. */
   presence?: PresenceBubbleState
+  /** -1 quiet to 1 cheerful. The face at rest and the posture show it. */
+  mood?: number
   /** The context that creates the lip sync node. It must be the context of the played speech. */
   audioContext?: AudioContext
   /** Connects the lip sync node to the played speech and returns the disconnection. */
@@ -100,6 +102,7 @@ const props = withDefaults(defineProps<{
   paused?: boolean
 }>(), {
   presence: () => presenceBubbleIdle,
+  mood: 0,
   enableOrbitControls: true,
   showAxes: false,
   idleAnimation: new URL('../assets/vrm/animations/idle_loop.vrma', import.meta.url).href,
@@ -998,6 +1001,8 @@ defineExpose({
     modelRef.value?.setExpression(expression, intensity, durationMs)
   },
   playGesture: (source: GestureClipSource, options?: VrmGestureOptions) => modelRef.value?.playGesture(source, options) ?? Promise.resolve(false),
+  stopGesture: () => modelRef.value?.stopGesture(),
+  musicBeat: () => modelRef.value?.musicBeat(),
   // NOTICE: External runtime hooks are intentionally separate from internal VRM model hooks.
   // This public frame hook is reserved for live pose/tracking input and is forwarded to VRMModel
   // without exposing the internal model/material lifecycle hook pipeline.
@@ -1107,6 +1112,7 @@ defineExpose({
         :tracking-mode="trackingMode"
         :body-motion="bodyMotionEnabled"
         :thinking="props.presence.thinking"
+        :mood="props.mood"
         :eye-height="eyeHeight"
         :camera-position="cameraPosition"
         :camera="camera"

@@ -107,7 +107,8 @@ vi.mock('../composables', () => ({
   getConversationAnalyticsSurface: () => 'web',
 }))
 
-vi.mock('./chat/context-providers', () => ({
+vi.mock('./chat/context-providers', async () => ({
+  createMoodContext: (await vi.importActual<typeof import('./chat/context-providers')>('./chat/context-providers')).createMoodContext,
   createMinecraftContext: () => createMinecraftContextMock(),
   createRuntimePromptContext: (prompt: string) => createRuntimePromptContextMock(prompt),
   createUserAccountContext: () => createUserAccountContextMock(),
@@ -2879,6 +2880,22 @@ describe('chat store contract', () => {
     expect(prompts[1]).not.toContain('system:user-account')
     expect(prompts[1]).not.toContain('Alice')
     expect(prompts[1]).not.toContain('/settings/account')
+  })
+
+  it('tells the character her mood after a lively talk, and does not retain it in the registry', async () => {
+    const registry = {}
+    getContextsSnapshotMock.mockImplementation(() => structuredClone(registry))
+    const prompts: string[] = []
+    llmStreamMock.mockImplementation(async (_model: string, _provider: GenerationProvider, messages: Conversation, options: StreamOptions) => {
+      prompts.push(JSON.stringify(messages))
+      await options.onStreamEvent?.({ type: 'finish' })
+    })
+    const store = useChatStore()
+    for (let count = 0; count < 6; count++)
+      await store.ingest('hello', { model: 'gpt-test', chatProvider: provider })
+
+    expect(prompts.at(-1)).toContain('Your mood now')
+    expect(registry).toEqual({})
   })
 
   it('rejects cancelled queued sends before they start', async () => {

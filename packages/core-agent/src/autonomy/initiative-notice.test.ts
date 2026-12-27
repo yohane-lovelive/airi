@@ -151,6 +151,15 @@ describe('initiativeNoticeText', () => {
     expect(initiativeNoticeText(context({ mode: 'commentary' }))).not.toContain('The screen is one topic among others.')
   })
 
+  it('asks for the face before words while they watch a video together, and for no other topic', () => {
+    const text = initiativeNoticeText(context({ screenTalk: { app: 'Video Player', endsAt: NOW + 40 * 60_000, video: true } }))
+
+    expect(text).toContain('Mode: you watch a video together with the owner, Video Player, for 40 minutes more.')
+    expect(text).toContain('write only an ACT marker and no words')
+    expect(text).not.toContain('A new topic can also come from what you like or do')
+    expect(text).not.toContain('keep the talk going')
+  })
+
   it('asks solo talk to go on alone, without questions or a NEXT marker', () => {
     const text = initiativeNoticeText(context({ smallTalkEndsAt: NOW + 10 * 60_000, solo: true }))
 

@@ -267,7 +267,7 @@ export async function replayRecording(recording: Recording, options: ReplayOptio
       castReadsSpoken += read.spoken ? 1 : 0
     }
 
-    const host = { ownerActive: false, speechPlaying: frame.at < speakingUntil, turnRunning: false, intentions: 0 }
+    const host = { ownerActive: false, speechPlaying: frame.at < speakingUntil, turnRunning: false, intentions: 0, mood: 0 }
     const { state: next, decision } = decideInitiative(state, host, time, random, policyOptions)
     state = next
     if (decision.kind !== 'turn')

@@ -26,6 +26,11 @@ export type MorphSlot
     | 'surprise'
     | 'troubled'
     | 'serious'
+    | 'mouthCornersUp'
+    | 'mouthCornersDown'
+    | 'gentleBrows'
+    | 'heavyLids'
+    | 'blush'
 
 /**
  * Ordered candidate morph names per logical slot.
@@ -55,6 +60,12 @@ export const MORPH_CANDIDATES: Record<MorphSlot, readonly string[]> = {
   surprise: ['驚き', 'びっくり', 'surprise', 'Surprise'],
   troubled: ['困る', 'こまる', 'troubled', 'Troubled'],
   serious: ['真面目', 'じと目', 'serious', 'Serious'],
+  // The face of a mood. The eyes stay open, so she still looks at the owner.
+  mouthCornersUp: ['口角上げ', 'にっこり', 'にやり', 'ニヤリ', 'にやり２', 'にやり2'],
+  mouthCornersDown: ['口角下げ', '∧', 'むっ', 'ん'],
+  gentleBrows: ['にこり'],
+  heavyLids: ['じと目', 'ジト目'],
+  blush: ['照れ', '頬染め', '赤面', 'てれ'],
 }
 
 /** Vowel slots in the order used by the lip-sync mixer. */
@@ -119,4 +130,19 @@ export const EMOTION_MORPHS: Record<Emotion, EmotionMorphState> = {
     influences: [],
     blendDuration: 0.6,
   },
+}
+
+/**
+ * The face at rest in a mood, from -1 quiet to 1 cheerful. `Happy` closes the eyes of most models, so this face uses the
+ * mouth, the brows, and a blush. A model without these morphs keeps its own face.
+ */
+export function moodMorphs(mood: number): MorphInfluence[] {
+  return [
+    { slot: 'mouthCornersUp', value: 0.9 * Math.max(0, mood) },
+    { slot: 'gentleBrows', value: 0.6 * Math.max(0, mood) },
+    { slot: 'blush', value: 0.5 * Math.max(0, mood) },
+    { slot: 'mouthCornersDown', value: 0.6 * Math.max(0, -mood) },
+    { slot: 'troubled', value: 0.6 * Math.max(0, -mood) },
+    { slot: 'heavyLids', value: 0.4 * Math.max(0, -mood) },
+  ]
 }

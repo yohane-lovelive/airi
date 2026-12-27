@@ -10,16 +10,13 @@ interface FakeClip {
   duration: number
 }
 
-/** Records the weight that each fade aims for, which is the weight that the mixer reaches after the fade. */
 class FakeAction implements GestureLayerAction {
-  enabled = true
   playing = false
   weight = 0
   resets = 0
   constructor(readonly clip: FakeClip, readonly loop: 'repeat' | 'once') {}
   reset() {
     this.resets++
-    this.enabled = true
   }
 
   play() {
@@ -33,16 +30,6 @@ class FakeAction implements GestureLayerAction {
   setEffectiveWeight(weight: number) {
     this.weight = weight
   }
-
-  fadeIn() {
-    this.weight = 1
-  }
-
-  fadeOut() {
-    this.weight = 0
-    // A finished fade-out disables the action, as in three.js.
-    this.enabled = false
-  }
 }
 
 function createLayer() {
@@ -53,6 +40,10 @@ function createLayer() {
     subclip: (clip, name, keep) => ({ name: `${clip.name}:${name}`, tracks: clip.tracks.filter(keep), duration: clip.duration }),
     groupOfTrack: track => gestureGroupOfHumanBone(track.split('.')[0]),
     action: (clip, loop) => {
+      // A mixer gives one action for each clip, so a clip that plays again gets the same one.
+      const known = actions.find(action => action.clip === clip)
+      if (known)
+        return known
       const action = new FakeAction(clip, loop)
       actions.push(action)
       return action
@@ -97,15 +88,15 @@ describe('gestureLayer', () => {
     layer.setIdle(idle, 0)
 
     expect(layer.playGesture(nod)).toBe(true)
+    layer.update(0.4)
     expect(idleOf('head').weight).toBe(0)
     expect([idleOf('leftArm'), idleOf('rightArm'), idleOf('torso'), idleOf('base')].every(action => action.weight === 1)).toBe(true)
+    expect(layer.progress).toEqual({ seconds: 0.4, weight: 1 })
 
-    layer.update(0.5)
-    expect(layer.playing).toBe(true)
-    layer.update(0.5)
-    expect(idleOf('head')).toMatchObject({ weight: 1, enabled: true, resets: 1 })
-    layer.update(0.5)
+    layer.update(0.4)
     expect(layer.playing).toBe(false)
+    layer.update(0.4)
+    expect(idleOf('head')).toMatchObject({ weight: 1, resets: 1 })
   })
 
   it('gives the parts of one gesture back when the next one starts', () => {
@@ -113,11 +104,46 @@ describe('gestureLayer', () => {
     layer.setIdle(idle, 0)
 
     layer.playGesture(nod)
+    layer.update(0.4)
     layer.playGesture(wave)
+    layer.update(0.4)
 
     expect(idleOf('head').weight).toBe(1)
     expect(idleOf('rightArm').weight).toBe(0)
     expect(actions.find(action => action.clip.name === 'nod')?.playing).toBe(false)
+  })
+
+  it('fades from one gesture to the next one on the same part, without the idle between them', () => {
+    const { layer, idleOf, actions } = createLayer()
+    layer.setIdle(idle, 0)
+    const point: FakeClip = { name: 'point', tracks: ['rightUpperArm.quaternion'], duration: 2 }
+
+    layer.playGesture(wave)
+    layer.update(0.4)
+    layer.playGesture(point)
+    layer.update(0.2)
+
+    const weightOf = (name: string) => actions.find(action => action.clip.name === name)!.weight
+    expect(weightOf('wave')).toBeCloseTo(0.5)
+    expect(weightOf('point')).toBeCloseTo(0.5)
+    expect(idleOf('rightArm').weight).toBe(0)
+  })
+
+  it('goes on from the weight of now when a fade turns around', () => {
+    const { layer, idleOf, actions } = createLayer()
+    layer.setIdle(idle, 0)
+
+    layer.playGesture(wave)
+    layer.update(0.1)
+    layer.stopGesture()
+    const action = actions.find(candidate => candidate.clip.name === 'wave')!
+    expect(action.weight).toBeCloseTo(0.25)
+    expect(idleOf('rightArm').weight).toBeCloseTo(0.75)
+
+    // The same clip plays again while it still fades out, so its one action must not stop at the end of that fade.
+    layer.playGesture(wave)
+    layer.update(0.4)
+    expect(action).toMatchObject({ weight: 1, playing: true })
   })
 
   it('refuses a clip that moves no gesture part, and stops a gesture for a motion of the whole body', () => {
@@ -128,11 +154,13 @@ describe('gestureLayer', () => {
 
     layer.playGesture(wave)
     layer.fadeIdleOut()
+    layer.update(0.4)
     expect(layer.playing).toBe(false)
     expect(idleOf('rightArm').weight).toBe(0)
     expect(idleOf('base').weight).toBe(0)
 
     layer.fadeIdleIn()
+    layer.update(0.4)
     expect([idleOf('head'), idleOf('rightArm'), idleOf('base')].every(action => action.weight === 1 && action.resets === 2)).toBe(true)
   })
 })

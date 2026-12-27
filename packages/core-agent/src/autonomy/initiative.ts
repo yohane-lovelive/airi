@@ -154,12 +154,6 @@ const INNER_DYNAMICS = {
   energyRecoveryHalfLifeMs: 20 * 60_000,
   /** Each spoken turn spends this much energy. */
   energyPerSpokenTurn: 0.12,
-  /** Mood halves toward 0 in this time. */
-  moodHalfLifeMs: 60 * 60_000,
-  /** An owner message raises mood by this much. */
-  moodPerOwnerMessage: 0.1,
-  /** Each turn moves mood by a random amount up to this value, so mood does not stay flat. */
-  moodDrift: 0.05,
   /** Curiosity halves in this time. */
   curiosityHalfLifeMs: 10 * 60_000,
   /** An event of salience 1 raises curiosity by this much. */
@@ -206,8 +200,6 @@ export function dayPartOf(localMinutes: number): DayPart {
 export interface InnerState {
   /** 0 to 1. Spoken turns spend it, and rest restores it. Low energy raises the threshold and favors quiet speech. */
   readonly energy: number
-  /** -1 to 1. Owner messages raise it, and it drifts back to 0. High mood favors jokes. */
-  readonly mood: number
   /**
    * 0 and up. Quiet time raises it by 1 per boredom interval, with no upper limit, so quiet time alone always starts a turn in the end.
    * Speech and owner messages set it to 0. It is the boredom term of the drive.
@@ -329,6 +321,8 @@ export interface InitiativeHost {
   readonly turnRunning: boolean
   /** The count of open intentions. They add drive. */
   readonly intentions: number
+  /** -1 to 1, from `moodAt`. A good mood favors jokes. */
+  readonly mood: number
   /**
    * A commentary runs, but the character cannot see what it comments on: its window is not in view now, or no image
    * can go to the model.
@@ -404,7 +398,7 @@ export function createInitiativeState(time: InitiativeTime, mode: InitiativeMode
   return {
     mode,
     pressure: 0,
-    inner: { energy: 1, mood: 0, boredom: 0, curiosity: 0 },
+    inner: { energy: 1, boredom: 0, curiosity: 0 },
     updatedAt: time.now,
     refractoryUntil: time.now,
     recentTypes: [],
@@ -441,7 +435,7 @@ export function observeInitiative(
       return {
         ...withoutFollowUp(current),
         pressure: 0,
-        inner: { ...current.inner, boredom: 0, mood: clamp(current.inner.mood + INNER_DYNAMICS.moodPerOwnerMessage, -1, 1) },
+        inner: { ...current.inner, boredom: 0 },
         lastOwnerAt: time.now,
         unanswered: 0,
         continuations: 0,
@@ -466,7 +460,7 @@ export function observeInitiative(
  *
  * On `turn`, the returned state holds the pending turn and counts it in the daily budget.
  * No other turn starts until the host reports `turn-finished`.
- * The random source draws the threshold jitter, the speech type, and the mood drift.
+ * The random source draws the threshold jitter and the speech type.
  */
 export function decideInitiative(
   state: InitiativeState,
@@ -509,14 +503,12 @@ export function decideInitiative(
   const trigger = triggerOf(current.pressure, current.inner.boredom, intentionDrive)
   const speechType = random() < options.hintlessShare
     ? undefined
-    : drawSpeechType({ ...current.inner, eventShare: current.pressure / drive, recentTypes: current.recentTypes, night: dayPartOf(time.localMinutes) === 'night', noQuestions: options.solo }, random)
-  const mood = clamp(current.inner.mood + (random() * 2 - 1) * INNER_DYNAMICS.moodDrift, -1, 1)
+    : drawSpeechType({ ...current.inner, mood: host.mood, eventShare: current.pressure / drive, recentTypes: current.recentTypes, night: dayPartOf(time.localMinutes) === 'night', noQuestions: options.solo }, random)
 
   const turn: PendingTurn = { startedAt: time.now, trigger, ...(speechType ? { speechType } : {}) }
   return {
     state: {
       ...current,
-      inner: { ...current.inner, mood },
       turn,
       budget: countTurn(current.budget, options),
     },
@@ -563,6 +555,8 @@ export interface InitiativeReadout {
   /** Whether the current cycle drew its jitter. The next decision draws it. */
   readonly jitterDrawn: boolean
   readonly inner: InnerState
+  /** -1 to 1, from the host. */
+  readonly mood: number
   /** Milliseconds until the refractory time ends. 0 when it ended. */
   readonly refractoryLeftMs: number
   /** Autonomous lines since the last owner message. */
@@ -596,6 +590,7 @@ export function initiativeReadout(state: InitiativeState, host: InitiativeHost, 
     threshold,
     jitterDrawn: current.jitter !== undefined,
     inner: current.inner,
+    mood: host.mood,
     refractoryLeftMs: Math.max(0, current.refractoryUntil - time.now),
     unanswered: current.unanswered,
     intervalFactor: current.mode === 'idle' && !options.solo ? unansweredIntervalFactor(current.unanswered) : 1,
@@ -749,14 +744,13 @@ function advance(state: InitiativeState, now: number, options: InitiativeOptions
   const mode = options.modes[state.mode]
   // Only idle talk slows down for lines without a reaction. The owner starts commentary, so it keeps its pace.
   const boredomIntervalMs = state.mode === 'idle' && !options.solo ? mode.boredomIntervalMs * unansweredIntervalFactor(state.unanswered) : mode.boredomIntervalMs
-  const { energy, mood, boredom, curiosity } = state.inner
+  const { energy, boredom, curiosity } = state.inner
   return {
     ...state,
     updatedAt: now,
     pressure: state.pressure * halving(elapsed, mode.pressureHalfLifeMs),
     inner: {
       energy: 1 - (1 - energy) * halving(elapsed, INNER_DYNAMICS.energyRecoveryHalfLifeMs),
-      mood: mood * halving(elapsed, INNER_DYNAMICS.moodHalfLifeMs),
       boredom: boredom + elapsed / boredomIntervalMs,
       curiosity: curiosity * halving(elapsed, INNER_DYNAMICS.curiosityHalfLifeMs),
     },

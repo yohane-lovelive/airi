@@ -18,7 +18,9 @@ import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
 import { useDeviceFloorStore } from '@proj-airi/stage-ui/stores/device-floor'
 import { useDevicePermissionsStore } from '@proj-airi/stage-ui/stores/device-permissions'
 import { usePluginHostInspectorStore } from '@proj-airi/stage-ui/stores/devtools/plugin-host-debug'
+import { useDiaryWorkStore } from '@proj-airi/stage-ui/stores/diary-work'
 import { useDisplayModelsStore } from '@proj-airi/stage-ui/stores/display-models'
+import { useIdleLifeStore } from '@proj-airi/stage-ui/stores/idle-life'
 import { useInitiativeRunnerStore } from '@proj-airi/stage-ui/stores/initiative-runner'
 import { useMemoryWorkStore } from '@proj-airi/stage-ui/stores/memory-work'
 import { useMissionRunnerStore } from '@proj-airi/stage-ui/stores/mission-runner'
@@ -36,7 +38,7 @@ import { usePerceptionRunnerStore } from '@proj-airi/stage-ui/stores/perception-
 import { usePerfTracerBridgeStore } from '@proj-airi/stage-ui/stores/perf-tracer-bridge'
 import { listProvidersForPluginHost, shouldPublishPluginHostCapabilities } from '@proj-airi/stage-ui/stores/plugin-host-capabilities'
 import { useProfilesStore } from '@proj-airi/stage-ui/stores/profiles'
-import { useSettings, useSettingsAudioDevice } from '@proj-airi/stage-ui/stores/settings'
+import { useSettings, useSettingsAudioDevice, useSettingsBeatSync } from '@proj-airi/stage-ui/stores/settings'
 import { useSettingsStageModel } from '@proj-airi/stage-ui/stores/settings/stage-model'
 import { useWatchRunnerStore } from '@proj-airi/stage-ui/stores/watch-runner'
 import { useTheme } from '@proj-airi/ui'
@@ -86,6 +88,7 @@ import { createElectronScreenSource } from './bridges/screen-source'
 import { initializeStageThreeRuntimeTraceBridge } from './bridges/stage-three-runtime-trace'
 import { syncUnityStageRenderer } from './composables/unity-stage'
 import { useDevicePermissions } from './composables/use-device-permissions'
+import { useFollowMusic } from './composables/use-follow-music'
 import { useLanguage } from './composables/use-language'
 import { useFullscreenStore } from './stores/fullscreen'
 import { useServerChannelSettingsStore } from './stores/settings/server-channel'
@@ -206,16 +209,21 @@ function createFullStageRuntime() {
   const deviceFloorStore = useDeviceFloorStore()
   const autonomySyncStore = useAutonomySyncStore()
   const memoryWorkStore = useMemoryWorkStore()
+  const diaryWorkStore = useDiaryWorkStore()
   const inferencePreload = useInferencePreload()
   const pluginHostInspectorStore = usePluginHostInspectorStore()
   const stageWindowLifecycleStore = useStageWindowLifecycleStore()
   const settingsAudioDeviceStore = useSettingsAudioDevice()
   const artistryStore = useArtistryStore()
+  const beatSyncSettings = useSettingsBeatSync()
   useConsciousnessStore()
   useHearingStore()
   useSpeechStore()
   useSettingsStageModel()
   useVisionStore()
+
+  if (windowContext.leadership === 'leader-only')
+    useFollowMusic({ enabled: () => beatSyncSettings.followMusic, parameters: () => beatSyncSettings.parameters })
 
   let stopAuthenticatedSetup: (() => void) | undefined
   let stopLoggedOutSetup: (() => void) | undefined
@@ -388,12 +396,15 @@ function createFullStageRuntime() {
       if (!isWidgetsWindow) {
         characterOrchestratorStore.initialize(syncedPinia)
         missionRunnerStore.initialize(syncedPinia)
-        initiativeRunnerStore.initialize(syncedPinia, createElectronOwnerPresenceSource(context.value))
+        const ownerPresence = createElectronOwnerPresenceSource(context.value)
+        useIdleLifeStore().presenceSource = ownerPresence
+        initiativeRunnerStore.initialize(syncedPinia, ownerPresence)
         perceptionRunnerStore.initialize(syncedPinia, createElectronScreenSource(context.value), createElectronPerceptionRecorder(context.value))
         watchRunnerStore.initialize(syncedPinia)
         deviceFloorStore.initialize(syncedPinia)
         autonomySyncStore.initialize(syncedPinia)
         memoryWorkStore.initialize(syncedPinia)
+        diaryWorkStore.initialize(syncedPinia)
       }
 
       defineInvokeHandler(context.value, pluginProtocolListProviders, async () => listProvidersForPluginHost())

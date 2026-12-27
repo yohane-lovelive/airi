@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { createInitiativeState, decideInitiative, FOLLOW_UP_LIMITS, initiativeReadout, observeInitiative, resolveInitiativeOptions } from './initiative'
 
 const START = Date.UTC(2026, 9, 29, 1, 0)
-const IDLE: InitiativeHost = { ownerActive: false, speechPlaying: false, turnRunning: false, intentions: 0 }
+const IDLE: InitiativeHost = { ownerActive: false, speechPlaying: false, turnRunning: false, intentions: 0, mood: 0 }
 const middle = () => 0.5
 
 function at(seconds: number): InitiativeTime {

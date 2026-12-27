@@ -389,6 +389,10 @@ describe('screen talk', () => {
     expect(screenTalk()).toMatchObject({ ok: true, mission: { values: { app: 'Game' } } })
   })
 
+  it('keeps that they watch a video together', () => {
+    expect(createScreenTalk({ id: 'talk', sessionId: 's', request: { app: 'Video Player', minutes: 120, video: true }, now: NOW, missions: [] })).toMatchObject({ ok: true, mission: { template: 'screen-talk', values: { video: true } } })
+  })
+
   it('refuses without an app, outside 5 to 180 minutes, and beside another foreground mission', () => {
     expect(createScreenTalk({ id: 't', sessionId: 's', request: { app: ' ', minutes: 60 }, now: NOW, missions: [] })).toEqual({ ok: false, reason: expect.stringContaining('No app to see') })
     expect(screenTalk({ minutes: 4 }).ok).toBe(false)

@@ -96,7 +96,7 @@ const stats = computed(() => {
     { label: t(`${KEY}.parts.boredom`), value: number(value.drive.boredom) },
     { label: t(`${KEY}.parts.intention`), value: number(value.drive.intention) },
     { label: t(`${KEY}.inner.energy`), value: number(value.inner.energy) },
-    { label: t(`${KEY}.inner.mood`), value: number(value.inner.mood) },
+    { label: t(`${KEY}.inner.mood`), value: number(value.mood) },
     { label: t(`${KEY}.inner.curiosity`), value: number(value.inner.curiosity) },
   ]
 })

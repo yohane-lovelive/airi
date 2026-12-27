@@ -245,6 +245,16 @@ export function createMMDAnimationManager(mmd: MMD, options: MMDAnimationManager
     return layer.playGesture(clip, crossfade)
   }
 
+  /** Fades the gesture out, for example when the character starts to speak. */
+  function stopGesture(crossfade = DEFAULT_CROSSFADE): void {
+    layer.stopGesture(crossfade)
+  }
+
+  /** The progress of the gesture that plays now, or undefined without one. */
+  function gestureProgress() {
+    return layer.progress
+  }
+
   function setPhysicsEnabled(enabled: boolean): void {
     physicsEnabled = enabled
   }
@@ -300,6 +310,8 @@ export function createMMDAnimationManager(mmd: MMD, options: MMDAnimationManager
     playAction,
     playClip,
     playGesture,
+    stopGesture,
+    gestureProgress,
     setIdleMotion,
     setPhysicsEnabled,
     setGravity,

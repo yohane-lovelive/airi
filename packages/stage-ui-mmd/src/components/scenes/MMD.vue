@@ -9,7 +9,7 @@
   * contract Stage.vue expects from every renderer.
 */
 
-import type { GestureClipSource } from '@proj-airi/stage-shared/body-motion'
+import type { GestureClipSource, GestureGaze } from '@proj-airi/stage-shared/body-motion'
 import type { AnimationClip, Bone, SkinnedMesh, Texture } from 'three'
 
 import type { GazeOffset, MMDAnimationManager, MorphController } from '../../composables/mmd'
@@ -18,7 +18,7 @@ import type { MMDRig } from '../../utils/vrma-retarget'
 
 import { errorMessageFrom } from '@moeru/std'
 import { coverRect } from '@proj-airi/stage-shared'
-import { BodyPoseApplier, ProceduralBodyMotion, SpeechLevelMeter } from '@proj-airi/stage-shared/body-motion'
+import { addBodyRotations, BodyBearing, BodyPoseApplier, ProceduralBodyMotion, SpeechLevelMeter } from '@proj-airi/stage-shared/body-motion'
 import { Screen } from '@proj-airi/ui'
 import { storeToRefs } from 'pinia'
 import {
@@ -58,6 +58,7 @@ import {
 import { DEFAULT_IDLE_MOTION } from '../../constants/actions'
 import { Emotion, EMOTION_VALUES } from '../../constants/emotions'
 import { useMMD } from '../../stores/mmd'
+import { createMMDGestureExtras } from '../../utils/gesture-extras'
 import { mmdGestureClip, vrmAnimationOfGesture } from '../../utils/mmd-gestures'
 import { resolveMMDGraphics, resolveMMDLighting } from '../../utils/mmd-graphics'
 import { loadMMDModelFromSource } from '../../utils/mmd-loader'
@@ -94,10 +95,13 @@ const props = withDefaults(defineProps<{
   defaultIdleAnimationUrl?: string
   /** A model turn is running, so the gaze moves away while the body motion is on. */
   thinking?: boolean
+  /** -1 quiet to 1 cheerful. The face at rest and the posture show it. */
+  mood?: number
 }>(), {
   paused: false,
   enableOrbitControls: false,
   thinking: false,
+  mood: 0,
 })
 
 const emit = defineEmits<{
@@ -156,6 +160,8 @@ let resolved: ResolvedMMDModel | undefined
 let rig: MMDRig | undefined
 /** Gesture clips retargeted to the current model, by gesture id. */
 const gestureClips = new Map<string, AnimationClip>()
+/** The face and the held things of the gestures of the current model. */
+let gestureExtras: ReturnType<typeof createMMDGestureExtras> | undefined
 let mesh: SkinnedMesh | undefined
 let morphs: MorphController | undefined
 let animation: MMDAnimationManager | undefined
@@ -177,6 +183,7 @@ let gaze: ReturnType<typeof createGazeController> | undefined
 
 // Body motion. The applier belongs to the current model, and the meter to the current audio context.
 const bodyMotion = new ProceduralBodyMotion()
+const bodyBearing = new BodyBearing()
 let bodyPose: BodyPoseApplier | undefined
 let speechLevel: SpeechLevelMeter | undefined
 watch(() => props.audioContext, (context, _, onCleanup) => {
@@ -264,6 +271,11 @@ function resolveGazeOffset(): GazeOffset | undefined {
   const nx = ((props.cursorPosition.x - rect.left) / rect.width) * 2 - 1
   const ny = ((props.cursorPosition.y - rect.top) / rect.height) * 2 - 1
   return { x: Math.max(-1, Math.min(1, nx)), y: Math.max(-1, Math.min(1, ny)) }
+}
+
+/** The gaze of a gesture that looks elsewhere. Without an offset, the eyes make small moves. */
+function gestureGazeOffset(gaze: GestureGaze): GazeOffset | undefined {
+  return gaze === 'down' ? { x: 0, y: 1 } : undefined
 }
 
 function applyTransform() {
@@ -448,6 +460,7 @@ async function syncBackground() {
 }
 
 watch(() => props.backgroundUrl, () => void syncBackground())
+watch(() => props.mood, mood => emote?.setMood(mood))
 
 function resize() {
   if (!renderer || !camera || !canvasRef.value)
@@ -480,7 +493,8 @@ function renderLoop() {
     emote?.update(delta)
     blink.update(morphs, delta)
     lipSync.update(morphs, delta)
-    const gazeOffset = resolveGazeOffset()
+    const gestureGaze = gestureExtras?.gaze
+    const gazeOffset = gestureGaze ? gestureGazeOffset(gestureGaze) : resolveGazeOffset()
     const bodyMotionPose = bodyMotionEnabled.value
       ? bodyMotion.update(delta, {
           gaze: gazeOffset && { yaw: gazeOffset.x * EYE_YAW_LIMIT, pitch: gazeOffset.y * EYE_PITCH_LIMIT },
@@ -489,9 +503,11 @@ function renderLoop() {
         })
       : undefined
     // Gaze rotates eye/head bones, also after the helper. The body layer turns the head while it is on.
-    gaze?.update(bodyMotionPose ? withThinkingEyes(gazeOffset, bodyMotionPose.eyes) : gazeOffset, delta, !bodyMotionPose)
-    if (bodyMotionPose)
-      bodyPose?.apply(bodyMotionPose.bones)
+    gaze?.update(bodyMotionPose ? withThinkingEyes(gazeOffset, bodyMotionPose.eyes) : gazeOffset, delta, !bodyMotionPose && !gestureGaze)
+    const bearing = bodyBearing.update(delta, props.mood)
+    bodyPose?.apply(bodyMotionPose ? addBodyRotations(bodyMotionPose.bones, bearing) : bearing)
+    // After the morphs that it takes over, and after the bones that hold a thing.
+    gestureExtras?.update(animation.gestureProgress())
   }
 
   controls?.update()
@@ -562,6 +578,8 @@ function disposeModel() {
   resolved?.dispose()
   registeredMotions.clear()
   gestureClips.clear()
+  gestureExtras?.dispose()
+  gestureExtras = undefined
   rig = undefined
   modelGroup = undefined
   focusBone = undefined
@@ -708,7 +726,9 @@ async function loadModel(src: string) {
       )
     }
 
+    gestureExtras = createMMDGestureExtras(scene, mesh, morphs)
     emote = useMMDEmote(morphs)
+    emote.setMood(props.mood)
     gaze = createGazeController(mesh)
     bodyPose = createBodyPose(mesh)
 
@@ -812,7 +832,15 @@ async function playGesture(source: GestureClipSource): Promise<boolean> {
     animation.playClip(clip, { loop: false })
     return true
   }
-  return animation.playGesture(clip)
+  if (!animation.playGesture(clip))
+    return false
+  gestureExtras?.play(source.kind === 'keys' ? source.gesture : undefined)
+  return true
+}
+
+/** Fades the gesture out that plays now, and gives its parts of the body back to the idle. */
+function stopGesture() {
+  animation?.stopGesture()
 }
 
 let resizeObserver: ResizeObserver | undefined
@@ -960,6 +988,9 @@ defineExpose({
   captureFrame,
   setEmotion,
   playGesture,
+  stopGesture,
+  /** Tells that a beat of music sounds now. The body sways when the beats keep time. */
+  musicBeat: () => bodyBearing.beat(),
   listMorphs: () => morphs?.availableMorphs ?? [],
   listMotions: () => animation?.availableClips() ?? [],
 })

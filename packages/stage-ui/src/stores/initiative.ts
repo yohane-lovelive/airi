@@ -107,7 +107,7 @@ export const useInitiativeStore = defineStore('initiative', () => {
    * While small talk runs, the idle pace is the pace of small talk. The owner's temporary factor still applies to it.
    * While commentary runs, its interval follows the screen activity, from 0 to 1.
    */
-  function settingsAt(now: number, foreground: { smallTalk?: boolean, solo?: boolean, commentaryActivity?: number } = {}): InitiativeSettings {
+  function settingsAt(now: number, foreground: { smallTalk?: boolean, solo?: boolean, video?: boolean, commentaryActivity?: number } = {}): InitiativeSettings {
     const smallTalk = Boolean(foreground.smallTalk)
     const solo = smallTalk && Boolean(foreground.solo)
     const { minDailyTurnBudget, maxDailyTurnBudget, minCommentaryIntervalSeconds, maxCommentaryIntervalSeconds, minSmallTalkIntervalMinutes, maxSmallTalkIntervalMinutes, minSoloPauseSeconds, maxSoloPauseSeconds } = INITIATIVE_LIMITS
@@ -122,13 +122,13 @@ export const useInitiativeStore = defineStore('initiative', () => {
       // The owner started small talk or commentary, so its turns stay out of the daily budget of idle speech.
       missionRunning: smallTalk || foreground.commentaryActivity !== undefined,
       // How many lines can go on without an owner message: small talk talks the longest, idle speech the least.
-      maxContinuations: smallTalk ? 3 : foreground.commentaryActivity !== undefined ? 2 : 1,
+      maxContinuations: smallTalk && !foreground.video ? 3 : foreground.commentaryActivity !== undefined ? 2 : 1,
       solo,
       modes: {
         idle: solo
           ? { boredomIntervalMs: soloPauseMs * idleIntervalFactor, refractoryMs: soloPauseMs * idleIntervalFactor }
           : smallTalk
-            ? { boredomIntervalMs: smallTalkIntervalMs * idleIntervalFactor, refractoryMs: SMALL_TALK_LIMITS.refractoryMs }
+            ? { boredomIntervalMs: smallTalkIntervalMs * (foreground.video ? SMALL_TALK_LIMITS.videoIntervalFactor : 1) * idleIntervalFactor, refractoryMs: foreground.video ? SMALL_TALK_LIMITS.videoRefractoryMs : SMALL_TALK_LIMITS.refractoryMs }
             : { boredomIntervalMs: clampedIdleIntervalMinutes() * idleIntervalFactor * 60_000 },
         ...(foreground.commentaryActivity !== undefined
           ? { commentary: { boredomIntervalMs: commentaryIntervalMs * commentaryIntervalFactor(foreground.commentaryActivity) * idleIntervalFactor } }

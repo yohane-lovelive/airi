@@ -107,6 +107,8 @@ export interface ScreenTalkRequest {
   readonly app: string
   /** How long the screen talk runs at most. */
   readonly minutes: number
+  /** The owner and the character watch a video together, so the character talks little. */
+  readonly video?: boolean
 }
 
 /** The stored values of a `screen-talk` instance. */
@@ -116,6 +118,7 @@ export interface ScreenTalkValues {
   readonly minutes: number
   /** Epoch milliseconds. The screen talk ends at this time, if the window is still open. */
   readonly endsAt: number
+  readonly video?: true
 }
 
 /** A watch request, as the model asks for it. */
@@ -202,7 +205,8 @@ export type ForegroundMission = SmallTalkMission | ScreenTalkMission | Commentar
 
 /** A template as the mission tools describe it to the model. */
 export interface MissionTemplate {
-  readonly name: MissionInstance['template']
+  /** `watch-together` is the quiet kind of screen talk. Code starts a `screen-talk` instance with `video` for it. */
+  readonly name: MissionInstance['template'] | 'watch-together'
   /** When the template fits. */
   readonly description: string
   /** The values that the model gives, in short form. */
@@ -225,6 +229,11 @@ export const MISSION_TEMPLATES: readonly MissionTemplate[] = [
     name: 'screen-talk',
     description: 'Talk with the owner while you see the window of one app, for example a game that the owner plays, when the owner asks to chat or talk while you see the screen. The screen is one topic among others, and you can talk about related or new things. You can search the web in it. It ends like a commentary.',
     values: '{ "app": the app of the window to see, "" for the app in front, "minutes": 5-180, 60 when the owner names no time }',
+  },
+  {
+    name: 'watch-together',
+    description: 'Watch a video, a film, or a stream together with the owner, when the owner asks to watch something with you, for example "let us watch this together". You see the window, react mostly with your face and body, and say only a few words now and then. It ends like a commentary.',
+    values: '{ "app": the app of the window to see, "" for the app in front, "minutes": 5-180, 120 for a film, otherwise 60 when the owner names no time }',
   },
   {
     name: 'commentary',
@@ -273,6 +282,9 @@ export const SMALL_TALK_LIMITS = {
   refractoryMs: 45_000,
   /** The pause between lines of solo talk, from the end of the speech. */
   soloPauseMs: 10_000,
+  /** While they watch a video together, she reacts less often. A cut of the video is a new scene, so the pause is longer too. */
+  videoIntervalFactor: 2,
+  videoRefractoryMs: 90_000,
 } as const
 
 /** Limits of a new reminder. */
@@ -502,7 +514,7 @@ export function createCommentary(input: { id: string, sessionId: string, request
 
 /**
  * Creates screen talk from the request that the model gave. An empty app takes the app in front. On a refusal, `reason`
- * tells the model what to change. One foreground mission runs at a time.
+ * tells the model what to change. One foreground mission runs at a time. With `video`, the character watches along quietly.
  *
  * @example
  * createScreenTalk({ id: 'a', sessionId: 's', request: { app: 'Game', minutes: 60 }, now: 0, missions: [] })
@@ -524,7 +536,7 @@ export function createScreenTalk(input: { id: string, sessionId: string, request
     mission: {
       id: input.id,
       template: 'screen-talk',
-      values: { app, minutes, endsAt: input.now + minutes * MINUTE_MS },
+      values: { app, minutes, endsAt: input.now + minutes * MINUTE_MS, ...(input.request.video ? { video: true as const } : {}) },
       sessionId: input.sessionId,
       status: 'running',
       createdAt: input.now,

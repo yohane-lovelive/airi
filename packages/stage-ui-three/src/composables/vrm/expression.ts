@@ -12,6 +12,17 @@ interface EmotionState {
   blendDuration?: number
 }
 
+/** The mood changes the face at rest within this time, in seconds. */
+const MOOD_BLEND_SECONDS = 2
+
+/** The face at rest in a mood, from -1 quiet to 1 cheerful. The weights are low, so the eyes stay open and blink. */
+function moodExpression(mood: number) {
+  return [
+    { name: 'relaxed', value: 0.4 * Math.max(0, mood) },
+    { name: 'sad', value: 0.2 * Math.max(0, -mood) },
+  ]
+}
+
 export function useVRMEmote(vrm: VRMCore) {
   const currentEmotion = ref<string | null>(null)
   const isTransitioning = ref(false)
@@ -24,6 +35,9 @@ export function useVRMEmote(vrm: VRMCore) {
   const targetExpressionValues = ref(new Map<string, number>())
   const resetTimeout = ref<number>()
   let wasSkippingVisemes = false
+  let mood = 0
+  /** The transition that runs comes from a new mood, not from an emotion. */
+  const moodBlends = ref(false)
   // Morph names captured while entering an emotion, kept until the neutral
   // transition fully settles. ownedExpressionNames() only reflects emotion
   // states registered *right now*, so if a caller calls removeEmotionState
@@ -136,6 +150,7 @@ export function useVRMEmote(vrm: VRMCore) {
     }
 
     clearResetTimeout()
+    moodBlends.value = false
 
     const emotionState = emotionStates.get(emotionName)!
     currentEmotion.value = emotionName
@@ -177,7 +192,8 @@ export function useVRMEmote(vrm: VRMCore) {
     }
 
     // Override target values for specified expressions in the emotion state
-    for (const expr of emotionState.expression || []) {
+    const atRest = emotionName === 'neutral' ? moodExpression(mood).filter(expr => expr.value > 0) : []
+    for (const expr of [...emotionState.expression || [], ...atRest]) {
       let actualName = expr.name
       if (vrm.expressionManager) {
         const modelNames = Object.keys(vrm.expressionManager.expressionMap)
@@ -188,6 +204,20 @@ export function useVRMEmote(vrm: VRMCore) {
       }
       targetExpressionValues.value.set(actualName, expr.value * normalizedIntensity)
     }
+  }
+
+  /**
+   * Sets the mood, from -1 quiet to 1 cheerful. The neutral face shows it, and an emotion of a line hides it until the
+   * face is neutral again.
+   */
+  const setMood = (value: number) => {
+    if (value === mood)
+      return
+    mood = value
+    if (currentEmotion.value && currentEmotion.value !== 'neutral')
+      return
+    setEmotion('neutral')
+    moodBlends.value = true
   }
 
   const setEmotionWithResetAfter = (emotionName: string, ms: number, intensity = 1) => {
@@ -214,6 +244,10 @@ export function useVRMEmote(vrm: VRMCore) {
     Array.from(values.entries()).some(([name, val]) => val > 0.001 && !VISEME_NAMES.has(name.toLowerCase()))
 
   const isEmoteActive = computed(() => {
+    // The face of a mood keeps the eyes open, so the blink goes on.
+    if (moodBlends.value)
+      return false
+
     const hasActiveTarget = currentEmotion.value !== null
       && currentEmotion.value !== 'neutral'
       && hasNonzeroEyeAffectingTarget(targetExpressionValues.value)
@@ -307,7 +341,7 @@ export function useVRMEmote(vrm: VRMCore) {
 
     if (isTransitioning.value) {
       const emotionState = emotionStates.get(currentEmotion.value)!
-      const blendDuration = emotionState.blendDuration || 0.3
+      const blendDuration = moodBlends.value ? MOOD_BLEND_SECONDS : emotionState.blendDuration || 0.3
 
       transitionProgress.value += deltaTime / blendDuration
       const isSettling = transitionProgress.value >= 1.0
@@ -374,6 +408,7 @@ export function useVRMEmote(vrm: VRMCore) {
     isEmoteActive,
     setEmotion,
     setEmotionWithResetAfter,
+    setMood,
     update,
     addEmotionState,
     removeEmotionState,

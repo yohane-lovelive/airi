@@ -4,11 +4,14 @@ import en from '@proj-airi/i18n/locales/en'
 
 import { BUILT_IN_GESTURES } from '@proj-airi/stage-shared/body-motion'
 import { animations } from '@proj-airi/stage-ui-three/assets/vrm'
+import { useIdleLifeStore } from '@proj-airi/stage-ui/stores/idle-life'
 import { useMotionGenerationStore } from '@proj-airi/stage-ui/stores/motion-generation'
 import { useMotionLibraryStore } from '@proj-airi/stage-ui/stores/motion-library'
+import { useSettingsBeatSync } from '@proj-airi/stage-ui/stores/settings'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { cleanup, render } from 'vitest-browser-vue'
+import { page } from 'vitest/browser'
 import { createI18n } from 'vue-i18n'
 
 import MotionsPage from './motions.vue'
@@ -48,6 +51,32 @@ describe('motions settings page', () => {
     await screen.getByRole('button', { name: 'Play nod on the stage' }).click()
     // The request goes to the stage of the other windows, so this window keeps no request of its own.
     expect(screen.getByRole('button', { name: 'Remove nod' }).query()).toBeNull()
+  })
+
+  it('sets how often the character does things on its own, and turns it off', async () => {
+    const idleLife = useIdleLifeStore()
+    const screen = renderPage()
+
+    await screen.getByText('Lively').click()
+    await expect.poll(() => idleLife.pace).toBe('lively')
+
+    await screen.getByRole('switch', { name: /^Let the character do things/ }).click()
+    await expect.poll(() => idleLife.enabled).toBe(false)
+    expect(screen.getByText('Lively').query()).toBeNull()
+  })
+
+  it('lets the character follow the music in the desktop app only', async () => {
+    renderPage()
+    expect(page.getByRole('switch', { name: /^Sway to the music/ }).query()).toBeNull()
+    cleanup()
+
+    vi.stubEnv('RUNTIME_ENVIRONMENT', 'electron')
+    onTestFinished(() => void vi.unstubAllEnvs())
+    const beatSync = useSettingsBeatSync()
+    onTestFinished(() => beatSync.resetState())
+    renderPage()
+    await page.getByRole('switch', { name: /^Sway to the music/ }).click()
+    await expect.poll(() => beatSync.followMusic).toBe(true)
   })
 
   it('asks the owner to keep or remove a generated clip', async () => {

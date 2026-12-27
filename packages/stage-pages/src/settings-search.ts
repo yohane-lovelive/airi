@@ -32,6 +32,7 @@ export const settingsSearchModules: Readonly<Record<string, SettingsSearchModule
   'modules:tool-cards': () => import('./pages/settings/modules/tool-cards.search'),
   'modules:memories': () => import('./pages/settings/modules/memory-long-term-memories.search'),
   'modules:recipes': () => import('./pages/settings/modules/memory-long-term-recipes.search'),
+  'modules:diary': { routes: ['/settings/modules/diary'] },
   'modules:missions': { routes: ['/settings/modules/missions'] },
   'modules:memory-short-term': { routes: ['/settings/modules/memory-short-term'] },
   'modules:initiative': { routes: ['/settings/modules/initiative'] },

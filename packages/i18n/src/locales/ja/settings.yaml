@@ -567,6 +567,7 @@ pages:
       history-summary: 履歴の要約
       memory: 記憶の整理
       timeline: 画面のタイムラインの要約
+      diary: 日記
       motion: モーションの生成
       other: その他
   memory:
@@ -999,6 +1000,20 @@ pages:
       quiet-until: '{time} まで静か'
       interval-until: '{time} まで話す間隔 ×{factor}'
       reset-talk-changes: リセット
+    diary:
+      title: 日記
+      description: キャラクターが、あなたと過ごした一日を短く書き残します
+      enable: 日記をつける
+      enable-description: あなたと話した日に、キャラクターが短い日記を 1 つ書きます。夜 10 時を過ぎて会話が落ち着いたころ、または次に起動したときです。1 日に 1 回ほど AI を呼び出します。最近の日記は、次の日の会話の話題にもなります。日記はこの端末だけに残ります。
+      write: 今日の日記を今書く
+      write-description: もう書いてある場合は、書き直します。
+      writing: 書いています…
+      nothing: 今日はまだ、書くことがありません。
+      failed: '前回は書けませんでした: {error}'
+      entries: これまでの日記
+      empty: まだ日記はありません。
+      topic: '次に話したいこと: {topic}'
+      remove: '{day} の日記を削除'
     motions:
       title: モーション
       description: VRM と MMD のモデルで、キャラクターが言葉に合わせて再生するジェスチャー
@@ -1014,6 +1029,19 @@ pages:
       uses: '{count} 回使用'
       preview: '{name} をステージで再生'
       preview-note: プレビューは、メインウィンドウのステージで再生します。
+      idle-life:
+        title: 黙っている間の過ごし方
+        enable: キャラクターが自由に過ごす
+        enable-description: 伸びをしたり、本を読んだり、うとうとしたりします。あなたが席を外したときや、戻ってきたときにも反応します。VRM と MMD のモデルで動き、AI は呼び出しません。話している間とゲーム実況中は休みます。
+        mood: 気分を表情や話し方に出す
+        mood-description: あなたとの会話で気分が変わり、数日続きます。表情、姿勢、言葉づかい、過ごし方に少しだけ表れます。会話がない日が続いても、悲しんだり責めたりはしません。
+        music: 音楽に合わせて体を揺らす
+        music-description: PC で鳴っている音からリズムを読み取り、曲に合わせて体を揺らします。音はこの PC の中だけで調べ、保存も送信もしません。キャラクターが話している間は止まります。
+        pace: 動きの頻度
+        pace-options:
+          calm: 控えめ
+          normal: ふつう
+          lively: にぎやか
       remove: '{name} を削除'
       import:
         title: .vrma ファイルを取り込む
@@ -1080,6 +1108,8 @@ pages:
         name: '{app} の実況'
       screen-talk:
         name: '{app} を見ながら雑談'
+      watch-together:
+        name: '{app} を一緒に見る'
       watch:
         name: '{app} の見張り: {condition}'
         last-seen: '前回の確認: {text}'

@@ -32,7 +32,7 @@ async function createWindows() {
 
 function readout() {
   const time = initiativeTimeFrom(new Date())
-  return initiativeReadout(createInitiativeState(time), { ownerActive: false, speechPlaying: false, turnRunning: false, intentions: 0 }, time, resolveInitiativeOptions())
+  return initiativeReadout(createInitiativeState(time), { ownerActive: false, speechPlaying: false, turnRunning: false, intentions: 0, mood: 0 }, time, resolveInitiativeOptions())
 }
 
 describe('useInitiativeInspectorStore', () => {

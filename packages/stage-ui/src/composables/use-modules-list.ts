@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 
 import factorioIcon from '../assets/factorio-simple.png'
 
+import { useDiaryStore } from '../stores/diary'
 import { useHistorySummaryStore } from '../stores/history-summary'
 import { useInitiativeStore } from '../stores/initiative'
 import { useMcpStore } from '../stores/mcp'
@@ -55,6 +56,7 @@ export function useModulesList() {
   const artistryStore = useArtistryStore()
   const mcpStore = useMcpStore()
   const missionsStore = useMissionsStore()
+  const diaryStore = useDiaryStore()
   const initiativeStore = useInitiativeStore()
   const perceptionStore = usePerceptionStore()
   const historySummaryStore = useHistorySummaryStore()
@@ -145,6 +147,15 @@ export function useModulesList() {
       to: '/settings/modules/motions',
       // Built-in gestures are always there, so the module needs no setup.
       configured: true,
+      category: 'essential',
+    },
+    {
+      id: 'diary',
+      name: t('settings.pages.modules.diary.title'),
+      description: t('settings.pages.modules.diary.description'),
+      icon: 'i-solar:notebook-bold-duotone',
+      to: '/settings/modules/diary',
+      configured: diaryStore.enabled,
       category: 'essential',
     },
     {

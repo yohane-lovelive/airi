@@ -773,6 +773,7 @@ pages:
       history-summary: History summaries
       memory: Memory work
       timeline: Screen timeline summaries
+      diary: Diary
       motion: Motion generation
       other: Other
   memory:
@@ -1428,6 +1429,20 @@ pages:
       quiet-until: Quiet until {time}
       interval-until: Talk interval ×{factor} until {time}
       reset-talk-changes: Reset
+    diary:
+      title: Diary
+      description: The character writes down short notes about the days with you
+      enable: Keep a diary
+      enable-description: On a day with a talk, the character writes one short entry. It comes after 10 p.m. when the talk is quiet, or at the next start of the app. It calls the AI model about once a day. The newest entries also give topics for the next day. The diary stays on this device.
+      write: Write the entry of today now
+      write-description: An entry of today that is there already is written again.
+      writing: Writing…
+      nothing: There is nothing to write about today yet.
+      failed: 'The last entry failed: {error}'
+      entries: Entries
+      empty: No entries yet.
+      topic: 'Wants to talk about: {topic}'
+      remove: Remove the entry of {day}
     motions:
       title: Motions
       description: Gestures that the character plays with its words on VRM and MMD models
@@ -1443,6 +1458,19 @@ pages:
       uses: Used {count} times
       preview: Play {name} on the stage
       preview-note: The preview plays on the stage of the main window.
+      idle-life:
+        title: While nobody talks
+        enable: Let the character do things on its own
+        enable-description: The character stretches, reads a book, or dozes, and notices when you leave and come back. It works on VRM and MMD models and calls no AI model. It rests while the character talks and during a commentary.
+        mood: Show the mood of the character
+        mood-description: Your talks change the mood, and it lasts for some days. The face, the posture, the words, and the pastimes show it a little. A time without a talk never makes the character sad.
+        music: Sway to the music
+        music-description: The character finds the beat in the sound of the PC and sways to it. The sound stays on this PC, and nothing saves or sends it. The sway stops while the character talks.
+        pace: How often
+        pace-options:
+          calm: Calm
+          normal: Normal
+          lively: Lively
       remove: Remove {name}
       import:
         title: Import a .vrma file
@@ -1509,6 +1537,8 @@ pages:
         name: 'Commentary on {app}'
       screen-talk:
         name: 'Talk while seeing {app}'
+      watch-together:
+        name: 'Watch {app} together'
       watch:
         name: 'Watch {app}: {condition}'
         last-seen: 'last check: {text}'

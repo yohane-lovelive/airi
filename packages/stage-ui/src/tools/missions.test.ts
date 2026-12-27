@@ -160,6 +160,15 @@ describe('mission tools', () => {
     expect(await harness.run(START_MISSION_TOOL_NAME, { template: 'commentary', values: { app: 'Game', minutes: 60 } })).toContain('Screen talk already runs')
   })
 
+  it('starts a quiet screen talk to watch a video together', async () => {
+    const harness = await createHarness()
+
+    const started = await harness.run(START_MISSION_TOOL_NAME, { template: 'watch-together', values: { app: 'Video Player', minutes: 120 } })
+
+    expect(harness.addScreenTalk).toHaveBeenCalledWith({ app: 'Video Player', minutes: 120, video: true })
+    expect(started).toContain('you watch Video Player together with the owner')
+  })
+
   it('offers every value shape in the parameter schema', async () => {
     const harness = await createHarness()
     const tools = await createMissionTools({ missions: () => harness.missions, addReminder: harness.addReminder, addSmallTalk: harness.addSmallTalk, addCommentary: harness.addCommentary, addScreenTalk: harness.addScreenTalk, addWatch: harness.addWatch, stop: harness.stop })

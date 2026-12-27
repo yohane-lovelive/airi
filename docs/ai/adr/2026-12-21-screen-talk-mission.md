@@ -38,6 +38,7 @@ The owner asked for a new mode that does not change commentary.
 - The policy stays in the idle mode with the pace of small talk. Screen events still push the drive.
 - The notice names the mode, the app, and the time left. It says that the screen is one topic among others, and that the talk can move to related or new things. It asks the model not to describe each change of the screen.
 - The idle rules for new topics stay: a topic can come from the profile, or from a web search.
+- Since 2026-12-25, the template `watch-together` starts a screen talk for a video, with fewer words and no other topics. See [ADR 2026-12-25](2026-12-25-living-companion.md).
 
 ### Web search
 

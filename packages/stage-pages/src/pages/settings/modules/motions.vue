@@ -1,19 +1,30 @@
 <script setup lang="ts">
+import type { IdleLifePace } from '@proj-airi/core-agent'
 import type { MotionGeneratorSettingsUpdate, MotionGeneratorStatus } from '@proj-airi/stage-ui/stores/motion-generation'
 import type { MotionEntry } from '@proj-airi/stage-ui/stores/motion-library'
 
 import { errorMessageFrom } from '@moeru/std'
+import { isStageTamagotchi } from '@proj-airi/stage-shared'
+import { useIdleLifeStore } from '@proj-airi/stage-ui/stores/idle-life'
+import { useMoodStore } from '@proj-airi/stage-ui/stores/mood'
 import { useMotionGenerationStore } from '@proj-airi/stage-ui/stores/motion-generation'
 import { useMotionLibraryStore } from '@proj-airi/stage-ui/stores/motion-library'
-import { Button, FieldCheckbox, FieldInput, FieldInputFile, FieldRange, GhostButton } from '@proj-airi/ui'
+import { useSettingsBeatSync } from '@proj-airi/stage-ui/stores/settings'
+import { Button, FieldCheckbox, FieldInput, FieldInputFile, FieldRange, GhostButton, SelectTab } from '@proj-airi/ui'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 const library = useMotionLibraryStore()
 const generation = useMotionGenerationStore()
+const idleLife = useIdleLifeStore()
+const moods = useMoodStore()
+const beatSync = useSettingsBeatSync()
 
 const KEY = 'settings.pages.modules.motions'
+
+const IDLE_LIFE_PACES: IdleLifePace[] = ['calm', 'normal', 'lively']
+const paceOptions = computed(() => IDLE_LIFE_PACES.map(value => ({ value, label: t(`${KEY}.idle-life.pace-options.${value}`) })))
 
 const files = ref<File[]>()
 const description = ref('')
@@ -121,6 +132,33 @@ async function importFile() {
     <p :class="['text-sm', 'text-neutral-500 dark:text-neutral-400']">
       {{ t(`${KEY}.intro`) }}
     </p>
+
+    <section :class="['flex flex-col', 'gap-3', 'rounded-xl', 'bg-neutral-50 dark:bg-neutral-800/60', 'p-4']">
+      <h2 :class="['flex items-center', 'gap-2', 'text-sm font-medium']">
+        <span :class="['i-solar:book-bookmark-bold-duotone', 'text-lg', 'text-primary-500 dark:text-primary-400']" aria-hidden="true" />
+        <span>{{ t(`${KEY}.idle-life.title`) }}</span>
+      </h2>
+      <FieldCheckbox
+        v-model="idleLife.enabled"
+        :label="t(`${KEY}.idle-life.enable`)"
+        :description="t(`${KEY}.idle-life.enable-description`)"
+      />
+      <div v-if="idleLife.enabled" :class="['flex flex-wrap items-center justify-between', 'gap-3']">
+        <span :class="['text-sm font-medium']">{{ t(`${KEY}.idle-life.pace`) }}</span>
+        <SelectTab v-model="idleLife.pace" size="sm" :options="paceOptions" />
+      </div>
+      <FieldCheckbox
+        v-model="moods.enabled"
+        :label="t(`${KEY}.idle-life.mood`)"
+        :description="t(`${KEY}.idle-life.mood-description`)"
+      />
+      <FieldCheckbox
+        v-if="isStageTamagotchi()"
+        v-model="beatSync.followMusic"
+        :label="t(`${KEY}.idle-life.music`)"
+        :description="t(`${KEY}.idle-life.music-description`)"
+      />
+    </section>
 
     <section :class="['flex flex-col', 'gap-2', 'rounded-xl', 'bg-neutral-50 dark:bg-neutral-800/60', 'p-4']">
       <h2 :class="['flex items-center', 'gap-2', 'text-sm font-medium']">

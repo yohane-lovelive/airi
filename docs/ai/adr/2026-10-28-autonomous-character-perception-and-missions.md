@@ -130,7 +130,7 @@ Step 2-2 built intentions, owner control, and implicit feedback as follows.
 - The talk level tool refuses in a turn that does not answer an owner message. The tool list stays the same in each turn, so the tool checks the turn itself.
 - Implicit feedback: each autonomous line without an owner message multiplies the idle interval by 1.3, up to 3 times the setting. It applies to idle talk only. The count lives in memory, so a restart returns the pace.
 - Settings show the changes for a time and reset them. The inspector of step 2-3 shows the implicit feedback, because only the leader holds its count.
-- The model does not move its mood with a tool yet. The effect is small, so it waits for a need.
+- The model does not move its mood with a tool. Since 2026-12-25, the emotions of its lines move the mood, see [ADR 2026-12-25](2026-12-25-living-companion.md).
 
 On 2026-12-20, the owner wanted to keep the app open all day, and each model call costs money. So the controls island of the desktop app has a face button. It turns automatic responses on or off, and the device keeps the choice.
 
@@ -395,7 +395,7 @@ Step 3-4 built the timeline and the scene state as follows.
 
 ### Inner state and variety
 
-- Inner state has energy, mood, boredom, curiosity, intentions, and a record of recent speech. Code updates it from time, events, and tools.
+- Inner state has energy, mood, boredom, curiosity, intentions, and a record of recent speech. Code updates it from time, events, and tools. The mood has its own state that lasts for days, see [ADR 2026-12-25](2026-12-25-living-companion.md).
 - A speech type is one of: react, joke, ask, recall a memory, think aloud, or watch quietly. Code draws the type by weight.
 - A recently used type has a lower weight.
 - Code passes the drawn type as a light hint in the same call. In a set share of turns, code passes no hint. The model can ignore a hint.
@@ -431,6 +431,7 @@ The built-in templates:
 | `watch` | A screen condition | Target window and region | `mustSpeak` | When the condition holds |
 | `small-talk` | Owner request, or a quiet owner nearby | None | Idle mode, more often | When the owner leaves, says stop, or at a time limit |
 | `screen-talk` | Owner request | Target window | Idle mode, as often as small talk. See [ADR 2026-12-21](2026-12-21-screen-talk-mission.md) | Like `commentary`, or at a time limit |
+| `watch-together` | Owner request | Target window | A screen talk with fewer words and more reactions of the face and the body. See [ADR 2026-12-25](2026-12-25-living-companion.md) | Like `screen-talk` |
 | `greeting` | App start | None | Normal | After one run |
 | `welcome-back` | Owner input after time away | None | Normal | After one run |
 

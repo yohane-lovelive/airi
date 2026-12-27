@@ -176,6 +176,17 @@ if (result.decision.kind === 'turn') {
 
 Use it to start autonomous turns and to compare policy settings. Do not use it for missions that must speak at a time, for example reminders. The mission rules below handle them.
 
+## Mood and idle life
+
+`src/autonomy/mood.ts` keeps the mood of a character, and `src/autonomy/idle-life.ts` decides what the character does while nobody talks. [ADR 2026-12-25](../../docs/ai/adr/2026-12-25-living-companion.md) describes both.
+All functions are pure and call no model. The host passes the time and keeps the returned state.
+
+- `moodAt` reads the mood at a time. Time only brings it back to normal, so waiting never makes a character sad.
+- `moveMood` applies an owner message or an emotion of a line. `moodText` gives a reply one sentence about the mood, or nothing for an ordinary one.
+- `stepIdleLife` returns the action to play now. The renderer owns the motion, so it tells the length with `startedIdleAction`.
+
+Use them for the behavior of a resident character. Do not use the mood to decide what a line says.
+
 ## Missions
 
 A mission is an owner instruction that code carries out later with the voice of the character. The templates are `reminder` (step 1 of the autonomy ADR) and `small-talk` (step 2b-2b).
@@ -190,7 +201,7 @@ All functions are pure. The host passes the time and keeps the returned missions
 - `deliverReminder` makes sure that the owner hears a reminder: the model, one more try after an empty reply, then a fixed text without a model call.
 - `reminderNoticeText` and `missedRemindersNoticeText` write the notices. All missed reminders of one start share one notice.
 - `createSmallTalk` starts small talk for 5 to 120 minutes. One small talk runs at a time. `activeSmallTalk` finds it, and `smallTalkPastLimit` finds small talk past its time limit. `SMALL_TALK_LIMITS` has the pace: a 2-minute idle interval and a 45-second rest.
-- `createCommentary` starts commentary on the window of one app for 5 to 180 minutes. `activeForegroundMission` and `activeCommentary` read the foreground missions, and `runningPastLimit` finds every running mission past its time limit. `commentaryIntervalFactor` paces commentary by the screen activity, and `decideInterruption` tells whether a new event cuts the current line.
+- `createCommentary` starts commentary on the window of one app for 5 to 180 minutes. `createScreenTalk` starts a talk about the window, and its `video` makes it a video that they watch together. `activeForegroundMission` and `activeCommentary` read the foreground missions, and `runningPastLimit` finds every running mission past its time limit. `commentaryIntervalFactor` paces commentary by the screen activity, and `decideInterruption` tells whether a new event cuts the current line.
 - `createWatch` starts a watch of one named region (`WATCH_REGIONS`, `regionBox`) for 5 to 360 minutes. `shouldCheckWatch` tells when a check goes out, `watchCheckInstruction` writes the check turn, and `watchNoticeText` the notice of a yes.
 - `stopMission` ends any mission with a reason: `time`, `owner`, `away`, `quiet`, `target-closed`, or `condition`. A running mission at its time limit and a watch whose condition held are `done`, and every other end is `stopped`.
 

@@ -14,6 +14,7 @@ import { createLive2DLipSync } from '@proj-airi/model-driver-lipsync'
 import { wlipsyncProfile } from '@proj-airi/model-driver-lipsync/shared/wlipsync'
 import { normalizeActPayload, Playback, tokenAct } from '@proj-airi/pipelines-audio'
 import { presenceBubbleIdle, presenceBubbleThinking } from '@proj-airi/stage-shared'
+import { isBeatSyncSupported, listenBeatSyncBeatSignal } from '@proj-airi/stage-shared/beat-sync'
 import { createLive2D, Live2DScene, useLive2dParams, useSettingsLive2d } from '@proj-airi/stage-ui-live2d'
 import { MMDScene } from '@proj-airi/stage-ui-mmd'
 import { SpineScene } from '@proj-airi/stage-ui-spine'
@@ -22,13 +23,13 @@ import { ThreeScene, useModelStore as useThreeModelStore } from '@proj-airi/stag
 import { animations } from '@proj-airi/stage-ui-three/assets/vrm'
 import { createQueue } from '@proj-airi/stream-kit'
 import { Callout } from '@proj-airi/ui'
-import { useBroadcastChannel, useEventListener, useTimestamp } from '@vueuse/core'
+import { useBroadcastChannel, useEventListener, useTimestamp, watchDebounced } from '@vueuse/core'
 // import { createTransformers } from '@xsai-transformers/embed'
 // import embedWorkerURL from '@xsai-transformers/embed/worker?worker&url'
 // import { embed } from '@xsai/embed'
 import { nanoid } from 'nanoid'
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import NoCharacterState from '../scenarios/characters/no-character-state.vue'
@@ -36,6 +37,7 @@ import StageAvatarModelDownload from './stage-avatar-model-download.vue'
 import StageAvatarModelMissing from './stage-avatar-model-missing.vue'
 import StageRenderError from './stage-render-error.vue'
 
+import { useIdleLife } from '../../composables/idle-life'
 import { useStageSidecarAttention } from '../../composables/stage-sidecar-attention'
 import { useStageSidecarChat } from '../../composables/stage-sidecar-chat'
 import { useStageSidecarFrames } from '../../composables/stage-sidecar-frames'
@@ -44,6 +46,8 @@ import { useStageSidecarScreen } from '../../composables/stage-sidecar-screen'
 import { Emotion, EMOTION_EmotionMotionName_value, EMOTION_VRMExpressionName_value, EmotionThinkMotionName } from '../../constants/emotions'
 import { useLive2DStageMotionMagic } from '../../features/motions/live2d/use-live2d-stage-motion-magic'
 import { createAvatarTouchAggregator } from '../../libs/avatar-touch/notify'
+import { idleLifeMotion } from '../../libs/idle-life'
+import { isOwnerTyping } from '../../libs/initiative/typing'
 import { syncedRoles, usePiniaSynced } from '../../libs/pinia/synced-context'
 import { getSpeechBusContext, speechOutputGetPlaybackState, speechOutputPlaybackStateChangedEvent } from '../../services/speech/bus'
 import { useLlmStreamingControlStore } from '../../stores/ai/chat-llm/streaming-control'
@@ -55,12 +59,16 @@ import { useCardRuntimeStore } from '../../stores/chat/card-runtime'
 import { useChatSessionStore } from '../../stores/chat/session-store'
 import { useChatStreamStore } from '../../stores/chat/stream-store'
 import { useDisplayModelsStore } from '../../stores/display-models'
+import { useIdleLifeStore } from '../../stores/idle-life'
+import { useInitiativeRunnerStore } from '../../stores/initiative-runner'
 import { useSharedLive2DExpressionPreview } from '../../stores/live2d'
 import { useMissionsStore } from '../../stores/missions'
 import { useAiriCardStore } from '../../stores/modules/airi-card'
 import { useSpeechStore } from '../../stores/modules/speech'
+import { useMoodStore } from '../../stores/mood'
 import { useMotionGenerationStore } from '../../stores/motion-generation'
 import { useMotionLibraryStore } from '../../stores/motion-library'
+import { useOwnerTypingStore } from '../../stores/owner-typing'
 import { usePerceptionRunnerStore } from '../../stores/perception-runner'
 import { useSettingsPresenceBubble } from '../../stores/presence-bubble'
 import { useSettings } from '../../stores/settings'
@@ -68,6 +76,7 @@ import { useSettingsStageModel } from '../../stores/settings/stage-model'
 import { useSpeechOutputControlStore } from '../../stores/speech-output-control'
 import { useStageSidecarStore } from '../../stores/stage-sidecar'
 import { useVoiceStore } from '../../stores/voice'
+import { useVoiceMessagesStore } from '../../stores/voice-messages'
 
 const props = withDefaults(defineProps<{
   cursorPosition?: { x: number, y: number }
@@ -342,6 +351,7 @@ const emotionsQueue = createQueue<EmotionPayload & { gestureSeconds?: number }>(
 })
 
 const streamingControl = useLlmStreamingControlStore()
+const moods = useMoodStore()
 const motionLibrary = useMotionLibraryStore()
 const motionGeneration = useMotionGenerationStore()
 // A generation waits for the end of a chat turn, so it does not slow the reply.
@@ -349,6 +359,11 @@ watch(chatSending, sending => motionGeneration.setBusy(sending), { immediate: tr
 
 /** The clips of the motion library play on these renderers. */
 const playsLibraryMotion = computed(() => stageModelRenderer.value === 'vrm' || stageModelRenderer.value === 'mmd' || stageModelRenderer.value === 'unity')
+
+/** Until when a gesture of a line or of the owner plays. The silent life of the character waits for its end. */
+let libraryGestureUntil = 0
+/** Whether the gesture that plays now belongs to the silent life. */
+let idleActionPlays = false
 
 /**
  * Plays a clip of the motion library on a VRM or MMD model, or on a sidecar. Without an emotion in the marker, a VRM
@@ -360,6 +375,8 @@ async function playLibraryEntry(entry: MotionEntry, withExpressions: boolean) {
   const source = await motionLibrary.sourceOf(entry)
   if (!source)
     return false
+  libraryGestureUntil = Date.now() + entry.duration * 1000
+  idleActionPlays = false
   if (stageModelRenderer.value === 'unity')
     return await stageSidecar.playGesture(source)
   const played = stageModelRenderer.value === 'vrm'
@@ -431,6 +448,9 @@ chatHookCleanups.push(streamingControl.onSignal(async (signal) => {
   if (signal.type === 'act') {
     const act = normalizeActPayload(signal.payload)
     let explicitLive2DMotion = false
+    // Her own lines tell how a talk goes, so their emotions move her mood.
+    if (act.emotion)
+      moods.feel(selectedCharacterId.value, { type: 'felt', emotion: act.emotion.name, intensity: act.emotion.intensity })
     let gestureSeconds: number | undefined
 
     if (act.motion && playsLibraryMotion.value)
@@ -534,6 +554,7 @@ useStageSidecarFrames({
 const missionsStore = useMissionsStore()
 const missionClock = useTimestamp({ interval: 1000 })
 const isCommenting = () => missionsStore.commentaryAt(missionClock.value) !== undefined
+const watchesVideo = () => Boolean(missionsStore.screenTalkAt(missionClock.value)?.values.video)
 useStageSidecarAttention({
   active: () => stageModelRenderer.value === 'unity',
   isThinking: () => presenceBubble.value.thinking,
@@ -548,6 +569,58 @@ useStageSidecarScreen({
   active: () => stageModelRenderer.value === 'unity' && isCommenting(),
   subscribe: listener => perceptionRunner.onScreenFrame(listener),
   send: image => stageSidecar.sendScreen(image),
+})
+// While nobody talks, the character lives on: she stretches, reads, or sleeps, and notices when the owner leaves.
+const idleLife = useIdleLifeStore()
+const initiativeRunner = useInitiativeRunnerStore()
+const ownerTyping = useOwnerTypingStore()
+const voiceMessages = useVoiceMessagesStore()
+const idleLifeScene = computed(() => {
+  if (stageModelRenderer.value === 'vrm')
+    return vrmViewerRef.value
+  return stageModelRenderer.value === 'mmd' ? mmdSceneRef.value : undefined
+})
+/** The mood of the character that the stage shows. The steps are large, so the face does not change each second. */
+const stageMood = computed(() => Math.round(moods.moodOf(selectedCharacterId.value, new Date(missionClock.value)).feeling * 10) / 10)
+// She keeps time with the music of the device, while Beat Sync listens. Her own voice is part of that sound.
+if (isBeatSyncSupported()) {
+  onScopeDispose(listenBeatSyncBeatSignal(() => {
+    if (!nowSpeaking.value && !speechVoicing.value)
+      idleLifeScene.value?.musicBeat()
+  }))
+}
+// An MMD model keeps the face of a line until the next one. After the talk, it returns to the face of her mood.
+const inTalk = computed(() => presenceBubble.value.thinking || nowSpeaking.value || speechVoicing.value)
+watchDebounced(inTalk, (talking) => {
+  if (!talking && stageModelRenderer.value === 'mmd')
+    mmdSceneRef.value?.setEmotion(Emotion.Neutral, 1, false)
+}, { debounce: 4_000 })
+useIdleLife({
+  active: () => idleLife.enabled && !props.paused && componentState.value === 'mounted' && !!idleLifeScene.value,
+  isBusy: () => presenceBubble.value.thinking || nowSpeaking.value || speechVoicing.value || voiceMessages.isRecording || voice.state?.phase === 'capturing'
+    || isOwnerTyping(ownerTyping.typingUntil, missionClock.value) || isCommenting() || missionClock.value < libraryGestureUntil,
+  pace: () => idleLife.pace,
+  inner: () => ({ energy: initiativeRunner.state?.inner.energy ?? 1, mood: stageMood.value, watching: watchesVideo() }),
+  presenceSource: () => idleLife.presenceSource,
+  onScreenChange: listener => perceptionRunner.onEvents((events) => {
+    if (events.some(event => event.type !== 'still'))
+      listener()
+  }),
+  async play(action, seconds) {
+    const motion = idleLifeMotion(action, seconds, Math.random)
+    if (!motion || !await idleLifeScene.value?.playGesture({ kind: 'keys', id: motion.gesture.id, part: 'upper', gesture: motion.gesture }))
+      return undefined
+    idleActionPlays = true
+    if (motion.emotion)
+      emotionsQueue.enqueue({ ...motion.emotion, gestureSeconds: motion.gesture.duration })
+    return motion.gesture.duration
+  },
+  stop() {
+    // A gesture of a line can play by now, and it must go on.
+    if (idleActionPlays)
+      idleLifeScene.value?.stopGesture()
+    idleActionPlays = false
+  },
 })
 // The window of a sidecar can show the chat. The names are the ones of the chat history.
 const { messages: chatMessages } = storeToRefs(chatSession)
@@ -924,6 +997,7 @@ defineExpose({
         ref="vrmViewerRef"
         v-model:state="componentState"
         :presence="presenceBubble"
+        :mood="stageMood"
         :background-url="activeBackgroundUrl"
         min-w="50% <lg:full" h-full w-full flex-1
         :model-id="stageModelSelected"
@@ -986,6 +1060,7 @@ defineExpose({
         :connect-speech="connectSpeech"
         :default-idle-animation-url="animations.idleLoop.toString()"
         :thinking="presenceBubble.thinking"
+        :mood="stageMood"
         @error="reportStageRenderError"
       />
       <div

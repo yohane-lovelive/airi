@@ -15,7 +15,7 @@ import {
 } from './initiative'
 
 const START = Date.UTC(2026, 9, 29, 1, 0)
-const IDLE: InitiativeHost = { ownerActive: false, speechPlaying: false, turnRunning: false, intentions: 0 }
+const IDLE: InitiativeHost = { ownerActive: false, speechPlaying: false, turnRunning: false, intentions: 0, mood: 0 }
 
 /** The time `seconds` after the start, at 10:00 local time on one day. */
 function at(seconds: number, localDay = '2026-10-29', localMinutes = 600): InitiativeTime {
@@ -166,7 +166,6 @@ describe('speech pressure', () => {
 
     expect(state.pressure).toBe(0)
     expect(state.inner.boredom).toBe(0)
-    expect(state.inner.mood).toBeGreaterThan(0)
   })
 })
 
@@ -177,7 +176,7 @@ describe('gates', () => {
 
   // Owner input always wins, so it hides every other reason.
   it('checks owner input first', () => {
-    const result = decideInitiative(bored, { ownerActive: true, speechPlaying: true, turnRunning: true, intentions: 0 }, at(2_000), middle, options)
+    const result = decideInitiative(bored, { ownerActive: true, speechPlaying: true, turnRunning: true, intentions: 0, mood: 0 }, at(2_000), middle, options)
 
     expect(result.decision).toEqual({ kind: 'wait', reason: 'owner-active' })
   })

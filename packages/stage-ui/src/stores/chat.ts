@@ -86,7 +86,7 @@ import { useCharacterRuntimeConfig } from './character/runtime-config'
 import { backgroundTaskNoticeText, backgroundTaskSource } from './chat/background-task-notice'
 import { cardNoticeNameOf, cardNoticeSource, useCardRuntimeStore } from './chat/card-runtime'
 import { createCompactPriority } from './chat/compact-priority'
-import { createMinecraftContext, createRuntimePromptContext, createUserAccountContext } from './chat/context-providers'
+import { createMinecraftContext, createMoodContext, createRuntimePromptContext, createUserAccountContext } from './chat/context-providers'
 import { useChatContextStore } from './chat/context-store'
 import { selectContextTokenCounter } from './chat/context-token-request'
 import { describeChatImages, replaceToolResultImages } from './chat/image-projection'
@@ -100,6 +100,7 @@ import { createTaskContexts, TaskContextBusyError } from './chat/task-contexts'
 import { TaskContextError } from './chat/task-errors'
 import { useCheckInStore } from './checkin'
 import { useContextObservabilityStore } from './devtools/context-observability'
+import { useDiaryStore } from './diary'
 import { useFeatureFlagsStore } from './feature-flags'
 import { useHistorySummaryStore } from './history-summary'
 import { useInitiativeStore } from './initiative'
@@ -116,6 +117,7 @@ import { useHearingStore } from './modules/hearing'
 import { useSpeechStore } from './modules/speech'
 import { useStickersStore } from './modules/stickers'
 import { useWebSearchStore } from './modules/web-search'
+import { useMoodStore } from './mood'
 import { useMotionGenerationStore } from './motion-generation'
 import { useMotionLibraryStore } from './motion-library'
 import { useOwnerProfileStore } from './owner-profile'
@@ -332,6 +334,8 @@ export const useChatStore = defineStore('chat', () => {
   const memoryRecall = useMemoryRecallStore()
   const ownerProfile = useOwnerProfileStore()
   const missions = useMissionsStore()
+  const moods = useMoodStore()
+  const diary = useDiaryStore()
   const motionLibrary = useMotionLibraryStore()
   const motionGeneration = useMotionGenerationStore()
   const stageModel = useSettingsStageModel()
@@ -373,6 +377,7 @@ export const useChatStore = defineStore('chat', () => {
       + (!scoped && memory.enabled ? composeMemoryPrompt(memoryIndexOf(persona), { approvals: asksApprovals(sessionId), recipes: isOwnerSession(sessionId) }) : '')
       // The profile is about the owner, so only the owner's own conversations hold it. It changes only after memory work.
       + (!scoped && memory.enabled && ownerProfile.enabled && isOwnerSession(sessionId) ? composeOwnerProfilePrompt(ownerProfile.profile?.text ?? '') : '')
+      + (!scoped && isOwnerSession(sessionId) && !isTaskSession(sessionId) ? diary.promptOf(persona) : '')
       + (!scoped && drawsCards(sessionId) ? composeDrawCardPrompt(toolCards.replyCardFrequency, { askQuestions: asksQuestions(sessionId) }) : '')
       + (!scoped && asksQuestions(sessionId) ? composeAskQuestionsPrompt() : '')
       + (!scoped && isOwnerSession(sessionId) && !isTaskSession(sessionId) ? composeRecipeProposalPrompt() : '')
@@ -1736,13 +1741,17 @@ export const useChatStore = defineStore('chat', () => {
     },
     context: {
       ingest: envelope => chatContext.ingestContextMessage(envelope),
-      snapshot: () => {
+      snapshot: (sessionId) => {
         const snapshot = { ...chatContext.getContextsSnapshot() }
         // Account data belongs to this request, not the persistent context registry.
         // A signed-out request therefore cannot inherit the previous account snapshot.
         const account = createUserAccountContext(authStore)
         if (account)
           snapshot[account.contextId] = [account]
+        // A mood passes, so it belongs to this request too. A background task has none.
+        const mood = isTaskSession(sessionId) ? undefined : createMoodContext(moods.moodOf(personaOf(sessionId)))
+        if (mood)
+          snapshot[mood.contextId] = [mood]
         return snapshot
       },
     },
@@ -1806,6 +1815,8 @@ export const useChatStore = defineStore('chat', () => {
     onUserMessageAppended: ({ sessionId, message, messageText }) => {
       if (isTaskSession(sessionId))
         return
+      if (!message.sentByCard)
+        moods.feel(personaOf(sessionId), { type: 'owner-message' })
       if (isCloudSyncableMessage(message) && syncsToCloud(sessionId)) {
         void chatSession.pushMessageToCloud(sessionId, {
           id: message.id,

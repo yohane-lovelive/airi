@@ -4,7 +4,7 @@ import type { MorphController } from './morph'
 import { ref } from 'vue'
 
 import { Emotion } from '../../constants/emotions'
-import { EMOTION_MORPHS } from '../../constants/morphs'
+import { EMOTION_MORPHS, moodMorphs } from '../../constants/morphs'
 
 function lerp(start: number, end: number, t: number): number {
   return start + (end - start) * t
@@ -19,7 +19,10 @@ function clampIntensity(value: number): number {
 }
 
 /** All emotion-related morph slots, so transitions can zero the untargeted ones. */
-const EXPRESSION_SLOTS: MorphSlot[] = ['smile', 'anger', 'sad', 'surprise', 'troubled', 'serious']
+const EXPRESSION_SLOTS: MorphSlot[] = ['smile', 'anger', 'sad', 'surprise', 'troubled', 'serious', 'mouthCornersUp', 'mouthCornersDown', 'gentleBrows', 'heavyLids', 'blush']
+
+/** The mood changes the face at rest within this time, in seconds. */
+const MOOD_BLEND_SECONDS = 2
 
 /**
  * Emotion-driven facial morphs for MMD models.
@@ -40,6 +43,8 @@ export function useMMDEmote(morphs: MorphController) {
   const startWeights = new Map<MorphSlot, number>()
   const targetWeights = new Map<MorphSlot, number>()
   let resetTimeout: ReturnType<typeof setTimeout> | undefined
+  let mood = 0
+  let blendDuration = 0.3
 
   function clearResetTimeout() {
     if (resetTimeout) {
@@ -72,7 +77,8 @@ export function useMMDEmote(morphs: MorphController) {
       targetWeights.set(slot, 0)
     }
 
-    for (const influence of state.influences) {
+    blendDuration = state.blendDuration || 0.3
+    for (const influence of emotion === Emotion.Neutral ? moodMorphs(mood) : state.influences) {
       startWeights.set(influence.slot, morphs.get(influence.slot))
       targetWeights.set(influence.slot, influence.value * normalized)
     }
@@ -87,11 +93,24 @@ export function useMMDEmote(morphs: MorphController) {
     }, ms)
   }
 
+  /**
+   * Sets the mood, from -1 quiet to 1 cheerful. The neutral face shows it, and an emotion of a line hides it until the
+   * face is neutral again.
+   */
+  function setMood(value: number) {
+    if (value === mood)
+      return
+    mood = value
+    if (currentEmotion.value && currentEmotion.value !== Emotion.Neutral)
+      return
+    setEmotion(Emotion.Neutral)
+    blendDuration = MOOD_BLEND_SECONDS
+  }
+
   function update(delta: number) {
     if (!isTransitioning.value || !currentEmotion.value)
       return
 
-    const blendDuration = EMOTION_MORPHS[currentEmotion.value].blendDuration || 0.3
     transitionProgress.value += delta / blendDuration
     if (transitionProgress.value >= 1) {
       transitionProgress.value = 1
@@ -114,6 +133,7 @@ export function useMMDEmote(morphs: MorphController) {
     isTransitioning,
     setEmotion,
     setEmotionWithResetAfter,
+    setMood,
     update,
     dispose,
   }

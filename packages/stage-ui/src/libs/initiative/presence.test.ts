@@ -31,6 +31,14 @@ describe('owner presence', () => {
     expect(markAway({ awaySince: NOW - MINUTE }, NOW)).toEqual({ awaySince: NOW - MINUTE })
   })
 
+  it('keeps the owner away after a screen lock until a new input comes', () => {
+    // The last input is the key of the lock, one second before the event.
+    const locked = markAway({}, NOW)
+
+    expect(observePresence(locked, 6_000, NOW + 5_000)).toEqual({ presence: locked })
+    expect(observePresence(locked, 1_000, NOW + 5 * MINUTE)).toEqual({ presence: {}, returnedAfterMs: 5 * MINUTE - 1_000 })
+  })
+
   it('greets in a new conversation or after a long quiet time only', () => {
     expect(shouldGreet(undefined, NOW)).toBe(true)
     expect(shouldGreet(NOW - OWNER_PRESENCE_LIMITS.greetingAfterMs, NOW)).toBe(true)

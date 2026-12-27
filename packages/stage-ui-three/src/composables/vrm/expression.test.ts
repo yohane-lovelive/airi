@@ -246,4 +246,28 @@ describe('useVRMEmote', () => {
     emote.update(0.016)
     expect(vrm.expressionManager?.setValue).not.toHaveBeenCalled()
   })
+
+  it('shows the mood on the neutral face, and lets the eyes blink', () => {
+    const vrm = createMockVRMCore()
+    const emote = useVRMEmote(vrm)
+
+    emote.setMood(0.5)
+    emote.update(1)
+    expect(emote.isEmoteActive.value).toBe(false)
+    emote.update(1.1)
+    expect(vrm.expressionManager!.getValue('relaxed')).toBeCloseTo(0.2)
+
+    emote.setEmotion('angry')
+    emote.update(1)
+    expect(vrm.expressionManager!.getValue('relaxed')).toBe(0)
+    // A new mood waits for the end of the emotion.
+    emote.setMood(1)
+    emote.update(1)
+    expect(vrm.expressionManager!.getValue('angry')).toBeCloseTo(0.7)
+
+    emote.setEmotion('neutral')
+    emote.update(1)
+    expect(vrm.expressionManager!.getValue('angry')).toBe(0)
+    expect(vrm.expressionManager!.getValue('relaxed')).toBeCloseTo(0.4)
+  })
 })

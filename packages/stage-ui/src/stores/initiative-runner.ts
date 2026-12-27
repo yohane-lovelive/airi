@@ -54,6 +54,7 @@ import { useChatStore } from './chat'
 import { useChatSessionStore } from './chat/session-store'
 import { useDecisionModelStore } from './decision-model'
 import { useDeviceFloorStore } from './device-floor'
+import { useDiaryStore } from './diary'
 import { useInitiativeStore } from './initiative'
 import { useInitiativeInspectorStore } from './initiative-inspector'
 import { useIntentionsStore } from './intentions'
@@ -62,6 +63,7 @@ import { useMemoryRecallStore } from './memory-recall'
 import { useMemorySyncStore } from './memory-sync'
 import { useMissionsStore } from './missions'
 import { useWebSearchStore } from './modules/web-search'
+import { useMoodStore } from './mood'
 import { useOwnerTypingStore } from './owner-typing'
 import { usePerceptionStore } from './perception'
 import { usePerceptionRunnerStore } from './perception-runner'
@@ -163,6 +165,8 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
   // Topic labels and seeds compare by meaning while the memory sync is active, and by character pairs otherwise.
   const topicVectors = new TopicVectors({ embed: (texts, signal) => memoryRecall.embedTexts(texts, signal) })
   const missions = useMissionsStore()
+  const moods = useMoodStore()
+  const diary = useDiaryStore()
   const perception = usePerceptionStore()
   const perceptionRunner = usePerceptionRunnerStore()
   const timeline = useTimelineStore()
@@ -198,6 +202,8 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
   /** Whether the owner is away now. The leader reads the presence source to keep it. */
   const presence = shallowRef<OwnerPresence>({})
   let lastPresenceReadAt = 0
+  /** When they last watched a video together. The owner gives no input then, and is there. */
+  let watchedAt = 0
   /** Whether this runner checked the greeting of this app start. It greets once at most. */
   let greetingChecked = false
   /** A greeting or a welcome back that waits for the gates. */
@@ -239,13 +245,15 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
 
   /**
    * The options at `now`. The owner's temporary changes and the foreground missions end on their own, so each call
-   * reads them again. Commentary paces itself by the screen activity. Screen talk keeps the pace of small talk.
+   * reads them again. Commentary paces itself by the screen activity. Screen talk keeps the pace of small talk, and a
+   * video together goes slower.
    */
   function optionsAt(now: number) {
     const commentary = commentaryAt(now)
     return resolveInitiativeOptions(initiative.settingsAt(now, {
       smallTalk: Boolean(smallTalkAt(now) || screenTalkAt(now)),
       solo: Boolean(smallTalkAt(now)?.values.solo),
+      video: Boolean(screenTalkAt(now)?.values.video),
       ...(commentary ? { commentaryActivity: perceptionRunner.activity() } : {}),
     }))
   }
@@ -257,6 +265,7 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       // A cast read counts from its start, before the chat store knows its request.
       turnRunning: chat.sending || chat.activeTurns.length > 0 || Boolean(running),
       intentions: intentions.openAt(now).length,
+      mood: moods.moodOf(chat.personaOf(activeSessionId.value), new Date(now)).feeling,
       // Without a frame, a commentary makes up what it cannot see. So an empty image budget counts like a hidden window.
       commentaryBlind: Boolean(commentaryAt(now)) && (!perceptionRunner.targetInView() || perception.budgetAt(now, true).remaining <= 0),
     }
@@ -292,7 +301,8 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
     const recentTopics = lines.map(topicOf)
     const indexSeeds = memory.enabled ? memoryTopicSeeds(memory.entries, persona, memorySync.active ? MEMORY_INDEX_LIMIT_WITH_RECALL : MEMORY_INDEX_LIMIT) : []
     const calendarSeeds = calendarTopicSeeds(time.localDay)
-    await topicVectors.prepare([...recentTopics, ...indexSeeds.map(seed => seed.text), ...calendarSeeds.map(seed => seed.text)])
+    const diarySeeds = diary.recentOf(persona, time.now).flatMap(entry => entry.topic ? [{ text: entry.topic, source: 'diary' as const }] : [])
+    await topicVectors.prepare([...recentTopics, ...[...diarySeeds, ...indexSeeds, ...calendarSeeds].map(seed => seed.text)])
     // Nobody answers solo talk, so its topics cool slower.
     const thread = currentTopicThread(lines, topicVectors.similarity, smallTalkAt(time.now)?.values.solo ? TOPIC_LIMITS.soloHeatStep : TOPIC_LIMITS.unansweredHeatStep)
     const recalled = memory.enabled && thread && !thread.cold ? await memoryRecall.recall(thread.topic, persona) : undefined
@@ -304,7 +314,7 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
         seedOfferedAt.delete(text)
     }
     const seeds = pickTopicSeeds({
-      seeds: [...recalledSeeds, ...indexSeeds, ...calendarSeeds],
+      seeds: [...recalledSeeds, ...diarySeeds, ...indexSeeds, ...calendarSeeds],
       recentTopics,
       resting: [...seedOfferedAt.keys()],
       random: Math.random,
@@ -377,21 +387,24 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
     const facts = initiativeConversationFacts(chatSession.getSessionMessages(sessionId))
     // A greeting and a welcome back have their own reason. Topic ideas would pull them away from it.
     const rhythm = decision.trigger === 'greeting' || decision.trigger === 'welcome-back'
-    const topics = rhythm ? undefined : await topicsOf(sessionId, time)
     const smallTalk = rhythm ? undefined : smallTalkAt(time.now)
     const screenTalk = rhythm ? undefined : screenTalkAt(time.now)
+    // A video is the topic while they watch it together.
+    const video = Boolean(screenTalk?.values.video)
+    const topics = rhythm || video ? undefined : await topicsOf(sessionId, time)
     lastSeeds = topics?.seeds ?? []
     // Solo talk is not about the screen, so it spends no images and stays fast.
     const solo = Boolean(smallTalk?.values.solo)
     const screen = rhythm || solo ? undefined : await screenOf(time.now)
     const screenTimeline = screen ? await timeline.load(sessionId).catch(() => timeline.timelineOf(sessionId)) : undefined
-    const recallMemory = decision.speechType === 'recall'
+    const speechType = video ? undefined : decision.speechType
+    const recallMemory = speechType === 'recall'
       ? await recallMemoryOf(sessionId, topics?.thread?.topic ?? screenTimeline?.scene?.text ?? facts.recentLines.at(-1), time.now)
       : undefined
     lastRecalledMemory = recallMemory?.id
     const mode = state.value?.mode ?? 'idle'
-    // A greeting is a few words. Other lines draw a length, so small talk and calm commentary can talk longer.
-    const lineLength = rhythm
+    // A greeting is a few words, and so is a line beside a video. Other lines draw a length, so small talk and calm commentary can talk longer.
+    const lineLength = rhythm || video
       ? 'short'
       : drawLineLength({
           mode,
@@ -404,7 +417,7 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       mode,
       lineLength,
       trigger: decision.trigger,
-      ...(decision.speechType ? { speechType: decision.speechType } : {}),
+      ...(speechType ? { speechType } : {}),
       now: time.now,
       localMinutes: time.localMinutes,
       ...facts,
@@ -412,9 +425,9 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       ...(awayMs !== undefined ? { awayMs } : {}),
       ...(smallTalk ? { smallTalkEndsAt: smallTalk.values.endsAt } : {}),
       ...(solo ? { solo } : {}),
-      ...(screenTalk ? { screenTalk: { app: screenTalk.values.app, endsAt: screenTalk.values.endsAt } } : {}),
+      ...(screenTalk ? { screenTalk: { app: screenTalk.values.app, endsAt: screenTalk.values.endsAt, video } } : {}),
       // A turn with images of the screen cannot search, except in a screen talk. See `webSearchRefusalOf`.
-      ...(!rhythm && (!screen || screenTalk) && webSearch.configured && webSearch.autonomousSearchesLeft(time.now) > 0 ? { canSearch: true } : {}),
+      ...(!rhythm && !video && (!screen || screenTalk) && webSearch.configured && webSearch.autonomousSearchesLeft(time.now) > 0 ? { canSearch: true } : {}),
       ...(screen ? { screen: screen.context } : {}),
       ...(screenTimeline ? { timeline: screenTimeline } : {}),
       // The owner's player names come from the memories, so the model can tell which character on the screen is the owner's.
@@ -448,9 +461,9 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       if (recallMemory)
         recalledMemoryAt.set(recallMemory.id, time.now)
     }
-    if (outcome === 'spoke' && decision.speechType) {
+    if (outcome === 'spoke' && speechType) {
       const day = initiativeTimeFrom(new Date()).localDay
-      spokenTypes = { day, types: [...(spokenTypes.day === day ? spokenTypes.types : []), decision.speechType] }
+      spokenTypes = { day, types: [...(spokenTypes.day === day ? spokenTypes.types : []), speechType] }
     }
     // The `NEXT` marker of the reply tells whether the character goes on, waits for the owner, or closed the topic.
     const next = outcome === 'spoke' ? chatSession.getSessionMessages(sessionId).findLast(message => message.role === 'assistant')?.next : undefined
@@ -604,7 +617,9 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
     lastPresenceReadAt = now
     void presenceSource.idleMs().then((idleMs) => {
       const readAt = Date.now()
-      const { presence: next, returnedAfterMs } = observePresence(presence.value, idleMs, readAt)
+      if (screenTalkAt(readAt)?.values.video)
+        watchedAt = readAt
+      const { presence: next, returnedAfterMs } = observePresence(presence.value, Math.min(idleMs, readAt - watchedAt), readAt)
       presence.value = next
       const recentRhythm = lastRhythm.value && readAt - lastRhythm.value.at < OWNER_PRESENCE_LIMITS.rhythmGapMs
       if (returnedAfterMs !== undefined && returnedAfterMs >= OWNER_PRESENCE_LIMITS.welcomeBackAfterMs && initiative.welcomeBackEnabled && !recentRhythm && !pendingRhythm)

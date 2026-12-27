@@ -164,7 +164,7 @@ export function currentTopicThread(lines: readonly TopicLine[], similarity: Topi
 }
 
 /** Where a seed comes from. */
-export type TopicSeedSource = 'memory' | 'calendar'
+export type TopicSeedSource = 'memory' | 'calendar' | 'diary'
 
 /** Something that the character can talk about. */
 export interface TopicSeed {

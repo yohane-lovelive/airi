@@ -33,7 +33,7 @@ import type { VrmLifecycleReason } from '../../trace'
 import type { ManagedVrmInstance } from './vrm-instance-cache'
 
 import { VRMUtils } from '@pixiv/three-vrm'
-import { BodyPoseApplier, ProceduralBodyMotion, SpeechLevelMeter } from '@proj-airi/stage-shared/body-motion'
+import { addBodyRotations, BodyBearing, BodyPoseApplier, ProceduralBodyMotion, SpeechLevelMeter } from '@proj-airi/stage-shared/body-motion'
 import { useLoop, useTresContext } from '@tresjs/core'
 import { until } from '@vueuse/core'
 import {
@@ -79,6 +79,7 @@ import {
 } from '../../composables/vrm/animation'
 import { loadVrm } from '../../composables/vrm/core'
 import { useVRMEmote } from '../../composables/vrm/expression'
+import { createVrmGestureExtras } from '../../composables/vrm/gesture-extras'
 import { existingVrmGestureLayer, playVrmGesture, vrmGestureLayer } from '../../composables/vrm/gesture-layer'
 import { createVrmInteractionColliders } from '../../composables/vrm/interaction'
 import { resolveInternalVrmHooks } from '../../composables/vrm/internal-hooks'
@@ -141,6 +142,8 @@ const props = withDefaults(defineProps<{
   bodyMotion?: boolean
   /** A model turn is running, so the gaze moves away. */
   thinking?: boolean
+  /** -1 quiet to 1 cheerful. The face at rest and the posture show it. */
+  mood?: number
   eyeHeight: number
   screenBoundingBox: () => { top: number, left: number, width: number, height: number }
   cameraPosition: Vec3
@@ -150,6 +153,7 @@ const props = withDefaults(defineProps<{
   paused: false,
   bodyMotion: false,
   thinking: false,
+  mood: 0,
 })
 /*
   * Emits:
@@ -231,9 +235,14 @@ const vrmLipSync = useVRMLipSync(audioContext, connectSpeech, toRef(props, 'spee
 
 // Body motion. The applier belongs to the current model, and the meter to the current audio context.
 const bodyMotion = new ProceduralBodyMotion()
+const bodyBearing = new BodyBearing()
 let bodyPose: BodyPoseApplier | undefined
+/** The face and the held things of the gestures of the current model. */
+let gestureExtras: ReturnType<typeof createVrmGestureExtras> | undefined
 let speechLevel: SpeechLevelMeter | undefined
 const gazeHead = new Vector3()
+/** How far the eyes look down at a thing in the hands, in radians. */
+const GAZE_DOWN_PITCH = 0.25
 const gazeTarget = new Vector3()
 watch(audioContext, (context, _, onCleanup) => {
   if (!context)
@@ -247,6 +256,8 @@ watch(audioContext, (context, _, onCleanup) => {
   })
 }, { immediate: true })
 watch([connectSpeech, audioContext], ([connect]) => speechLevel?.listen(connect), { immediate: true })
+
+watch(() => props.mood, mood => vrmEmote.value?.setMood(mood))
 
 /** A VRM 0.x model faces -Z, and a VRM 1.0 model faces +Z. */
 function facingOf(activeVrm: VRM): 1 | -1 {
@@ -402,6 +413,7 @@ function applyManagedVrmInstance(instance: ManagedVrmInstance) {
   vrmEmote.value = instance.emote
   interactionColliders.value = instance.interactionColliders
   bodyPose = createBodyPose(instance.vrm)
+  gestureExtras = scene.value ? createVrmGestureExtras(scene.value, instance.vrm) : undefined
 }
 
 function destroyManagedVrmInstance(instance?: ManagedVrmInstance) {
@@ -545,21 +557,26 @@ function bindManagedVrmInstanceRenderLoop() {
         runVrmFrameRuntimeHook(activeVrm, delta)
     })
     // The procedural layer moves the normalized bones, so it runs before the humanoid copies them to the model.
+    const gestureProgress = vrmAnimationMixer.value && existingVrmGestureLayer(vrmAnimationMixer.value)?.progress
+    const gestureGaze = gestureExtras?.gaze
+    const gestureGazeWeight = gestureGaze ? gestureProgress?.weight ?? 0 : 0
+    const gestureGazePitch = gestureGaze === 'down' ? GAZE_DOWN_PITCH : 0
     const bodyMotionPose = activeVrm && props.bodyMotion
-      ? bodyMotion.update(delta, { gaze: gazeOf(activeVrm), thinking: props.thinking, speechLevel: speechLevel?.read() ?? 0 })
+      ? bodyMotion.update(delta, { gaze: gestureGazeWeight ? { yaw: 0, pitch: gestureGazePitch } : gazeOf(activeVrm), thinking: props.thinking, speechLevel: speechLevel?.read() ?? 0 })
       : undefined
-    if (bodyMotionPose)
-      bodyPose?.apply(bodyMotionPose.bones)
+    const bearing = bodyBearing.update(delta, props.mood)
+    bodyPose?.apply(bodyMotionPose ? addBodyRotations(bodyMotionPose.bones, bearing) : bearing)
     const humanoidMs = measureFrameStep(tracingEnabled, () => {
       activeVrm?.humanoid.update()
     })
     const lookAtMs = measureFrameStep(tracingEnabled, () => {
       activeVrm?.lookAt?.update?.(delta)
       // The eyes look away while the model thinks. Yaw and pitch of `lookAt` are degrees, and a positive pitch looks up.
-      if (activeVrm?.lookAt && bodyMotionPose && (bodyMotionPose.eyes.yaw || bodyMotionPose.eyes.pitch)) {
+      // A gesture with its own gaze takes them from the pointer.
+      if (activeVrm?.lookAt && (gestureGazeWeight || bodyMotionPose?.eyes.yaw || bodyMotionPose?.eyes.pitch)) {
         activeVrm.lookAt.applier.applyYawPitch(
-          activeVrm.lookAt.yaw + MathUtils.radToDeg(bodyMotionPose.eyes.yaw),
-          activeVrm.lookAt.pitch - MathUtils.radToDeg(bodyMotionPose.eyes.pitch),
+          (1 - gestureGazeWeight) * activeVrm.lookAt.yaw + MathUtils.radToDeg(bodyMotionPose?.eyes.yaw ?? 0),
+          (1 - gestureGazeWeight) * activeVrm.lookAt.pitch - MathUtils.radToDeg(gestureGazeWeight * gestureGazePitch + (bodyMotionPose?.eyes.pitch ?? 0)),
         )
       }
     })
@@ -588,6 +605,8 @@ function bindManagedVrmInstanceRenderLoop() {
       // the reset timeout stay in sync during long utterances.
       vrmEmote.value?.update(delta, { skipVisemes: isLipSyncActive })
     })
+    // After the blink, the lip sync, and the emotion, which own the same morphs while no gesture moves them.
+    gestureExtras?.update(gestureProgress)
     const expressionMs = measureFrameStep(tracingEnabled, () => {
       activeVrm?.expressionManager?.update()
     })
@@ -669,6 +688,8 @@ function componentCleanUp(
   // A stashed instance can come back, so its bones must not keep the offsets of the last frame.
   bodyPose?.undo()
   bodyPose = undefined
+  gestureExtras?.dispose()
+  gestureExtras = undefined
 
   if (activeInstance)
     detachVrmGroup(activeInstance.group)
@@ -924,6 +945,7 @@ async function loadModel() {
     vrmGestureLayer(_vrm, nextVrmAnimationMixer).setIdle(clip, 0)
 
     nextVrmEmote = useVRMEmote(_vrm)
+    nextVrmEmote.setMood(props.mood)
 
     /*
       * Shader setting
@@ -1194,8 +1216,18 @@ defineExpose({
   async playGesture(source: GestureClipSource, options?: VrmGestureOptions) {
     const activeVrm = vrm.value
     const mixer = vrmAnimationMixer.value
-    return !!activeVrm && !!mixer && await playVrmGesture(activeVrm, mixer, source, options)
+    if (!activeVrm || !mixer || !await playVrmGesture(activeVrm, mixer, source, options))
+      return false
+    gestureExtras?.play(source.kind === 'keys' ? source.gesture : undefined)
+    return true
   },
+  /** Fades the gesture out that plays now, and gives its parts of the body back to the idle. */
+  stopGesture() {
+    if (vrmAnimationMixer.value)
+      existingVrmGestureLayer(vrmAnimationMixer.value)?.stopGesture()
+  },
+  /** Tells that a beat of music sounds now. The body sways when the beats keep time. */
+  musicBeat: () => bodyBearing.beat(),
   // NOTICE: This runtime frame hook is intentionally separate from internal VRM model hooks.
   // External callers use it for live pose/tracking input; internal hooks remain reserved for
   // stage-ui-three's own model/material lifecycle extensions.
