@@ -1975,6 +1975,42 @@ pages:
         airi-awkward: Awkward
         airi-agree: 'Yes'
         airi-disagree: No thanks
+    hermes-agent:
+      title: Hermes agent
+      description: Let AIRI give work on this PC to hermes
+      enable: Give work to hermes
+      enable-description: When you ask for work in the chat, AIRI hands it to hermes and tells you the result. You can chat on during the work.
+      safety: Only your own messages can start work. When hermes asks for your permission, a card in the chat shows the action. The settings of hermes decide which actions ask. To see a card for every dangerous action, set approvals.mode to manual in hermes. Each task uses the model that you set in hermes.
+      base-url:
+        label: Address
+        description: The address of the hermes API. It must be on this PC.
+      key:
+        label: Key
+        placeholder: Paste the API_SERVER_KEY of hermes
+        description: In the .env file of hermes, set API_SERVER_ENABLED=true and an API_SERVER_KEY of 16 characters or more. Then start the hermes gateway again.
+        saved: A key is stored on this PC. Leave the field empty to keep it.
+      actions:
+        save: Save
+        test: Save and test
+      status:
+        saved: Saved.
+        testing: Testing the connection…
+        reachable: Connected. hermes takes tasks.
+        failed: 'That did not work. {message}'
+      tasks:
+        title: Tasks
+        empty: No tasks yet. Ask AIRI in the chat, for example to sort a folder.
+        report: Report
+        stop: Stop
+        stop-failed: 'Could not stop the task. {message}'
+        status:
+          running: Running
+          approval: Waits for your permission
+          question: Waits for your answer
+          finished: Finished
+          failed: Failed
+          stopped: Stopped
+          lost: Outcome unknown
     home-assistant:
       title: Home Assistant
       description: Let AIRI read and control your Home Assistant devices.

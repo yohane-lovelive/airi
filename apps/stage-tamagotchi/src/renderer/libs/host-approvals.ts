@@ -78,7 +78,7 @@ export class HostApprovals {
        */
       rootMargin: Readonly<Ref<string>>
     },
-    private readonly onDecided?: (lane: 'terminal' | 'computer_use', approved: boolean) => void,
+    private readonly onDecided?: (view: TerminalApprovalView, approved: boolean) => void,
   ) {
     this.unplaced = computed(() => {
       const waiting = [...this.approvals.values()].filter(approval => !approval.settled)
@@ -131,7 +131,7 @@ export class HostApprovals {
     void this.cards.open(view).then(async (approved) => {
       this.markSettled(view.actionId)
       if (approved !== undefined && !this.settledByMain.has(view.actionId)) {
-        this.onDecided?.(view.kind === 'terminal' ? 'terminal' : 'computer_use', approved)
+        this.onDecided?.(view, approved)
         await this.channel.decide({ actionId: view.actionId, approved }).catch(error => console.warn('Failed to send an approval decision:', errorMessageFrom(error)))
       }
     })

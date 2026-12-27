@@ -145,6 +145,9 @@ docs:
     approval-card-field-action: Action
     computer-use-confirm: Run this desktop action?
     computer-use-allow: Allow
+    hermes-agent-confirm: Let hermes do this?
+    hermes-agent-allow: Allow once
+    hermes-agent-task: Task
     approval-error: Could not change approval.
     approval-session-unavailable: Select or start a chat before changing approval.
     approval-command-auto-unavailable: No terminal workspace is available. Start the AIRI terminal and select a workspace, then try again.

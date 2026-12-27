@@ -40,6 +40,7 @@ import {
   i18nGetLocale,
   i18nSetLocale,
 } from '../shared/eventa'
+import { hermesAgentGetConfig } from '../shared/eventa/hermes-agent'
 import { homeAssistantGetConfig } from '../shared/eventa/home-assistant'
 import { electronPluginUpdateCapability, pluginProtocolListProviders, pluginProtocolListProvidersEventName } from '../shared/eventa/plugin/capabilities'
 import { electronPluginListXsaiTools } from '../shared/eventa/plugin/tools'
@@ -203,6 +204,7 @@ async function renderStage(routePath: string, search: string) {
   }))
   defineInvokeHandler(bridge.main, electronMcpListTools, () => [])
   defineInvokeHandler(bridge.main, electronMcpGetRuntimeStatus, () => ({ path: 'fixture', servers: [], updatedAt: 0 }))
+  defineInvokeHandler(bridge.main, hermesAgentGetConfig, () => ({ baseUrl: '', hasKey: false, keyPreview: '' }))
   defineInvokeHandler(bridge.main, homeAssistantGetConfig, () => ({ baseUrl: '', hasToken: false, tokenPreview: '' }))
   defineInvokeHandler(bridge.main, electronPluginListXsaiTools, () => ({ prompts: [], tools: [] }))
 

@@ -99,11 +99,25 @@ const confirmationApprovalViewSchema = v.strictObject({
   serverName: v.optional(v.string()),
   toolName: v.optional(v.string()),
 })
+const hermesApprovalViewSchema = v.strictObject({
+  kind: v.literal('hermes-agent'),
+  actionId: v.string(),
+  /** The task that the action belongs to, in the words that hermes got. */
+  request: v.string(),
+  /** What hermes wants to run. hermes hides the secrets in it. */
+  command: v.string(),
+  /** Why hermes asks, for example the danger that it found. */
+  description: v.string(),
+  sessionId: v.string(),
+  turnId: v.optional(v.string()),
+  toolCallId: v.optional(v.string()),
+})
 
-export const terminalApprovalViewSchema = v.union([terminalCommandApprovalViewSchema, confirmationApprovalViewSchema])
+export const terminalApprovalViewSchema = v.union([terminalCommandApprovalViewSchema, confirmationApprovalViewSchema, hermesApprovalViewSchema])
 /** One action that waits for the owner. The chat shows it as an approval card under its tool call. */
 export type TerminalApprovalView = v.InferOutput<typeof terminalApprovalViewSchema>
 export type ConfirmationApprovalView = v.InferOutput<typeof confirmationApprovalViewSchema>
+export type HermesApprovalView = v.InferOutput<typeof hermesApprovalViewSchema>
 /** How an action that waited for the owner ended. `closed` means that it ended before a decision, for example on expiry. */
 export type HostApprovalOutcome = 'approved' | 'rejected' | 'closed'
 

@@ -32,6 +32,7 @@ import { useDiscordStore } from '../stores/modules/discord'
 import { useFactorioStore } from '../stores/modules/gaming-factorio'
 import { useMinecraftStore } from '../stores/modules/gaming-minecraft'
 import { useHearingStore } from '../stores/modules/hearing'
+import { useHermesAgentStore } from '../stores/modules/hermes-agent'
 import { useHomeAssistantStore } from '../stores/modules/home-assistant'
 import { usePhotonStore } from '../stores/modules/photon'
 import { useSpeechStore } from '../stores/modules/speech'
@@ -118,6 +119,7 @@ export function useDataMaintenance() {
   const screenAmbientLightSettingsStore = useSettingsScreenAmbientLight()
   const threeStore = useModelStore()
   const hearingStore = useHearingStore()
+  const hermesAgentStore = useHermesAgentStore()
   const homeAssistantStore = useHomeAssistantStore()
   const speechStore = useSpeechStore()
   const consciousnessStore = useConsciousnessStore()
@@ -161,6 +163,7 @@ export function useDataMaintenance() {
     // leader RPCs leave the other modules free to finish their cleanup.
     const results = await Promise.allSettled([
       () => hearingStore.resetState(),
+      () => hermesAgentStore.resetState(),
       () => homeAssistantStore.resetState(),
       () => speechStore.resetState(),
       () => consciousnessStore.resetState(),

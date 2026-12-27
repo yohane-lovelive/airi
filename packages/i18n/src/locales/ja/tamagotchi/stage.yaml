@@ -58,6 +58,11 @@ docs:
   composer:
     show: メッセージ入力欄を表示
     hide: メッセージ入力欄を非表示
+  computer-tools:
+    approval-card-command-reject: 拒否
+    hermes-agent-confirm: hermes にこの操作を許可しますか？
+    hermes-agent-allow: 今回だけ許可
+    hermes-agent-task: 作業
   danmaku-feed:
     title: メッセージの表示時間
     hide-read: 既読メッセージを非表示

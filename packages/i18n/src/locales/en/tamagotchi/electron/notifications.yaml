@@ -1,3 +1,4 @@
 approval:
   command: A command is waiting for approval.
   computer-use: A desktop action is waiting for approval.
+  hermes-agent: An action of hermes is waiting for approval.

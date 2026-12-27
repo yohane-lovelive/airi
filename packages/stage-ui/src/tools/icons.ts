@@ -31,6 +31,8 @@ export const TOOL_ICONS = {
   search: 'i-tabler:search',
   /** The gestures of the motion library on a VRM or MMD model. */
   motion: 'i-tabler:run',
+  /** The tasks that hermes does on this PC. */
+  hermesAgent: 'i-tabler:robot',
   /** Every tool that an MCP server provides. */
   mcp: 'i-tabler:server',
   /** Every tool of the skills feature that has no kind of its own. */

@@ -56,7 +56,11 @@ export function setupHostApprovals(params: {
     const { t } = params.i18n
     // A command can hold a secret, and a notification can show on a locked screen, so it names only the kind of action.
     // It stays until the action stops waiting. Electron applies `timeoutType` on Linux and Windows only.
-    const title = view.kind === 'terminal' ? t('tamagotchi.electron.notifications.approval.command') : t('tamagotchi.electron.notifications.approval.computer-use')
+    const title = {
+      'terminal': () => t('tamagotchi.electron.notifications.approval.command'),
+      'confirmation': () => t('tamagotchi.electron.notifications.approval.computer-use'),
+      'hermes-agent': () => t('tamagotchi.electron.notifications.approval.hermes-agent'),
+    }[view.kind]()
     return showNotification({ title, timeoutType: 'never' }, () => {
       if (!waiting.has(view.actionId))
         return

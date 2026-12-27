@@ -55,6 +55,7 @@ import { PendingActionManager } from './services/airi/computer-use/action-manage
 import { setupHostApprovals } from './services/airi/computer-use/host-approvals'
 import { setupChatRequests } from './services/airi/computer-use/requests'
 import { setupGodotStageManager } from './services/airi/godot-stage'
+import { setupHermesAgent } from './services/airi/hermes-agent'
 import { setupHomeAssistant } from './services/airi/home-assistant'
 import { setupBuiltInServer } from './services/airi/http-server'
 import { IOTraceHub } from './services/airi/io-trace-hub'
@@ -375,6 +376,17 @@ app.whenReady().then(async () => {
       isChatWindow: window => chatWindowManager?.owns(window) === true,
       openChat: () => chatWindowManager?.open(),
     }),
+  })
+  injeca.provide('services:hermes-agent', {
+    dependsOn: { hostApprovals },
+    build: ({ dependsOn, on }) => {
+      const { context } = createContext(ipcMain)
+      const hermesAgent = setupHermesAgent(context, {
+        getRuntime: () => userFacingMainWindow?.webContents,
+        askOwner: (view, signal) => dependsOn.hostApprovals.ask(view, { signal }),
+      })
+      on('stop', () => hermesAgent.dispose())
+    },
   })
   const approvalDispatch: { presentComputerUse?: (request: ComputerUseApprovalRequest, signal?: AbortSignal) => Promise<boolean> } = {}
   const computerUse = injeca.provide('services:computer-use', {

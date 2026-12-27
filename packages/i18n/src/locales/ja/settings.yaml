@@ -1366,6 +1366,42 @@ pages:
         airi-awkward: 気まずい
         airi-agree: 'はい'
         airi-disagree: 遠慮します
+    hermes-agent:
+      title: Hermes エージェント
+      description: PC での作業を、AIRI から hermes に任せます
+      enable: hermes に作業を任せる
+      enable-description: チャットで作業を頼むと、AIRI が hermes に渡し、終わったら結果を伝えます。作業中も会話できます。
+      safety: 作業を始められるのは、あなた自身のメッセージだけです。hermes が許可を求めた操作は、チャットのカードに出ます。どの操作で許可を求めるかは、hermes の設定で決まります。危険な操作を毎回カードで確認したいときは、hermes の approvals.mode を manual にしてください。作業のたびに、hermes で設定した AI を使います。
+      base-url:
+        label: アドレス
+        description: hermes の API のアドレスです。この PC の中のアドレスだけ使えます。
+      key:
+        label: キー
+        placeholder: hermes の API_SERVER_KEY を貼り付け
+        description: hermes の .env ファイルに API_SERVER_ENABLED=true と、16 文字以上の API_SERVER_KEY を書き、hermes のゲートウェイを起動し直してください。
+        saved: キーはこの PC に保存済みです。変えないときは空欄のままにしてください。
+      actions:
+        save: 保存
+        test: 保存してテスト
+      status:
+        saved: 保存しました。
+        testing: 接続を確認しています…
+        reachable: 接続できました。hermes に作業を任せられます。
+        failed: 'うまくいきませんでした。{message}'
+      tasks:
+        title: 作業
+        empty: まだ作業はありません。チャットで「フォルダを整理して」などと AIRI に頼んでください。
+        report: 報告
+        stop: 中止
+        stop-failed: '作業を中止できませんでした。{message}'
+        status:
+          running: 作業中
+          approval: 許可を待っています
+          question: 回答を待っています
+          finished: 完了
+          failed: 失敗
+          stopped: 中止
+          lost: 結果は不明
     home-assistant:
       description: AIRI が Home Assistant のデバイスを読み取り、操作できるようにします。
       enable: Home Assistant を有効にする

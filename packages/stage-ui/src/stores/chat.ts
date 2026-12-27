@@ -1883,10 +1883,22 @@ export const useChatStore = defineStore('chat', () => {
     purpose: UsagePurpose
     /** A notice brought images of the screen to this turn. */
     readsScreen?: boolean
+    /** Another app sent the message over the server channel, so the owner did not write it here. */
+    sentByApp?: boolean
     abort: AbortController
     request: ReturnType<typeof runtime.submit>
     taskScoped: boolean
   }>()
+
+  /**
+   * Whether a running turn answers what the owner asked for in their own conversation, so a tool can start work on the
+   * PC for it. A notice, a scene, a background task, a card, and a message that another app sent do not count.
+   */
+  function answersOwnerRequest(sessionId: string, turnId: string) {
+    return isOwnerSession(sessionId) && !isTaskSession(sessionId) && answersOwnerMessage(sessionId, turnId)
+      && !cardOfTurn(sessionId, turnId) && !requests.get(JSON.stringify([sessionId, turnId]))?.sentByApp
+  }
+
   // One Retry owns the cut and its rollback until the new user message is stored.
   const retryHistoryWrites = new Map<string, { key: string, released: Promise<void>, abort: AbortController }>()
 
@@ -1932,11 +1944,12 @@ export const useChatStore = defineStore('chat', () => {
     abort: AbortController,
     prepare: () => Promise<ChatOrchestratorSendOptions>,
     /** `purpose` and `readsScreen` go to the model calls of the turn. See the fields of `requests`. */
-    { signal = abort.signal, task, purpose, readsScreen }: {
+    { signal = abort.signal, task, purpose, readsScreen, sentByApp }: {
       signal?: AbortSignal
       task?: ReturnType<typeof taskContext.capture>
       purpose: UsagePurpose
       readsScreen?: boolean
+      sentByApp?: boolean
     },
   ): ReturnType<typeof runtime.submit> {
     const retryWrite = retryHistoryWrites.get(sessionId)
@@ -1962,7 +1975,7 @@ export const useChatStore = defineStore('chat', () => {
       accepted: prepared.then(value => value.accepted),
       done: prepared.then(value => value.done),
     }
-    requests.set(key, { sessionId, purpose, readsScreen, abort, request, taskScoped: Boolean(task) })
+    requests.set(key, { sessionId, purpose, readsScreen, sentByApp, abort, request, taskScoped: Boolean(task) })
     void request.accepted.catch(() => {})
     void request.done.finally(() => {
       signal.removeEventListener('abort', release)
@@ -2443,7 +2456,7 @@ export const useChatStore = defineStore('chat', () => {
         invoked = keywordRecipesFor(payload, cardSend)
       }
       return prepareSend({ ...payload, messageId }, abort.signal, voice, { ...cardSend, skills: invokedSkillsOf(invoked) }, invoked, Boolean(task))
-    }, { task, purpose: usagePurposeOf(payload.sessionId, extra.notice), readsScreen: noticeReadsScreen(payload, extra) })
+    }, { task, purpose: usagePurposeOf(payload.sessionId, extra.notice), readsScreen: noticeReadsScreen(payload, extra), sentByApp: Boolean(payload.input) })
     // A background recipe starts once the owner's message is stored, so its task never runs for a refused send.
     void request.accepted.then(() => {
       // The stored message names the card that wrote it, whichever way the send came: a press of the card, or a retry.
@@ -2843,6 +2856,7 @@ export const useChatStore = defineStore('chat', () => {
     dismissBackgroundTask,
     notifyConversation,
     deliverNotice,
+    answersOwnerRequest,
     submit,
     settleAudioTranscript,
     cancelTurn,

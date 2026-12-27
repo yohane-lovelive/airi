@@ -1,5 +1,6 @@
 import type { BeatSyncDetectorState } from '@proj-airi/stage-shared/beat-sync'
 
+import { isStageTamagotchi } from '@proj-airi/stage-shared'
 import { getBeatSyncState, isBeatSyncSupported, listenBeatSyncStateChange } from '@proj-airi/stage-shared/beat-sync'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -17,6 +18,7 @@ import { useDiscordStore } from '../stores/modules/discord'
 import { useFactorioStore } from '../stores/modules/gaming-factorio'
 import { useMinecraftStore } from '../stores/modules/gaming-minecraft'
 import { useHearingStore } from '../stores/modules/hearing'
+import { useHermesAgentStore } from '../stores/modules/hermes-agent'
 import { useHomeAssistantStore } from '../stores/modules/home-assistant'
 import { usePhotonStore } from '../stores/modules/photon'
 import { useSpeechStore } from '../stores/modules/speech'
@@ -52,6 +54,7 @@ export function useModulesList() {
   const webSearchStore = useWebSearchStore()
   const minecraftStore = useMinecraftStore()
   const factorioStore = useFactorioStore()
+  const hermesAgentStore = useHermesAgentStore()
   const homeAssistantStore = useHomeAssistantStore()
   const artistryStore = useArtistryStore()
   const mcpStore = useMcpStore()
@@ -248,6 +251,18 @@ export function useModulesList() {
       configured: mcpStore.connected,
       category: 'essential',
     },
+    // Only the desktop app can reach hermes, which runs on the same PC.
+    ...(isStageTamagotchi()
+      ? [{
+          id: 'hermes-agent',
+          name: t('settings.pages.modules.hermes-agent.title'),
+          description: t('settings.pages.modules.hermes-agent.description'),
+          icon: 'i-solar:case-round-bold-duotone',
+          to: '/settings/modules/hermes-agent',
+          configured: hermesAgentStore.configured,
+          category: 'essential',
+        }]
+      : []),
     ...(beatSyncSupported
       ? [{
           id: 'beat-sync',

@@ -52,6 +52,31 @@ function computerUseRequest(view: Extract<TerminalApprovalView, { kind: 'confirm
   }
 }
 
+function hermesRequest(view: Extract<TerminalApprovalView, { kind: 'hermes-agent' }>): ApprovalRequest {
+  return {
+    kind: 'host-hermes-agent',
+    labels: { titleKey: 'tamagotchi.stage.chat-window.computer-tools.hermes-agent-confirm', approveKey: 'tamagotchi.stage.chat-window.computer-tools.hermes-agent-allow', rejectKey: 'tamagotchi.stage.chat-window.computer-tools.approval-card-command-reject' },
+    units: [{
+      rows: [
+        // hermes can ask about an action that is no command. Its reason then names the action.
+        { inset: true, text: view.command || view.description, ...(view.command && view.description ? { body: view.description } : {}) },
+        { fields: [{ label: { textKey: 'tamagotchi.stage.chat-window.computer-tools.hermes-agent-task' }, value: view.request }] },
+      ],
+    }],
+  }
+}
+
+function requestOf(view: TerminalApprovalView): ApprovalRequest {
+  switch (view.kind) {
+    case 'terminal':
+      return commandRequest(view)
+    case 'confirmation':
+      return computerUseRequest(view)
+    case 'hermes-agent':
+      return hermesRequest(view)
+  }
+}
+
 /** The card that each outcome of Main shows. `closed` shows that the action did not run. */
 export const OUTCOME_DECISIONS: Record<HostApprovalOutcome, ApprovalDecision | undefined> = {
   approved: { approved: true },
@@ -70,8 +95,7 @@ export class HostApprovalCards {
   /** Resolves with the decision of the owner, or none when the card closes first. */
   async open(view: TerminalApprovalView): Promise<boolean | undefined> {
     this.waiting.add(view.actionId)
-    const request = view.kind === 'terminal' ? commandRequest(view) : computerUseRequest(view)
-    const decision = await requestLocalApproval(cardIdOf(view.actionId), request)
+    const decision = await requestLocalApproval(cardIdOf(view.actionId), requestOf(view))
     this.waiting.delete(view.actionId)
     return decision?.approved
   }

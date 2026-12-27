@@ -95,6 +95,7 @@ import { useServerChannelSettingsStore } from './stores/settings/server-channel'
 import { useStageWindowLifecycleStore } from './stores/stage-window-lifecycle'
 import {
   useTamagotchiBuiltinToolsStore,
+  useTamagotchiHermesAgentStore,
   useTamagotchiHomeAssistantStore,
   useTamagotchiMcpToolsStore,
   useTamagotchiPluginToolsStore,
@@ -149,6 +150,7 @@ const windowContext = resolveRendererWindowContext()
 const initialRoutePath = resolveInitialRendererRoutePath(route.path)
 const chatStore = useChatStore()
 const builtinToolsStore = useTamagotchiBuiltinToolsStore()
+const hermesAgentStore = useTamagotchiHermesAgentStore()
 const homeAssistantStore = useTamagotchiHomeAssistantStore()
 const mcpToolsStore = useTamagotchiMcpToolsStore()
 const pluginToolsStore = useTamagotchiPluginToolsStore()
@@ -189,6 +191,9 @@ const stopLeadershipListener = syncedPinia.onLeadershipChange((isLeader) => {
   })
   void homeAssistantStore.refresh().catch((error) => {
     console.warn('[App] Failed to refresh Home Assistant tools:', error)
+  })
+  void hermesAgentStore.refresh().catch((error) => {
+    console.warn('[App] Failed to refresh hermes tools:', error)
   })
   void refreshPluginRuntimeTools()
 })

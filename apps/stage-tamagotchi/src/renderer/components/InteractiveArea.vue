@@ -358,8 +358,10 @@ const hostApprovals = new HostApprovals(useHostApprovalChannel(), {
   root: computed(() => viewportLayout.value?.historyLayer),
   // The controls at the top and the composer cover the ends of the history, so a card under them is out of view.
   rootMargin: computed(() => `${-props.headInset}px 0px ${-Math.round(viewportLayout.value?.composerCover ?? 0)}px 0px`),
-}, (lane, approved) => {
-  trackDesktopToolApprovalResolved({ lane, outcome: approved ? 'approved' : 'rejected' })
+}, (view, approved) => {
+  // The event covers the desktop tools of AIRI. An action of hermes is not one of them.
+  if (view.kind !== 'hermes-agent')
+    trackDesktopToolApprovalResolved({ lane: view.kind === 'terminal' ? 'terminal' : 'computer_use', outcome: approved ? 'approved' : 'rejected' })
 })
 provide(hostApprovalsKey, hostApprovals)
 onScopeDispose(() => hostApprovals.dispose())

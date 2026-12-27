@@ -25,7 +25,7 @@ const shown = computed(() => hostApprovals?.placedIn(props.toolCallIds) ?? [])
       v-for="approval in shown"
       :key="approval.view.actionId"
       :data-host-approval="approval.view.actionId"
-      :data-testid="`host-approval-${approval.view.kind === 'terminal' ? 'command' : 'computer-use'}`"
+      :data-testid="`host-approval-${{ 'terminal': 'command', 'confirmation': 'computer-use', 'hermes-agent': 'hermes-agent' }[approval.view.kind]}`"
     >
       <ChatApprovalCard :calls="[{ toolCallId: approval.cardId, toolName: 'host-approval' }]" />
     </div>
