@@ -87,6 +87,40 @@ describe('useLlmmarkerParser', () => {
     expect(literals.join('')).toBe('見て！\n\n\n\n')
   })
 
+  // ROOT CAUSE:
+  // The model closed the first marker of a reply with `|` in place of `|>`, and wrote on in the same line. The parser
+  // waited for `|>`, so it dropped the whole reply, and the character said nothing.
+  it.each([
+    ['a half close', '<|ACT {"emotion":"happy","motion":"fist-pump"}|任せてください、ご主人！', '任せてください、ご主人！'],
+    ['the other half', '<|ACT {"emotion":"happy","motion":"fist-pump"}>任せてください！', '任せてください！'],
+    ['no close', '<|ACT {"emotion":"happy","motion":"fist-pump"} 任せてください！', ' 任せてください！'],
+    ['a correct close', '<|ACT {"emotion":"happy","motion":"fist-pump"}|>任せてください！', '任せてください！'],
+    ['an escaped close', '<{\'|\'}ACT {"emotion":"happy","motion":"fist-pump"}{\'|\'}>任せてください！', '任せてください！'],
+  ])('keeps the text after a marker with a JSON object and %s', async (_name, text, spoken) => {
+    for (const size of [1, 3, text.length]) {
+      const specials: string[] = []
+      const literals: string[] = []
+      const parser = useLlmmarkerParser({ onLiteral: literal => void literals.push(literal), onSpecial: special => void specials.push(special) })
+
+      for (let index = 0; index < text.length; index += size)
+        await parser.consume(text.slice(index, index + size))
+      await parser.end()
+
+      expect(specials).toEqual(['<|ACT {"emotion":"happy","motion":"fist-pump"}|>'])
+      expect(literals.join('')).toBe(spoken)
+    }
+  })
+
+  it('reads braces and closes inside of the JSON strings as text', async () => {
+    const specials: string[] = []
+    const parser = useLlmmarkerParser({ onSpecial: special => void specials.push(special) })
+
+    await parser.consume('<|ACT {"emotion":{"name":"happy"},"note":"a } b \\" | c"}|> hi')
+    await parser.end()
+
+    expect(specials).toEqual(['<|ACT {"emotion":{"name":"happy"},"note":"a } b \\" | c"}|>'])
+  })
+
   it('keeps waiting for a correct marker that spans lines', async () => {
     const specials: string[] = []
     const parser = useLlmmarkerParser({ onSpecial: special => void specials.push(special) })

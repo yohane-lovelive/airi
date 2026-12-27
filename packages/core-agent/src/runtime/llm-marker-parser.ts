@@ -59,6 +59,46 @@ function createPushStream<T>(): StreamController<T> {
   }
 }
 
+/** The index after the JSON object that a marker holds, for example in `<|ACT {"emotion":"happy"}|>`, or -1 without a whole one. */
+function jsonPayloadEnd(buffer: string) {
+  const start = buffer.match(/^<\|\w+[\s:]*(?=\{["}\s])/)?.[0].length
+  if (start === undefined)
+    return -1
+  let depth = 0
+  let inString = false
+  for (let index = start; index < buffer.length; index++) {
+    const char = buffer[index]
+    if (inString) {
+      if (char === '\\')
+        index += 1
+      else if (char === '"')
+        inString = false
+      continue
+    }
+    if (char === '"')
+      inString = true
+    else if (char === '{')
+      depth += 1
+    else if (char === '}' && --depth === 0)
+      return index + 1
+  }
+  return -1
+}
+
+/**
+ * The end of a marker whose JSON object is whole, but whose close is not, for example `<|ACT {"emotion":"happy"}|はーい`.
+ * A live check on 2026-12-26 saw it in 2 of 4 replies after a tool call. The open marker then took the whole reply, so
+ * the character said nothing.
+ *
+ * Returns:
+ * - The index where the broken marker ends, or -1 when the close is correct or the text is too short to tell.
+ */
+function brokenJsonCloseIndex(buffer: string) {
+  const end = jsonPayloadEnd(buffer)
+  const close = end < 0 ? undefined : buffer.slice(end).match(/^\s*(?:\|(?=[^|>])|>|(?=[^\s|>{]))/)
+  return close ? end + close[0].trimEnd().length : -1
+}
+
 /**
  * The end of a marker that the model closed wrongly, for example `<|SCENE a room|` or `<|SCENE a room>` before a line
  * break or the next marker. A live check on 2026-11-04 saw both forms, and the open marker then took the next marker.
@@ -67,6 +107,9 @@ function createPushStream<T>(): StreamController<T> {
  * - The index where the broken marker ends, or -1 when the marker is not closed wrongly before a break.
  */
 function brokenCloseIndex(buffer: string) {
+  const jsonClose = brokenJsonCloseIndex(buffer)
+  if (jsonClose >= 0)
+    return jsonClose
   const lineBreak = buffer.indexOf('\n')
   const nextOpen = buffer.indexOf(TAG_OPEN, TAG_OPEN.length)
   const boundary = [lineBreak, nextOpen].filter(index => index >= 0).sort((a, b) => a - b)[0]
