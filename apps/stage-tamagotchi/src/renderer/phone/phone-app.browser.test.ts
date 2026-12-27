@@ -4,6 +4,7 @@ import type { PhoneApproval, PhoneScreen, PhoneTask } from '../../shared/phone/l
 import messages from '@proj-airi/i18n/locales/en'
 
 import { useMMD } from '@proj-airi/stage-ui-mmd/stores/mmd'
+import { cloneDeep } from 'es-toolkit'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { render } from 'vitest-browser-vue'
@@ -13,6 +14,7 @@ import PhoneApp from './phone-app.vue'
 
 import { PHONE_LINE_CLOSED, phoneAnswerTask, phoneCallCharacter, phoneChatChanged, phoneDecideApproval, phoneDraftChanged, phonePresence, phoneScreenChanged, phoneSendMessage, phoneStopReply, phoneStopTask } from '../../shared/phone/live'
 import { createLineContext, defineLineHandler } from '../phone-host/socket'
+import { readLook } from './look'
 
 // The scene needs a real model. Here it only shows what it gets.
 vi.mock('@proj-airi/stage-ui-mmd/components/scenes', async () => {
@@ -138,6 +140,30 @@ describe('phone registration', () => {
     await expect.element(screen.getByTestId('scene')).toHaveTextContent('/api/character/models/model%2F1 201326592')
     expect(location.hash).toBe('')
     expect(useMMD()).toMatchObject({ albedoGlow: 0.2, physicsEnabled: false, gazeMode: 'camera' })
+  })
+
+  // ROOT CAUSE:
+  //
+  // The owner sets the studio light, the rim light, and the shadows of the physically based shading on the PC. The PC
+  // sent the shading without them, so the phone drew her under the default light.
+  //
+  // We fixed this by sending `graphicsAdjustments` with the other look settings.
+  it('lights her as on the PC', async () => {
+    setActivePinia(createPinia())
+    const pc = useMMD()
+    const before = cloneDeep({ renderMode: pc.renderMode, graphicsAdjustments: pc.graphicsAdjustments })
+    const lights = { environmentIntensity: 0.4, rimIntensity: 0, shadows: false }
+    pc.renderMode = 'hybrid'
+    pc.graphicsAdjustments = { ...pc.graphicsAdjustments, ...lights }
+    const look = readLook(pc)
+    // The page of the phone has its own storage.
+    Object.assign(pc, before)
+
+    serve({ registered: true, character: { ...character, look } })
+    const screen = await openPage()
+
+    await expect.element(screen.getByTestId('scene')).toBeInTheDocument()
+    expect(useMMD()).toMatchObject({ renderMode: 'hybrid', graphicsAdjustments: lights })
   })
 
   it('tells an unknown phone how to register, and an old code that it is old', async () => {

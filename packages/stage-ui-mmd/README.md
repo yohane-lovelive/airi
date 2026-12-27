@@ -35,6 +35,7 @@ reaching feature parity with the Live2D and VRM renderers:
     metal, other) sets its roughness, metalness, sheen, and gloss coat. AIRI
     guesses it from the material name, then the texture file name, in
     Japanese, English, or romaji (`kami.bmp` is hair).
+  - The sheen takes the color of the surface, so black cloth stays black.
   - A material whose vertices mostly follow the head bone `頭` is the face,
     unless its name says hair or eyes. PMD face skin often has no name, or the
     name of a shared texture.

@@ -7,8 +7,9 @@ type MMDStore = ReturnType<typeof useMMD>
 /**
  * The settings of an MMD model that the phone takes from the PC, so she looks the same there.
  *
- * The rest belongs to one screen: her place and size, the resolution, and the post-processing. A motion file of the owner
- * stays on the PC, so the phone plays the built-in idle.
+ * The rest belongs to one screen: her place and size, the resolution, and the post-processing. The phone keeps the
+ * post-processing off, so it uses only the lights in `graphicsAdjustments`. A motion file of the owner stays on the PC,
+ * so the phone plays the built-in idle.
  */
 const lookSettings = [
   'physicsEnabled',
@@ -25,6 +26,7 @@ const lookSettings = [
   'albedoGlow',
   'renderMode',
   'materialSurfaces',
+  'graphicsAdjustments',
   'materialOpacity',
   'morphOverrides',
 ] as const satisfies (keyof MMDStore)[]

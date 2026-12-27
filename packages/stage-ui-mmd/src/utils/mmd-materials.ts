@@ -47,6 +47,17 @@ float mmdRim = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ),
 totalEmissiveRadiance += mix( vec3( 1.0 ), diffuseColor.rgb, 0.5 ) * mmdRim * mmdRimIntensity;
 `
 
+/**
+ * Tints the sheen with the surface color, as the fibers of a dyed cloth do. A white sheen adds the same light to each
+ * cloth, so it turns black cloth gray.
+ */
+const SHEEN_FRAGMENT = `
+#include <lights_physical_fragment>
+#ifdef USE_SHEEN
+material.sheenColor *= diffuseColor.rgb;
+#endif
+`
+
 /** The MMD surfaces of a mesh, without generated outline materials. */
 function mmdMaterialsOf(mesh: Mesh): MMDSurfaceMaterial[] {
   const materials: Material[] = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
@@ -294,11 +305,12 @@ function createPhysicalTwin(toon: MMDToonMaterial): MMDPhysicalMaterial {
   physical.blendSrcAlpha = toon.blendSrcAlpha
   physical.blendDstAlpha = toon.blendDstAlpha
   // No albedo glow: it fakes the flat toon brightness, and the environment light already lights a physical surface.
-  installRimLight(physical)
+  installSurfaceShading(physical)
   return physical
 }
 
-function installRimLight(physical: MMDPhysicalMaterial): void {
+/** Adds the rim light and the tint of the sheen to the shader of a physical material. */
+function installSurfaceShading(physical: MMDPhysicalMaterial): void {
   const intensity = { value: 0 }
   rimLightUniforms.set(physical, intensity)
   // three-mmd patches the SDEF skinning in its own `onBeforeCompile`, so keep it.
@@ -309,6 +321,7 @@ function installRimLight(physical: MMDPhysicalMaterial): void {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float mmdRimIntensity;')
       .replace('#include <emissivemap_fragment>', RIM_LIGHT_FRAGMENT)
+      .replace('#include <lights_physical_fragment>', SHEEN_FRAGMENT)
   }
 }
 
