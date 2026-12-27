@@ -17,6 +17,7 @@ import {
   wholeWindowRectangle,
 } from '@proj-airi/stage-shared/screen-ambient-light'
 import { useScreenAmbientLightEnvironment, useSettingsScreenAmbientLight } from '@proj-airi/stage-shared/stores/screen-ambient-light'
+import { useCompanionStore } from '@proj-airi/stage-ui/stores/companion'
 import { until, useBroadcastChannel, watchDebounced } from '@vueuse/core'
 import { clamp } from 'es-toolkit'
 import { storeToRefs } from 'pinia'
@@ -87,6 +88,7 @@ export function useScreenAmbientLight(sources: {
   stageCanvas?: () => HTMLCanvasElement | undefined
 } = {}) {
   const settings = useSettingsScreenAmbientLight()
+  const companion = useCompanionStore()
   const {
     screenAmbientLightCaptureIntervalMs,
     screenAmbientLightEnabled,
@@ -151,7 +153,10 @@ export function useScreenAmbientLight(sources: {
     return findDominantDisplayArea(currentWindowBounds(), displays.value)
   })
 
-  watch([screenAmbientLightEnabled, screenAmbientLightSource], () => void restart(), { immediate: true })
+  /** Nobody stands in the light while the character is put away. */
+  const wanted = computed(() => screenAmbientLightEnabled.value && companion.shown)
+
+  watch([wanted, screenAmbientLightSource], () => void restart(), { immediate: true })
 
   // A capture shows the display it opened on, with the bounds it had then.
   // A window settled elsewhere, or a display rescaled under it, makes those
@@ -168,7 +173,7 @@ export function useScreenAmbientLight(sources: {
   async function restart() {
     const version = ++startVersion
     stop()
-    if (!screenAmbientLightEnabled.value) {
+    if (!wanted.value) {
       publishDiagnostics(lastCaptureError ? 'error' : 'disabled')
       return
     }
@@ -207,7 +212,7 @@ export function useScreenAmbientLight(sources: {
   })
 
   watch(screenAmbientLightForcedColor, () => {
-    if (screenAmbientLightEnabled.value && screenAmbientLightSource.value === 'forced-color')
+    if (wanted.value && screenAmbientLightSource.value === 'forced-color')
       applyForcedColor()
   })
 

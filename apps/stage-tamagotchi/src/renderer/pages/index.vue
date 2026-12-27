@@ -21,6 +21,7 @@ import { WidgetStage } from '@proj-airi/stage-ui/components/scenes'
 import { useCanvasPixelIsTransparentAtPoint } from '@proj-airi/stage-ui/composables/canvas-alpha'
 import { useVoiceListening } from '@proj-airi/stage-ui/composables/voice-input-mode'
 import { FULLSCREEN_WORKSPACE_FLAG } from '@proj-airi/stage-ui/libs/feature-flags'
+import { useCompanionStore } from '@proj-airi/stage-ui/stores/companion'
 import { useFeatureFlagsStore } from '@proj-airi/stage-ui/stores/feature-flags'
 import { useOnboardingStore } from '@proj-airi/stage-ui/stores/onboarding'
 import { useSettings } from '@proj-airi/stage-ui/stores/settings'
@@ -69,6 +70,7 @@ useUnityStageBridge()
 useScreenAmbientLight({ stageCanvas: () => widgetStageRef.value?.canvasElement() })
 const stageCanvas = toRef(() => widgetStageRef.value?.canvasElement())
 const settingsStore = useSettings()
+const companion = useCompanionStore()
 const { alwaysOnTop, stageModelRenderer, stageModelSelectedUrl } = storeToRefs(settingsStore)
 const componentStateStage = ref<'pending' | 'loading' | 'mounted'>('pending')
 const stageMounted = computed(() => componentStateStage.value === 'mounted')
@@ -79,6 +81,7 @@ const isLoading = computed(() => isStageLoading({
   componentState: componentStateStage.value,
   stageModelRenderer: stageModelRenderer.value,
   hasRenderError: !!stageError.value,
+  companionShown: companion.shown,
 }))
 
 const isIgnoringMouseEvents = ref(false)

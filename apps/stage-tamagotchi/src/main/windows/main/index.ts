@@ -47,6 +47,7 @@ import { createWindowContext } from '../../libs/electron/window-context'
 import { setupSettingsPageInvokes } from '../settings/rpc/index.electron'
 import { protectPrivilegedWindowNavigation, setWindowAlwaysOnTop, transparentWindowConfig } from '../shared'
 import { centerWindowOnDisplay, computeCenteredWindowBounds } from '../shared/display'
+import { Companion, START_HIDDEN_ARGUMENT } from './companion'
 import { hideOnClose } from './hide-on-close'
 import { setupMainWindowElectronInvokes } from './rpc/index.electron'
 
@@ -99,6 +100,8 @@ export async function setupMainWindow(params: {
    * has left a mode that went off by then.
    */
   onFullscreenModeChange?: (mode: FullscreenMode, previous: FullscreenMode) => void
+  /** Receives what shows the character and puts her away, before the page loads. */
+  onCompanion?: (companion: Companion) => void
   /** Receives the main window as a place of the fullscreen mode, so the mode can move here and away. */
   onFullscreenPlace?: (place: FullscreenPlace) => void
   /**
@@ -146,6 +149,9 @@ export async function setupMainWindow(params: {
   }
 
   hideOnClose(window)
+  const startsHidden = argv.includes(START_HIDDEN_ARGUMENT)
+  const companion = new Companion(window, { shown: !startsHidden })
+  params.onCompanion?.(companion)
 
   if (shouldOpenDevTools()) {
     try {
@@ -239,7 +245,7 @@ export async function setupMainWindow(params: {
   applyPin()
 
   window.on('ready-to-show', () => {
-    if (!argv.includes('--start-hidden'))
+    if (!startsHidden)
       showWindow(window!)
   })
   protectPrivilegedWindowNavigation(window)
@@ -266,17 +272,18 @@ export async function setupMainWindow(params: {
     openAnnouncementsWindow: params.openAnnouncementsWindow,
     setPinned,
     center: centerWindow,
+    companion,
   })
 
   await load(window, withHashRoute(baseUrl(getRendererRoot()), '/', {
     // The main window page hosts the fullscreen mode, so it routes the fullscreen surfaces under its own page.
-    query: { 'synced-leader': 'true', 'fullscreen-host': 'main-window', ...(argv.includes('--start-hidden') ? { 'start-hidden': 'true' } : {}) },
+    query: { 'synced-leader': 'true', 'fullscreen-host': 'main-window', ...(startsHidden ? { 'start-hidden': 'true' } : {}) },
   }))
 
   // The inlay loads once and stays shown, so the first speech does not wait for a window and a page load.
   // It is transparent and click-through until speech starts. Showing it inactive keeps focus in the main window.
   void params.inlayWindow().then((inlay) => {
-    if (!inlay.isDestroyed() && !argv.includes('--start-hidden'))
+    if (!inlay.isDestroyed() && !startsHidden)
       inlay.showInactive()
   }).catch(error => console.error('Failed to prepare the inlay window', error))
   // The app menu loads once and stays hidden until the user opens it, so the menu opens without a page load.

@@ -9,6 +9,7 @@ import { createApp, nextTick } from 'vue'
 
 import { encodeFrame } from '../libs/perception/encode-frame'
 import { useAutomaticResponseStore } from './automatic-response'
+import { useCompanionStore } from './companion'
 import { useInitiativeStore } from './initiative'
 import { useInitiativeRunnerStore } from './initiative-runner'
 import { useOwnerTypingStore } from './owner-typing'
@@ -23,6 +24,7 @@ const state = vi.hoisted(() => ({
   frames: [] as CapturedFrame[],
   notify: vi.fn<(sessionId: string, notice: { source: string, text: string }, turnId: string) => Promise<'spoke' | 'silent'>>(),
   cancel: vi.fn(async () => {}),
+  endForeground: vi.fn(async () => true),
   decide: vi.fn(async () => ({ probabilities: {} })),
   sessionMessages: vi.fn<() => never[]>(() => []),
 }))
@@ -48,6 +50,7 @@ vi.mock('./missions', () => {
       smallTalkAt: () => state.solo ? { id: 'solo', template: 'small-talk', values: { solo: true, minutes: 60, endsAt: Number.MAX_SAFE_INTEGER } } : undefined,
       commentaryAt: () => state.commentary ? { template: 'commentary', values: { app: 'Game' } } : undefined,
       screenTalkAt: () => state.screenTalk ? screenTalk : undefined,
+      endForeground: state.endForeground,
     }),
   }
 })
@@ -106,6 +109,7 @@ describe('useInitiativeRunnerStore with the switch for automatic responses', () 
     state.notify.mockReset()
     state.notify.mockResolvedValue('silent')
     state.cancel.mockClear()
+    state.endForeground.mockClear()
     state.decide.mockClear()
     state.sessionMessages.mockReset()
     state.sessionMessages.mockReturnValue([])
@@ -149,6 +153,29 @@ describe('useInitiativeRunnerStore with the switch for automatic responses', () 
   })
 
   // The daily limit protects the owner's cost, so a press of the button must not fill it again.
+  it('starts no turn while the character is put away, and talks again when she is back', async () => {
+    const companion = useCompanionStore()
+    companion.shown = false
+    useInitiativeRunnerStore().initialize(runtime)
+
+    await wait(SEVERAL_TICKS_MS)
+    expect(state.notify).not.toHaveBeenCalled()
+
+    companion.shown = true
+    await expect.poll(() => state.notify.mock.calls.length, { timeout: 5_000 }).toBe(1)
+  })
+
+  it('cancels the turn in flight and ends the commentary when the owner puts the character away', async () => {
+    state.notify.mockImplementation(() => new Promise(() => {}))
+    useInitiativeRunnerStore().initialize(runtime)
+    await expect.poll(() => state.notify.mock.calls.length, { timeout: 5_000 }).toBe(1)
+
+    useCompanionStore().shown = false
+
+    await expect.poll(() => state.cancel.mock.calls.length).toBe(1)
+    expect(state.endForeground).toHaveBeenCalledWith('owner')
+  })
+
   it('keeps the count of the turns of today across a pause', async () => {
     const runner = useInitiativeRunnerStore()
     const automaticResponse = useAutomaticResponseStore()

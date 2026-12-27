@@ -1,7 +1,7 @@
 import type { ChatOrchestratorSessionPort, Conversation, Message, StreamOptions, Turn } from '@proj-airi/core-agent'
 import type { GenerationProvider } from '@proj-airi/provider-inference'
 import type { TraceRecord, TraceSpanBegin, TraceSpanEnd } from '@proj-airi/trace-kit'
-import type { Tool, ToolExecuteOptions } from '@xsai/text'
+import type { ExecutableTool, Tool, ToolExecuteOptions } from '@xsai/text'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { McpExecutionOptions } from '../tools/mcp'
@@ -35,15 +35,18 @@ import {
 import { composeAskQuestionsPrompt } from '../tools/ask-questions'
 import { composeDrawCardPrompt } from '../tools/draw-card'
 import { composeMemoryPrompt } from '../tools/memory'
+import { START_MISSION_TOOL_NAME } from '../tools/missions'
 import { composeRecipeProposalPrompt } from '../tools/propose-recipe'
 import { useAutomaticResponseStore } from './automatic-response'
 import { useChatStore } from './chat'
 import { CHAT_FORMAT_RULES, composeReplyLengthPrompt, composeSharedPastPrompt } from './chat/prompt-recipe'
 import { characterMembersOfMeta } from './chat/session-members'
+import { useCompanionStore } from './companion'
 import { useContextObservabilityStore } from './devtools/context-observability'
 import { useFeatureFlagsStore } from './feature-flags'
 import { useHistorySummaryStore } from './history-summary'
 import { useMemoryStore } from './memory'
+import { useMissionsStore } from './missions'
 import { chatRequestOptionsOf, useConsciousnessSettingsStore } from './modules/consciousness-settings'
 import { useStickersStore } from './modules/stickers'
 import { useRecipesStore } from './recipes'
@@ -2132,6 +2135,28 @@ describe('chat store contract', () => {
     await store.notifyConversation('session-1', { source: 'recipe:research', text: 'The task ended' })
     expect(llmStreamMock.mock.calls.length).toBe(calls + 2)
     automaticResponse.enabled = true
+  })
+
+  it('starts no commentary while the character is put away, and tells the model why', async () => {
+    const missions = useMissionsStore()
+    missions.supported = true
+    missions.enabled = true
+    const companion = useCompanionStore()
+    companion.shown = false
+    let answer: unknown
+    llmStreamMock.mockImplementation(async (_model: string, _provider: GenerationProvider, _messages: Conversation, options: StreamOptions) => {
+      const tools = typeof options.tools === 'function' ? await options.tools() : options.tools
+      const startMission = tools?.find((tool): tool is ExecutableTool => tool.name === START_MISSION_TOOL_NAME)
+      answer = await startMission?.execute({ template: 'commentary', values: { app: '', minutes: 30 } }, { callId: 'call-1' })
+      await options.onStreamEvent?.({ type: 'finish' })
+    })
+
+    await useChatStore().send({ sessionId: 'session-1', text: 'Comment on my game' })
+
+    expect(String(answer)).toContain('The character is put away')
+    expect(missions.missions).toHaveLength(0)
+    missions.enabled = false
+    companion.shown = true
   })
 
   // ROOT CAUSE:

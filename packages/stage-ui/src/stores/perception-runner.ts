@@ -16,6 +16,7 @@ import { FRAME_LIMITS, FrameRing, SCREEN_FRAME_LIMITS } from '../libs/perception
 import { appWindowMatch, windowOfApp } from '../libs/perception/screen-source'
 import { FrameEncoder } from '../workers/frame-encoder'
 import { Ticker } from '../workers/ticker'
+import { useCompanionStore } from './companion'
 import { usePerceptionStore } from './perception'
 import { usePerceptionStatusStore } from './perception-status'
 
@@ -70,6 +71,7 @@ const TARGET_WINDOW_LIMITS = {
  */
 export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
   const perception = usePerceptionStore()
+  const companion = useCompanionStore()
   const statusStore = usePerceptionStatusStore()
 
   const ring = new FrameRing()
@@ -136,7 +138,7 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
 
   /** Whether this renderer must capture now. */
   function wanted() {
-    return isLeader() && Boolean(source?.supported) && perception.enabled && !perception.paused && !interrupted
+    return isLeader() && Boolean(source?.supported) && perception.enabled && !perception.paused && !interrupted && companion.shown
   }
 
   function stateNow(): PerceptionState {
@@ -146,6 +148,8 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
       return 'paused'
     if (interrupted)
       return 'interrupted'
+    if (!companion.shown)
+      return 'away'
     if (failure)
       return 'failed'
     if (ended)
@@ -589,8 +593,9 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
     sync()
   }
 
-  // Turning perception on, or a pause and a resume, is a new start, so an earlier end or failure no longer holds.
-  watch(() => [perception.enabled, perception.paused] as const, () => {
+  // Turning perception on, a pause and a resume, or the return of the character is a new start, so an earlier end or
+  // failure no longer holds.
+  watch(() => [perception.enabled, perception.paused, companion.shown] as const, () => {
     ended = false
     failure = undefined
     sync()

@@ -184,6 +184,11 @@ function centerWindow() {
   emit('action', 'center-main-window')
 }
 
+function putAway() {
+  trackControlsIslandAction({ action: 'put_away' })
+  emit('action', 'put-away')
+}
+
 function quit() {
   trackControlsIslandAction({ action: 'close_app' })
   quitApp()
@@ -380,6 +385,9 @@ useBackdropSurface(() => characterSurfaceAnchor.value?.closest<HTMLElement>('[ro
     <!-- App -->
     <MenuItem data-testid="controls-island-settings" @select="openSettingsAt('/settings', 'toggle_settings')">
       {{ t('tamagotchi.stage.controls-island.settings') }}
+    </MenuItem>
+    <MenuItem data-testid="controls-island-put-away" @select="putAway">
+      {{ t('tamagotchi.stage.controls-island.put-away') }}
     </MenuItem>
     <MenuItem data-testid="controls-island-quit" @select="quit">
       {{ t('tamagotchi.stage.controls-island.quit') }}

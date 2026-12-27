@@ -1,5 +1,6 @@
 import type { App, BrowserWindow } from 'electron'
 
+import { START_HIDDEN_ARGUMENT } from '../windows/main/companion'
 import { toggleWindowShow } from '../windows/shared/window'
 
 interface SingleInstanceGuardOptions {
@@ -49,7 +50,10 @@ export function installSingleInstanceGuard(options: SingleInstanceGuardOptions) 
     return false
   }
 
-  options.app.on('second-instance', () => {
+  options.app.on('second-instance', (_event, argv) => {
+    // A start in the background, for example at a sign-in, does not call the character back.
+    if (argv.includes(START_HIDDEN_ARGUMENT))
+      return
     focusMainWindow(options.getWindow)
   })
 

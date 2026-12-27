@@ -58,6 +58,7 @@ import { useChatStore } from '../../stores/chat'
 import { useCardRuntimeStore } from '../../stores/chat/card-runtime'
 import { useChatSessionStore } from '../../stores/chat/session-store'
 import { useChatStreamStore } from '../../stores/chat/stream-store'
+import { useCompanionStore } from '../../stores/companion'
 import { useDisplayModelsStore } from '../../stores/display-models'
 import { useIdleLifeStore } from '../../stores/idle-life'
 import { useInitiativeRunnerStore } from '../../stores/initiative-runner'
@@ -158,6 +159,9 @@ watch([nowSpeaking, speechVoicing], ([speaking, voicing]) => {
 const { audioContext } = useAudioContext()
 const speechOutputControlStore = useSpeechOutputControlStore()
 const { speechMuted, speechVolume } = storeToRefs(speechOutputControlStore)
+const companion = useCompanionStore()
+/** A character who is put away says nothing, as with the mute switch. Her replies stay in the chat. */
+const silent = computed(() => speechMuted.value || !companion.shown)
 const lastVrmInteractionAt = new Map<VrmInteractionTarget, number>()
 const VRM_INTERACTION_COOLDOWN_MS = 450
 
@@ -191,7 +195,10 @@ const chatHookCleanups: Array<() => void> = []
 //             cross-window broadcast wiring.
 
 const live2dStore = useLive2dParams()
-const showStage = ref(true)
+/** False for a moment while the scene mounts again. */
+const sceneReady = ref(true)
+/** The scene holds hundreds of megabytes, so it also unmounts while the character is put away. */
+const showStage = computed(() => sceneReady.value && companion.shown)
 const stageRenderError = shallowRef<Error>()
 const viewUpdateCleanups: Array<() => void> = []
 
@@ -214,9 +221,9 @@ function clearStageRenderError() {
 
 async function retryStageRenderer() {
   clearStageRenderError()
-  showStage.value = false
+  sceneReady.value = false
   await nextTick()
-  showStage.value = true
+  sceneReady.value = true
 }
 
 watch([stageModelRenderer, stageModelSelected, stageModelSelectedUrl], () => {
@@ -233,10 +240,10 @@ type PresentEvent
 const { post: postPresent } = useBroadcastChannel<PresentEvent, PresentEvent>({ name: 'airi-chat-present' })
 
 viewUpdateCleanups.push(live2dStore.onShouldUpdateView(async () => {
-  showStage.value = false
+  sceneReady.value = false
   await settingsStore.updateStageModel()
   setTimeout(() => {
-    showStage.value = true
+    sceneReady.value = true
   }, 100)
 }))
 
@@ -693,7 +700,7 @@ const disconnectVoiceOutput = voice.connectOutput((turn) => {
         resetSpeakingState()
     },
   }
-  if (speechMuted.value)
+  if (silent.value)
     return { ...output, synthesize: async () => null }
   try {
     const [characterId] = chatSession.characterMembersOf(turn.sessionId)
@@ -782,8 +789,8 @@ function setupAnalyser() {
   }
 }
 
-watch(speechMuted, (muted) => {
-  if (muted) {
+watch(silent, (nowSilent) => {
+  if (nowSilent) {
     for (const turn of voice.activeTurns)
       voice.getSpeech(turn)?.cancel('Speech muted')
   }
@@ -810,14 +817,14 @@ chatHookCleanups.push(onBeforeSend(async (_message, context) => {
 }))
 
 chatHookCleanups.push(onTokenLiteral(async (literal, context) => {
-  if (holdsVoice(context) && !speechMuted.value)
+  if (holdsVoice(context) && !silent.value)
     await voice.getSpeech(context)?.write(literal)
 }))
 
 chatHookCleanups.push(onTokenSpecial(async (special, context) => {
   if (!holdsVoice(context))
     return
-  if (speechMuted.value)
+  if (silent.value)
     await playSpecialToken(special, { turnId: context.turnId })
   else
     voice.getSpeech(context)?.special(special)
@@ -838,7 +845,7 @@ chatHookCleanups.push(onAssistantResponseEnd(async (_message, context) => {
 // the playback.
 chatHookCleanups.push(cardRuntime.onAct(({ sessionId, emotion, line }) => {
   const token = emotion ? `<|ACT ${JSON.stringify({ emotion: { name: emotion, intensity: 1 } })}|>` : undefined
-  if (!line || speechMuted.value) {
+  if (!line || silent.value) {
     if (token)
       playSpecialOfSession(token, sessionId)
     return

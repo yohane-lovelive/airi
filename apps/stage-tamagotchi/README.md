@@ -16,6 +16,12 @@ It shows the same chats and settings as the dev mode, because both use `http://l
 This build sends no product events and does not update itself.
 Close the app before you start the other mode. See the [decision record](../../docs/ai/adr/2026-12-26-local-normal-mode.md).
 
+### The app without the character
+
+Choose "Put away" in the app menu or in the tray, or close the main window. The app goes on in the background with the chat, the memory, and the tasks. The character does not draw, speak, listen, or look at the screen. Click the tray icon, or start the app again, to show her.
+To start the app this way, add `--start-hidden`. On Windows, a setting in System > General does this at each sign-in. For a checkout, set `AIRI_START_COMMAND` to the full path of your start script, which must accept the word `stay`.
+See the [decision record](../../docs/ai/adr/2026-12-27-resident-app-and-companion.md).
+
 The root install builds shared packages and the desktop dependency graph, including the Terminal MCP service.
 If you install with `--ignore-scripts`, run `pnpm build:packages` before typecheck, development, or build.
 This generates the MCP package entry point and declarations. Do not copy `dist` from another worktree.

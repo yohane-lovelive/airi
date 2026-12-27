@@ -24,7 +24,7 @@ const pageUrl = 'http://localhost:5173'
 const exitCodes = {
   /** The build failed, so the app runs the build before it. */
   previousBuild: 10,
-  /** Another program, or an open AIRI, holds the port of the pages. */
+  /** Another program holds the port of the pages. */
   portInUse: 11,
   /** The build failed, and there is no build before it. */
   noBuild: 12,
@@ -135,16 +135,38 @@ async function isPortFree(port: number, host: string): Promise<boolean> {
   return free
 }
 
-/** Starts the app without this console, and returns whether it serves its pages. */
-async function launch(app: string, args: string[]): Promise<boolean> {
+/** Starts the app without this console. */
+function spawnApp(app: string, args: string[]) {
   // Outside Electron, the package exports the path of its executable.
   const executable = electron as unknown as string
-  const child = spawn(executable, [app, ...args], {
+  return spawn(executable, [app, ...args], {
     detached: true,
     stdio: 'ignore',
     // An app of a checkout opens the developer tools at its start, unless this variable turns them off.
     env: { APP_DEBUG: '0', ...env, ELECTRON_RENDERER_URL: pageUrl },
   })
+}
+
+/**
+ * Asks an open AIRI to show its character, and returns whether one answered.
+ *
+ * A second process with the same profile passes its arguments to the first one and ends at once. With no open AIRI, it
+ * goes on as the first process, finds the port taken, and tells the owner in a dialog.
+ */
+async function callOpenApp(app: string, args: string[]): Promise<boolean> {
+  const child = spawnApp(app, args)
+  const ended = once(child, 'exit').then(([code]) => code === 0, () => false)
+  const answered = await Promise.race([ended, sleep(15_000, false)])
+  // The caller reports the port, so the dialog of this process is not needed.
+  if (!answered)
+    child.kill()
+  child.unref()
+  return answered
+}
+
+/** Starts the app and returns whether it serves its pages. */
+async function launch(app: string, args: string[]): Promise<boolean> {
+  const child = spawnApp(app, args)
   const ended = once(child, 'exit').then(() => 'ended' as const, () => 'ended' as const)
   const deadline = Date.now() + 60_000
   while (Date.now() < deadline) {
@@ -167,26 +189,32 @@ async function launch(app: string, args: string[]): Promise<boolean> {
  *
  * main
  *   -> {@link isPortFree}
+ *   -> {@link callOpenApp} (only when an open app holds the port)
  *   -> {@link nameSources}
  *   -> {@link build} (only when the sources changed)
  *     -> {@link LocalBuilds.add}
  *   -> {@link launch}
  *
  * `--build-only` builds when the sources changed, and starts nothing. All other arguments go to the app, for example
- * `--remote-debugging-port=9333`.
+ * `--start-hidden`, which starts AIRI in the background without its character.
  */
 async function main(): Promise<number> {
   const buildOnly = argv.includes('--build-only')
 
   const port = Number(new URL(pageUrl).port)
   const free = await Promise.all(['127.0.0.1', '::1'].map(host => isPortFree(port, host)))
+  const builds = new LocalBuilds(join(packageRoot, '.cache', 'local-app'))
   // A build on its own disturbs no open app, because it removes no other build.
   if (!buildOnly && free.includes(false)) {
-    console.error(`Port ${port} is in use. AIRI is open, or another program uses the port.`)
+    const open = await builds.find()
+    if (open && await callOpenApp(open, argv.slice(2))) {
+      console.info('AIRI is already open.')
+      return 0
+    }
+    console.error(`Port ${port} is in use by another program.`)
     return exitCodes.portInUse
   }
 
-  const builds = new LocalBuilds(join(packageRoot, '.cache', 'local-app'))
   const name = await nameSources(repositoryRoot)
   const current = await builds.find(name) ?? await build(builds, name)
   const app = current ?? await builds.find()

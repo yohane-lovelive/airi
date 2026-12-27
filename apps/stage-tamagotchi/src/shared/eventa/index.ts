@@ -230,8 +230,9 @@ export interface ControlsMenuRequest {
  * - `sign-in`: starts a sign-in. The main window owns sign-in, and the token callback returns to it.
  * - `open-hearing`: opens Hearing controls, which the microphone button opens too.
  * - `center-main-window`: moves the main window to the center of its display.
+ * - `put-away`: hides the character. AIRI goes on in the background.
  */
-export type ControlsMenuAction = 'sign-in' | 'open-hearing' | 'center-main-window'
+export type ControlsMenuAction = 'sign-in' | 'open-hearing' | 'center-main-window' | 'put-away'
 /**
  * Opens the app menu in a window of its own, so the menu can extend past the main window. The main window sends it.
  * Resolves when the menu closes, with the action that the user chose, or `undefined`. Rejects when the menu window
@@ -500,6 +501,7 @@ export interface ElectronUpdaterPreferences {
 export const electronGetUpdaterPreferences = defineInvokeEventa<ElectronUpdaterPreferences>('eventa:invoke:electron:auto-updater:get-preferences')
 export const electronSetUpdaterPreferences = defineInvokeEventa<ElectronUpdaterPreferences, ElectronUpdaterPreferences>('eventa:invoke:electron:auto-updater:set-preferences')
 
+export * from './companion'
 export * from './plugin/assets'
 export * from './plugin/capabilities'
 export * from './plugin/host'

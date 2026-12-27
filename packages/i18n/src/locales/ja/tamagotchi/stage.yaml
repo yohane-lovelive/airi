@@ -22,6 +22,7 @@ docs:
   'hide-chat': チャットを非表示
   'refresh': 再読み込み
   'center-main-window': 画面中央に移動
+  'put-away': しまう（常駐は続ける）
   'open-hearing-controls': 聴覚コントロールを開く
   'enable-microphone': マイクをオン
   'disable-microphone': マイクをオフ

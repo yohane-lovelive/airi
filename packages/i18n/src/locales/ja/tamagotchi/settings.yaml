@@ -45,6 +45,11 @@ pages:
       title: MCPサーバー
   system:
     general:
+      launch-at-login:
+        title: Windowsへのサインイン時にAIRIを起動
+        description: キャラクターを出さずに、常駐だけで起動します。キャラクターを出すには、トレイのアイコンをクリックしてください。
+        load-error: サインイン時の起動の設定を読み込めませんでした。
+        save-error: サインイン時の起動の設定を更新できませんでした。
       hide-app-icon:
         title: タスクバー／Dockのアイコンを非表示
         description: AIRIをトレイにのみ表示します。ウィンドウの表示や終了にはトレイメニューを使ってください。変更はすぐに適用されます。

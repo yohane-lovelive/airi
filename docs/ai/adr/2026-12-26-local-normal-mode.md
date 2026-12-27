@@ -23,6 +23,7 @@ Three points make a plain build unfit for daily use:
 - The app gets `ELECTRON_RENDERER_URL=http://localhost:5173`, the address of the dev server. The main process serves the built pages there. The code is in `src/main/app/page-server.ts`.
 - The dev mode and the normal mode thus show the same data. No data moves.
 - The server listens on `127.0.0.1` and `::1` only. It holds both, so no other program can answer for this address.
+- When AIRI itself holds the port, a second start shows the character of the open app and ends.
 - When another program holds the port, the app shows a message and ends. It never takes another port, because the app then looks empty.
 
 ### Builds

@@ -5,6 +5,7 @@ import { createApp, nextTick, shallowRef } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import { trackPendingActions } from '../libs/pinia/pending-actions'
+import { useCompanionStore } from '../stores/companion'
 import { useSettingsAudioDevice } from '../stores/settings/audio-device'
 import { useVoiceStore } from '../stores/voice'
 import { useVoiceListening } from './voice-input-mode'
@@ -46,7 +47,7 @@ function mountListening(continuous: () => boolean, options: { onUnmount?: (unmou
     unmount()
     disposePinia(pinia)
   })
-  return { voice: useVoiceStore(pinia), devices: useSettingsAudioDevice(pinia) }
+  return { companion: useCompanionStore(pinia), voice: useVoiceStore(pinia), devices: useSettingsAudioDevice(pinia) }
 }
 
 describe('useVoiceListening', () => {
@@ -103,6 +104,25 @@ describe('useVoiceListening', () => {
 
     expect(devices.listening).toBe(true)
     expect(devices.heldOpen).toBe(false)
+  })
+
+  it('closes the microphone and ends the call when the owner puts the character away, and listens again after', async () => {
+    seedDeviceSetting('audio.input-enabled', true)
+    const { companion, devices, voice } = mountListening(() => true)
+    voice.startCall()
+    await nextTick()
+    expect(devices.heldOpen).toBe(true)
+
+    companion.shown = false
+    await nextTick()
+    expect(voice.callActive).toBe(false)
+    expect(voice.stopListening).toHaveBeenCalled()
+    expect(devices.heldOpen).toBe(false)
+
+    companion.shown = true
+    await nextTick()
+    expect(voice.startListening).toHaveBeenCalledTimes(2)
+    expect(devices.heldOpen).toBe(true)
   })
 
   it('keeps continuous listening running when a call ends on a large screen', async () => {

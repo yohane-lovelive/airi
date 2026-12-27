@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from 'vue'
 
 import { FRAME_LIMITS, SCREEN_FRAME_LIMITS } from '../libs/perception/frame-ring'
+import { useCompanionStore } from './companion'
 import { usePerceptionStore } from './perception'
 import { usePerceptionRunnerStore } from './perception-runner'
 import { usePerceptionStatusStore } from './perception-status'
@@ -82,7 +83,7 @@ async function createLeader(source: ScreenSource, recorder?: PerceptionRecorderS
   await vi.waitFor(() => expect(runtime.isLeader()).toBe(true))
   const runner = usePerceptionRunnerStore()
   runner.initialize(runtime, source, recorder)
-  return { runner, perception: usePerceptionStore(), status: usePerceptionStatusStore() }
+  return { companion: useCompanionStore(), runner, perception: usePerceptionStore(), status: usePerceptionStatusStore() }
 }
 
 describe('usePerceptionRunnerStore', { timeout: 60_000 }, () => {
@@ -149,6 +150,22 @@ describe('usePerceptionRunnerStore', { timeout: 60_000 }, () => {
     expect(runner.frames()).toHaveLength(0)
 
     screen.interrupt(false)
+    await expect.poll(() => status.status.state, { timeout: 15_000 }).toBe('running')
+    expect(screen.source.start).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not look at the screen while the character is put away', async () => {
+    const screen = canvasSource()
+    const { companion, runner, perception, status } = await createLeader(screen.source)
+    perception.enabled = true
+    await expect.poll(() => status.status.state, { timeout: 15_000 }).toBe('running')
+
+    companion.shown = false
+    await expect.poll(() => status.status.state).toBe('away')
+    expect(runner.frames()).toHaveLength(0)
+    expect(screen.streams[0].getVideoTracks()[0].readyState).toBe('ended')
+
+    companion.shown = true
     await expect.poll(() => status.status.state, { timeout: 15_000 }).toBe('running')
     expect(screen.source.start).toHaveBeenCalledTimes(2)
   })

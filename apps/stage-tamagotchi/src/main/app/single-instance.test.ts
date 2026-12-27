@@ -65,10 +65,20 @@ describe('installSingleInstanceGuard', async () => {
     expect(installed).toBe(true)
     expect(app.on).toHaveBeenCalledWith('second-instance', expect.any(Function))
 
-    const secondInstanceHandler = app.on.mock.calls[0]?.[1] as () => void
-    secondInstanceHandler()
+    const secondInstanceHandler = app.on.mock.calls[0]?.[1] as (event: unknown, argv: string[]) => void
+    secondInstanceHandler({}, ['electron.exe'])
 
     expect(windowMock.toggleWindowShow).toHaveBeenCalledWith(window)
+  })
+
+  it('keeps the character away when the second launch is a start in the background', () => {
+    const app = createMockApp(true)
+    installSingleInstanceGuard({ app, getWindow: vi.fn(() => createMockWindow()) })
+
+    const secondInstanceHandler = app.on.mock.calls[0]?.[1] as (event: unknown, argv: string[]) => void
+    secondInstanceHandler({}, ['electron.exe', '--start-hidden'])
+
+    expect(windowMock.toggleWindowShow).not.toHaveBeenCalled()
   })
 })
 type MockApp = App & {

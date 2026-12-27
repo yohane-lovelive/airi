@@ -59,6 +59,7 @@ import { useSpeakingStore } from './audio'
 import { useAutomaticResponseStore } from './automatic-response'
 import { useChatStore } from './chat'
 import { useChatSessionStore } from './chat/session-store'
+import { useCompanionStore } from './companion'
 import { useDecisionModelStore } from './decision-model'
 import { useDeviceFloorStore } from './device-floor'
 import { useDiaryStore } from './diary'
@@ -156,6 +157,7 @@ const LASTING_WAIT_REASONS: readonly InitiativeWaitReason[] = ['quiet-hours', 'o
 export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
   const initiative = useInitiativeStore()
   const automaticResponse = useAutomaticResponseStore()
+  const companion = useCompanionStore()
   const webSearch = useWebSearchStore()
   const intentions = useIntentionsStore()
   const chat = useChatStore()
@@ -576,7 +578,7 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
     }
   }
 
-  /** Drops the state for a pause of automatic responses, but keeps the count of today's turns. */
+  /** Drops the state for a pause of her own talks, but keeps the count of today's turns. */
   function pauseState() {
     pausedBudget = state.value?.budget ?? pausedBudget
     pendingRhythm = undefined
@@ -589,7 +591,8 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       state.value = undefined
       return
     }
-    if (!automaticResponse.enabled) {
+    // She starts no talk on a device where she is put away, and the next talk waits until she is back.
+    if (!automaticResponse.enabled || !companion.shown) {
       pauseState()
       return
     }
@@ -812,6 +815,17 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       return
     dropRunningTurn()
     pauseState()
+  })
+
+  // The owner puts the character away. A commentary, a screen talk, or small talk needs her there, so it ends as by a
+  // stop of the owner.
+  watch(() => companion.shown, (shown) => {
+    if (shown)
+      return
+    dropRunningTurn()
+    pauseState()
+    if (leadership?.isLeader())
+      void missions.endForeground('owner').catch(error => console.warn('[initiative] Failed to end the mission of a character who is put away:', errorMessageFrom(error)))
   })
 
   // The owner starts to type. A chat input writes a new end time for typing, so the first write of a pause starts it.

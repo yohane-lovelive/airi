@@ -8,13 +8,16 @@ import type { StageComponentState } from './stage-three-transparency'
  * A Stage that fails never reaches `mounted`, and neither does a `disabled` Stage.
  * A `disabled` Stage has no model to load. It shows its own prompt to select one,
  * for example when a synchronized card names a model that this device cannot get.
+ * While the character is away, nothing loads until she comes back.
  */
 export function isStageLoading(params: {
   componentState: StageComponentState
   stageModelRenderer: StageModelRenderer
   hasRenderError: boolean
+  companionShown: boolean
 }) {
   return params.componentState !== 'mounted'
     && !params.hasRenderError
     && params.stageModelRenderer !== 'disabled'
+    && params.companionShown
 }

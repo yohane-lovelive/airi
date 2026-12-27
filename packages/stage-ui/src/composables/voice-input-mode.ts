@@ -1,6 +1,7 @@
 import { onScopeDispose, watch } from 'vue'
 
 import { useChatSessionStore } from '../stores/chat/session-store'
+import { useCompanionStore } from '../stores/companion'
 import { listensContinuously, useHearingStore } from '../stores/modules/hearing'
 import { useSettingsAudioDevice } from '../stores/settings/audio-device'
 import { useVoiceStore } from '../stores/voice'
@@ -21,6 +22,7 @@ export interface VoiceListeningOptions {
  *
  * Each stage page that owns the voice host calls this once. It is the one place that decides whether voice activity
  * detection runs, so a new input mode changes this function and `listensContinuously`, not each app.
+ * Nothing listens while the character is put away, and a call ends then.
  * Scope disposal stops listening and ends a voice call. The page that listens also shows the call controls, so a call
  * that outlived it would listen again, without its controls, when the page comes back.
  */
@@ -28,7 +30,8 @@ export function useVoiceListening(options: VoiceListeningOptions = {}) {
   const voice = useVoiceStore()
   const devices = useSettingsAudioDevice()
   const hearing = useHearingStore()
-  const continuous = options.continuous ?? (() => true)
+  const companion = useCompanionStore()
+  const continuous = () => companion.shown && (options.continuous?.() ?? true)
   // The device store holds the microphone open only where the input mode can listen, so it reads the same decision.
   watch(continuous, (allowed) => {
     devices.continuousAllowed = allowed
@@ -41,6 +44,10 @@ export function useVoiceListening(options: VoiceListeningOptions = {}) {
     else
       void voice.stopListening()
   }, { immediate: true })
+  watch(() => companion.shown, (shown) => {
+    if (!shown)
+      voice.endCall()
+  })
   onScopeDispose(() => {
     voice.endCall()
     void voice.stopListening()
@@ -56,7 +63,8 @@ export interface VoicePushToTalkOptions {
  * Begins a speech input on the voice host for each Push to Talk hold.
  *
  * Use it only in the window that owns the voice host, because it calls the voice store directly.
- * The hold is enabled while microphone input is on and the Hearing input mode is `push-to-talk`.
+ * The hold is enabled while microphone input is on, the Hearing input mode is `push-to-talk`, and the character is not put
+ * away.
  * A press captures the active chat session, so the speech goes to that session even if the user switches sessions before release.
  */
 export function useVoicePushToTalk(options: VoicePushToTalkOptions = {}) {
@@ -64,9 +72,10 @@ export function useVoicePushToTalk(options: VoicePushToTalkOptions = {}) {
   const devices = useSettingsAudioDevice()
   const hearing = useHearingStore()
   const sessions = useChatSessionStore()
+  const companion = useCompanionStore()
 
   return useVoiceHold({
-    enabled: () => hearing.enabled && devices.listening && hearing.inputMode === 'push-to-talk',
+    enabled: () => companion.shown && hearing.enabled && devices.listening && hearing.inputMode === 'push-to-talk',
     sessionId: () => sessions.activeSessionId,
     begin: (sessionId) => {
       if (!hearing.configured) {

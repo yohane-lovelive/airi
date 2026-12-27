@@ -24,6 +24,7 @@ import IndicatorMicVolume from './indicator-mic-volume.vue'
 
 import {
   electronCenterMainWindow,
+  electronCompanionPutAway,
   electronControlsMenuOpen,
   electronMainWindowRefreshUnread,
   electronOpenAnnouncements,
@@ -78,6 +79,7 @@ const registerTooltipSurface = inject(backdropSurfaceHostKey, undefined)?.regist
 const menuOpen = ref(false)
 const openMenuWindow = useElectronEventaInvoke(electronControlsMenuOpen)
 const centerMainWindow = useElectronEventaInvoke(electronCenterMainWindow)
+const putAway = useElectronEventaInvoke(electronCompanionPutAway)
 const { signingIn, signIn } = useControlsIslandSignIn()
 
 // Unread Notifications and unread announcements are in the menu. The dot on the more button tells the user to open it.
@@ -136,6 +138,9 @@ async function openAppMenu() {
       break
     case 'center-main-window':
       centerMainWindow().catch(console.error)
+      break
+    case 'put-away':
+      putAway().catch(console.error)
       break
   }
 }

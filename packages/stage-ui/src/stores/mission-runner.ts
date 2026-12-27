@@ -11,6 +11,7 @@ import { useI18n } from 'vue-i18n'
 import { Ticker } from '../workers/ticker'
 import { useChatStore } from './chat'
 import { useChatSessionStore } from './chat/session-store'
+import { useCompanionStore } from './companion'
 import { useDeviceFloorStore } from './device-floor'
 import { useMissionsStore } from './missions'
 import { useSpeechStore } from './modules/speech'
@@ -38,6 +39,7 @@ export const useMissionRunnerStore = defineStore('mission-runner', () => {
   const chat = useChatStore()
   const chatSession = useChatSessionStore()
   const speech = useSpeechStore()
+  const companion = useCompanionStore()
   const deviceFloor = useDeviceFloorStore()
   const { activeSessionId } = storeToRefs(chatSession)
   const { t } = useI18n()
@@ -76,11 +78,11 @@ export const useMissionRunnerStore = defineStore('mission-runner', () => {
 
   /**
    * Makes sure that the owner gets a reminder. `deliverReminder` tries the model, then the fixed text. If nothing played,
-   * or speech output is off, an operating system notification also shows the fixed text.
+   * speech output is off, or the character is put away, an operating system notification also shows the fixed text.
    */
   async function deliver(sessionId: string, text: string, fixedText: string) {
     const result = await deliverReminder(notice => chat.deliverNotice(sessionId, { ...notice, mustSpeak: true }), text, fixedText)
-    if (result === 'unspoken' || !speechOutputOn())
+    if (result === 'unspoken' || !speechOutputOn() || !companion.shown)
       notifySystem(fixedText)
   }
 

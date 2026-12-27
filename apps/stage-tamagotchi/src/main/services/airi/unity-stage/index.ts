@@ -67,6 +67,8 @@ export interface UnityStageManager {
   sendSignal: (signal: unknown) => void
   /** A sidecar that runs already keeps its output. The output of `input` applies at the next start. */
   start: (input: UnityStageStartInput) => Promise<ElectronStageSidecarStatus>
+  /** Starts the sidecar with the output of its last start. */
+  startAgain: () => Promise<ElectronStageSidecarStatus>
   stop: () => Promise<ElectronStageSidecarStatus>
   subscribe: (callback: (status: ElectronStageSidecarStatus) => void) => () => void
 }
@@ -219,6 +221,7 @@ export function createUnityStageManager(): UnityStageManager {
 
       return host.start()
     },
+    startAgain: () => host.start(),
     async stop() {
       const status = await host.stop()
       // An old file names a socket that no longer exists, so an Editor must not find it.

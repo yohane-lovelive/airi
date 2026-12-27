@@ -15,6 +15,7 @@ import { useAuthStore } from '@proj-airi/stage-ui/stores/auth'
 import { useAutonomySyncStore } from '@proj-airi/stage-ui/stores/autonomy-sync'
 import { useCharacterOrchestratorStore } from '@proj-airi/stage-ui/stores/character'
 import { useChatStore } from '@proj-airi/stage-ui/stores/chat'
+import { useCompanionStore } from '@proj-airi/stage-ui/stores/companion'
 import { useDeviceFloorStore } from '@proj-airi/stage-ui/stores/device-floor'
 import { useDevicePermissionsStore } from '@proj-airi/stage-ui/stores/device-permissions'
 import { usePluginHostInspectorStore } from '@proj-airi/stage-ui/stores/devtools/plugin-host-debug'
@@ -80,6 +81,7 @@ import {
 } from '../shared/eventa/plugin/host'
 import { electronPluginToolsChanged } from '../shared/eventa/plugin/tools'
 import { unityStageStatusChanged } from '../shared/eventa/unity-stage'
+import { initializeCompanionBridge } from './bridges/companion'
 import { initializeElectronAuthCallbackBridge } from './bridges/electron-auth-callback'
 import { initializeIOTraceHubBridge } from './bridges/io-trace-hub'
 import { createElectronOwnerPresenceSource } from './bridges/owner-presence'
@@ -227,8 +229,11 @@ function createFullStageRuntime() {
   useSettingsStageModel()
   useVisionStore()
 
-  if (windowContext.leadership === 'leader-only')
-    useFollowMusic({ enabled: () => beatSyncSettings.followMusic, parameters: () => beatSyncSettings.parameters })
+  if (windowContext.leadership === 'leader-only') {
+    initializeCompanionBridge(context.value)
+    const companion = useCompanionStore()
+    useFollowMusic({ enabled: () => beatSyncSettings.followMusic && companion.shown, parameters: () => beatSyncSettings.parameters })
+  }
 
   let stopAuthenticatedSetup: (() => void) | undefined
   let stopLoggedOutSetup: (() => void) | undefined

@@ -99,6 +99,7 @@ import { assertTaskMediaInput, projectTaskMedia } from './chat/task-context-medi
 import { createTaskContexts, TaskContextBusyError } from './chat/task-contexts'
 import { TaskContextError } from './chat/task-errors'
 import { useCheckInStore } from './checkin'
+import { useCompanionStore } from './companion'
 import { useContextObservabilityStore } from './devtools/context-observability'
 import { useDiaryStore } from './diary'
 import { useFeatureFlagsStore } from './feature-flags'
@@ -297,6 +298,7 @@ const inSpeechPlayer = { roles: [syncedRoles.speechPlayer] }
 
 /** A typed request cannot start a mission that would stay silent. The model tells the owner why. */
 const AUTOMATIC_RESPONSES_OFF = 'Automatic responses are off. The owner can turn them on with the face button on the stage.'
+const COMPANION_AWAY = 'The character is put away on the desktop, so she cannot speak on her own or see the screen. The owner can show her with the AIRI icon in the taskbar tray.'
 
 export const useChatStore = defineStore('chat', () => {
   // A watcher or an await runs outside the setup of this store. The active
@@ -307,6 +309,7 @@ export const useChatStore = defineStore('chat', () => {
   const authStore = useAuthStore()
   const llmStore = useLLM()
   const automaticResponse = useAutomaticResponseStore()
+  const companion = useCompanionStore()
   const llmToolsStore = useLlmToolsStore()
   const llmToolsetPromptsStore = useLlmToolsetPromptsStore()
   // Instantiate the web-search store eagerly so its `configured` watcher registers
@@ -983,6 +986,12 @@ export const useChatStore = defineStore('chat', () => {
     }
     // Only the owner's private conversations start or save recipes. Each recipe runs in its own space.
     const ownerOnly = isOwnerSession(sessionId)
+    /** Why the character cannot speak on her own or look at the screen now. */
+    const absenceReason = () => {
+      if (!automaticResponse.enabled)
+        return AUTOMATIC_RESPONSES_OFF
+      return companion.shown ? undefined : COMPANION_AWAY
+    }
     return async () => [
       ...await sourceTools(),
       // A mission speaks to the owner later, so only the owner's own conversation starts one. The owner can turn missions
@@ -993,8 +1002,9 @@ export const useChatStore = defineStore('chat', () => {
             addReminder: request => missions.addReminder(request, sessionId),
             // Small talk speaks through autonomous turns, so it needs them on.
             addSmallTalk: async (request) => {
-              if (!automaticResponse.enabled)
-                return { ok: false, reason: AUTOMATIC_RESPONSES_OFF }
+              const absence = absenceReason()
+              if (absence)
+                return { ok: false, reason: absence }
               if (!initiative.enabled || !initiative.supported)
                 return { ok: false, reason: 'Autonomous speech is off. The owner can turn it on in Settings > Modules > Autonomous speech.' }
               // Solo talk without a voice only spends tokens on text that nobody listens to.
@@ -1004,8 +1014,9 @@ export const useChatStore = defineStore('chat', () => {
             },
             // Commentary watches the screen and speaks through autonomous turns, so it needs both on.
             addCommentary: async (request) => {
-              if (!automaticResponse.enabled)
-                return { ok: false, reason: AUTOMATIC_RESPONSES_OFF }
+              const absence = absenceReason()
+              if (absence)
+                return { ok: false, reason: absence }
               if (!initiative.enabled || !initiative.supported)
                 return { ok: false, reason: 'Autonomous speech is off. The owner can turn it on in Settings > Modules > Autonomous speech.' }
               if (!perception.enabled || !perception.supported)
@@ -1014,8 +1025,9 @@ export const useChatStore = defineStore('chat', () => {
             },
             // Screen talk sees the screen like a commentary and speaks through autonomous turns, so it needs both on too.
             addScreenTalk: async (request) => {
-              if (!automaticResponse.enabled)
-                return { ok: false, reason: AUTOMATIC_RESPONSES_OFF }
+              const absence = absenceReason()
+              if (absence)
+                return { ok: false, reason: absence }
               if (!initiative.enabled || !initiative.supported)
                 return { ok: false, reason: 'Autonomous speech is off. The owner can turn it on in Settings > Modules > Autonomous speech.' }
               if (!perception.enabled || !perception.supported)
@@ -1024,8 +1036,9 @@ export const useChatStore = defineStore('chat', () => {
             },
             // A watch checks the screen, so it needs screen perception on.
             addWatch: async (request) => {
-              if (!automaticResponse.enabled)
-                return { ok: false, reason: AUTOMATIC_RESPONSES_OFF }
+              const absence = absenceReason()
+              if (absence)
+                return { ok: false, reason: absence }
               if (!perception.enabled || !perception.supported)
                 return { ok: false, reason: 'Screen perception is off. The owner can turn it on in Settings > Modules > Screen perception.' }
               return missions.addWatch({ ...request, app: perceptionRunner.requestedApp(request.app) }, sessionId, perceptionRunner.foregroundApp())

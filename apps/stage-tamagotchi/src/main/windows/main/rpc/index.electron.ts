@@ -17,6 +17,7 @@ import type { NoticeWindowManager } from '../../notice'
 import type { OnboardingWindowManager } from '../../onboarding'
 import type { SettingsWindowManager } from '../../settings'
 import type { WidgetsWindowManager } from '../../widgets'
+import type { Companion } from '../companion'
 
 import { defineInvokeHandler } from '@moeru/eventa'
 import { onWindowClosed } from '@proj-airi/electron-vueuse/main'
@@ -38,6 +39,7 @@ import {
   electronOpenSettings,
   noticeWindowEventa,
 } from '../../../../shared/eventa'
+import { electronCompanionGetShown, electronCompanionPutAway, electronCompanionShow, electronCompanionShownChanged } from '../../../../shared/eventa/companion'
 import { createWindowContext } from '../../../libs/electron/window-context'
 import { createAuthService } from '../../../services/airi/auth'
 import { createGodotStageService } from '../../../services/airi/godot-stage'
@@ -76,6 +78,7 @@ export async function setupMainWindowElectronInvokes(params: {
   setPinned: (pinned: boolean) => void
   /** Centers the main window on its display, and returns its new bounds. Fullscreen mode centers the bounds it returns to. */
   center: () => Rectangle
+  companion: Companion
 }) {
   // TODO: once we refactored eventa to support window-namespaced contexts,
   // we can remove the setMaxListeners call below since eventa will be able to dispatch and
@@ -101,6 +104,11 @@ export async function setupMainWindowElectronInvokes(params: {
   onWindowClosed(params.window, stopPerceptionRecorder)
 
   defineInvokeHandler(context, electronCenterMainWindow, () => params.center())
+  defineInvokeHandler(context, electronCompanionGetShown, () => params.companion.shown)
+  defineInvokeHandler(context, electronCompanionShow, () => params.companion.show())
+  defineInvokeHandler(context, electronCompanionPutAway, () => params.companion.putAway())
+  const stopCompanion = params.companion.onChange(shown => context.emit(electronCompanionShownChanged, shown))
+  onWindowClosed(params.window, stopCompanion)
   defineInvokeHandler(context, electronOpenMainDevtools, () => params.window.webContents.openDevTools({ mode: 'detach' }))
   defineInvokeHandler(context, electronOpenEditor, () => params.editorWindow.openWindow())
   // Speech opens the inlay without focus, so the user can keep working in another app while speaking.

@@ -12,10 +12,11 @@ import { ref } from 'vue'
  * - `starting`: the capture starts.
  * - `running`: frames come in.
  * - `interrupted`: the screen is locked, or the device sleeps.
+ * - `away`: the character is put away, so nobody looks at the screen.
  * - `ended`: the shared screen or window went away. The owner starts again in Settings or from the indicator.
  * - `failed`: the capture could not start.
  */
-export type PerceptionState = 'off' | 'paused' | 'needs-share' | 'starting' | 'running' | 'interrupted' | 'ended' | 'failed'
+export type PerceptionState = 'off' | 'paused' | 'needs-share' | 'starting' | 'running' | 'interrupted' | 'away' | 'ended' | 'failed'
 
 /** What the perception runner reports. */
 export interface PerceptionStatus {

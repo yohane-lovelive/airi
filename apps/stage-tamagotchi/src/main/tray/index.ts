@@ -7,6 +7,7 @@ import type { I18n } from '../libs/i18n'
 import type { ServerChannel } from '../services/airi/channel-server'
 import type { setupBeatSync } from '../windows/beat-sync'
 import type { setupCaptionWindowManager } from '../windows/caption'
+import type { Companion } from '../windows/main/companion'
 import type { SettingsWindowManager } from '../windows/settings'
 import type { WidgetsWindowManager } from '../windows/widgets'
 
@@ -104,6 +105,7 @@ function isPositionMatch(window: BrowserWindow, targetX: number, targetY: number
 
 interface SetupTrayParams {
   mainWindow: BrowserWindow
+  companion: Companion
   settingsWindow: SettingsWindowManager
   captionWindow: ReturnType<typeof setupCaptionWindowManager>
   widgetsWindow: WidgetsWindowManager
@@ -151,6 +153,9 @@ const setupTrayOnce = once((params: SetupTrayParams): void => {
 
     const contextMenu = Menu.buildFromTemplate([
       { label: params.i18n.t('tamagotchi.electron.tray.menu.labels.label.show'), click: () => toggleWindowShow(params.mainWindow) },
+      ...params.companion.shown
+        ? [{ label: params.i18n.t('tamagotchi.electron.tray.menu.labels.label.put_away'), click: () => params.companion.putAway() }]
+        : [],
       { type: 'separator' },
       {
         label: params.i18n.t('tamagotchi.electron.tray.menu.labels.label.adjust_sizes'),
@@ -256,6 +261,7 @@ const setupTrayOnce = once((params: SetupTrayParams): void => {
   params.mainWindow.on('resize', rebuildContextMenu)
   params.mainWindow.on('move', rebuildContextMenu)
   const visibilityChangeUnListener = params.captionWindow.onVisibilityChanged(rebuildContextMenu)
+  const stopCompanionListener = params.companion.onChange(rebuildContextMenu)
 
   rebuildContextMenu()
 
@@ -280,6 +286,7 @@ const setupTrayOnce = once((params: SetupTrayParams): void => {
     params.mainWindow.off('move', rebuildContextMenu)
 
     visibilityChangeUnListener()
+    stopCompanionListener()
     stopLocaleEffect()
 
     rebuildContextMenu.cancel()

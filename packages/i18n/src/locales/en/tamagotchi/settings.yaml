@@ -50,6 +50,11 @@ pages:
       title: MCP Server
   system:
     general:
+      launch-at-login:
+        title: Start AIRI at sign-in to Windows
+        description: AIRI starts in the background without the character. Click the tray icon to show the character.
+        load-error: Failed to load the setting for the start at sign-in.
+        save-error: Failed to update the setting for the start at sign-in.
       hide-app-icon:
         title: Hide taskbar / Dock icon
         description: Keep AIRI in the tray only. Use the tray menu to open windows or quit. Changes apply immediately.

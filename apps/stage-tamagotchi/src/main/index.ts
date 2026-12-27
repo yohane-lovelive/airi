@@ -5,6 +5,7 @@ import type { FileLoggerHandle } from './app/file-logger'
 import type { ComputerUseApprovalRequest } from './services/airi/computer-use/requests'
 import type { AutoUpdater } from './services/electron/auto-updater'
 import type { ChatWindowManager } from './windows/chat'
+import type { Companion } from './windows/main/companion'
 import type { SettingsWindowManager } from './windows/settings'
 import type { FullscreenPlace } from './windows/shared/fullscreen'
 import type { WorkspaceWindowManager } from './windows/workspace'
@@ -90,6 +91,7 @@ import { setupDevtoolsWindow } from './windows/devtools'
 import { setupEditorWindowManager } from './windows/editor'
 import { setupInlayWindowReusable } from './windows/inlay'
 import { setupMainWindow } from './windows/main'
+import { followCompanion } from './windows/main/companion-stage'
 import { setupNoticeWindowManager } from './windows/notice'
 import { setupOnboardingWindowManager } from './windows/onboarding'
 import { setupSettingsWindowReusableFunc } from './windows/settings'
@@ -211,6 +213,7 @@ electronApp.setAppUserModelId('ai.moeru.airi')
 // Track the real user-facing AIRI window because the process also owns hidden utility windows.
 // The second-instance handler should restore the main UI instead of accidentally surfacing internals.
 let userFacingMainWindow: BrowserWindow | undefined
+let companion: Companion | undefined
 let chatWindowManager: ChatWindowManager | undefined
 let settingsWindowManager: SettingsWindowManager | undefined
 let workspaceWindowManager: WorkspaceWindowManager | undefined
@@ -642,6 +645,13 @@ app.whenReady().then(async () => {
         else if (extensionManagementWebContentsId === mainWindowId)
           extensionManagementWebContentsId = undefined
       },
+      onCompanion: (created) => {
+        companion = created
+        const { godotStageManager: godot, unityStageManager: unity } = dependsOn
+        const reportStage = (error: unknown) => log.withError(error).error('Failed to move a stage with the character')
+        followCompanion(created, unity, reportStage)
+        followCompanion(created, { getStatus: godot.getStatus, startAgain: godot.start, stop: godot.stop, subscribe: godot.subscribe }, reportStage)
+      },
       onKeepAbove: (keepAbove) => {
         keepMainWindowAbove = keepAbove
       },
@@ -665,7 +675,11 @@ app.whenReady().then(async () => {
 
   const tray = injeca.provide('app:tray', {
     dependsOn: { mainWindow, settingsWindow, captionWindow, widgetsWindow: widgetsManager, serverChannel, beatSyncBgWindow: beatSync, aboutWindow, inlayWindow, i18n, appConfig },
-    build: async ({ dependsOn }) => setupTray(dependsOn),
+    build: async ({ dependsOn }) => {
+      if (!companion)
+        throw new Error('The tray needs the companion of the main window.')
+      setupTray({ ...dependsOn, companion })
+    },
   })
 
   // Desktop grounding overlay — gated by AIRI_DESKTOP_OVERLAY=1

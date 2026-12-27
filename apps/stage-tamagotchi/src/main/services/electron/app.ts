@@ -16,8 +16,11 @@ import {
   electronAppOpenUserDataFolder,
   electronAppQuit,
   electronAppReloadWindows,
+  electronLaunchAtLoginGet,
+  electronLaunchAtLoginSet,
 } from '../../../shared/eventa'
 import { resolveIsWayland } from '../../app/ozone'
+import { launchesAtLogin, setLaunchAtLogin } from './launch-at-login'
 
 export function createAppService(params: { context: ReturnType<typeof createContext>['context'], window: BrowserWindow }) {
   defineInvokeHandler(params.context, electron.app.isMacOS, () => isMacOS)
@@ -37,6 +40,8 @@ export function createAppService(params: { context: ReturnType<typeof createCont
     return { path }
   })
   defineInvokeHandler(params.context, electronAppQuit, () => app.quit())
+  defineInvokeHandler(params.context, electronLaunchAtLoginGet, () => launchesAtLogin())
+  defineInvokeHandler(params.context, electronLaunchAtLoginSet, enabled => setLaunchAtLogin(enabled))
   defineInvokeHandler(params.context, electronAppReloadWindows, () => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed())

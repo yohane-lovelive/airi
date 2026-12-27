@@ -16,6 +16,7 @@ export type ControlsIslandAction
     | 'unpin_from_top'
     | 'enable_fade_on_hover'
     | 'disable_fade_on_hover'
+    | 'put_away'
     | 'close_app'
     | 'open_menu'
     | 'open_account'

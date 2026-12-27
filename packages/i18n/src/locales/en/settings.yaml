@@ -1589,6 +1589,7 @@ pages:
         starting: The capture starts.
         running: The character sees the screen.
         interrupted: The screen is locked, or the device sleeps.
+        away: The character is put away.
         ended: The shared screen or window went away.
         failed: The capture could not start.
       frames: 'Frames in memory: {count} ({size} MB)'
