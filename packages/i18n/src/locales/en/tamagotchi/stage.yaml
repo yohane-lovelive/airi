@@ -37,6 +37,12 @@ docs:
   'disable-microphone': Turn off microphone
   'pause-automatic-responses': Turn off automatic responses. The character replies only to your messages.
   'resume-automatic-responses': Turn on automatic responses. The character talks on its own and replies to your voice.
+  'show-on-spatial-display': Show the character on the ELF-MN1 spatial reality display
+  'leave-spatial-display': Bring the character back from the ELF-MN1
+  'cancel-spatial-display': Stop waiting for the ELF-MN1
+  'spatial-display-switching': Changing the display of the character...
+  'spatial-display-error': Could not change the display of the character
+  'spatial-display-no-answer': The ELF-MN1 did not answer. Check its cables and its power. The Unity Stage also needs a build with the Sony plugin.
   'drag-to-move-window': Drag to move window
   'mute': Mute
   'unmute': Unmute

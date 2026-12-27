@@ -17,6 +17,7 @@ import { useI18n } from 'vue-i18n'
 
 import StatusIsland from '../status-island/index.vue'
 import ControlsIslandChatButton from './controls-island-chat-button.vue'
+import ControlsIslandDisplay from './controls-island-display.vue'
 import ControlsIslandPerception from './controls-island-perception.vue'
 import ControlsIslandResponse from './controls-island-response.vue'
 import IndicatorMicVolume from './indicator-mic-volume.vue'
@@ -364,6 +365,9 @@ const startDraggingWindow = linuxWindow ? undefined : defineInvoke(context.value
       <!-- The two switches of the model cost: automatic responses, and the frames of the screen. -->
       <ControlsIslandResponse :icon-class="iconClass" />
       <ControlsIslandPerception :icon-class="iconClass" />
+
+      <!-- The Unity stage starts only in a development build, so a packaged app has no button for its display. -->
+      <ControlsIslandDisplay v-if="IS_DEV" />
 
       <DockButton
         data-testid="controls-island-more"

@@ -27,6 +27,12 @@ docs:
   'disable-microphone': マイクをオフ
   'pause-automatic-responses': 自動の応答をオフにします。送ったメッセージにだけ返事をします。
   'resume-automatic-responses': 自動の応答をオンにします。キャラクターが自分から話し、声にも返事をします。
+  'show-on-spatial-display': キャラクターを ELF-MN1 に表示
+  'leave-spatial-display': キャラクターを ELF-MN1 から元の画面に戻す
+  'cancel-spatial-display': ELF-MN1 の待機をやめる
+  'spatial-display-switching': キャラクターの表示先を切り替えています…
+  'spatial-display-error': キャラクターの表示先を切り替えられませんでした
+  'spatial-display-no-answer': ELF-MN1 が応答しません。ケーブルと電源を確認してください。Unity ステージには、Sony のプラグインを入れたビルドも必要です。
   'drag-to-move-window': ウィンドウをドラッグして移動
   'mute': ミュート
   'unmute': ミュート解除

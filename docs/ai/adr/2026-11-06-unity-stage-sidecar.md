@@ -303,6 +303,8 @@ A small interface, `IStageOutput`, has two implementations:
 Step U5a adds the choice of the output in AIRI. It came before the display, because the owner had no cable for the display on 2026-12-11.
 
 - The models page of Settings has a choice next to the Unity Stage button: `window` or `spatial-reality-display`. The device keeps it in `settings/unity-stage/output`, because only this device has the display. The choice applies at a start, so it is locked while the Unity Stage is active.
+- The controls Island of the main window has a button for the display, because the owner changes the display often. The first press starts the Unity Stage on the display. The second press brings the character back to the place before: the window of the Unity Stage or the stage of AIRI. `useSpatialDisplaySwitch` also gives the choice in Settings back.
+- When the display does not answer, the button brings the character back and shows a message. It does not leave the window that the sidecar opens instead. A packaged app has no button, because the Unity Stage starts only in development.
 - `unityStageStart` takes `{ output }`. Electron main checks the value and gives it to the sidecar: `--airi-output=<output>` for a player, and the field `output` of `attach.json` for the Editor. A start while a sidecar runs keeps the output of that sidecar.
 - The sidecar reads the output before it builds the scene, because the output decides the cameras. An unknown value gives the window. `AIRI_UNITY_STAGE_OUTPUT` gives the output to a player with no argument.
 - A build without the Sony plugin cannot show the display, so it uses the window. `stage.ready` tells both outputs, and the status of the sidecar keeps them while it runs. Settings shows a warning when they differ.
