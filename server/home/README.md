@@ -63,6 +63,38 @@ Port 8443 stays free for the phone page of the desktop app.
 3. Sign in on each device with this account. Start with the device that has your data.
 4. Turn on the account sync and the memory sync in Settings > System > Experimental Features.
 
+## Speak without a GPU
+
+A PC without a GPU can speak with [irodori-cpu](https://github.com/nyosegawa/irodori-cpu). It needs an x86-64 processor with AVX2 and about 1 GB of memory. On an Intel N100, one second of work gives about 3.6 seconds of speech.
+
+The devices share the chosen voice of AIRI. This PC needs the same voice under the same id, so make it from the same recordings. Use only recordings of a speaker who agrees.
+
+1. In the Irodori-TTS settings of AIRI on the other PC, make a reference voice. Irodori-TTS-Server keeps its recordings in its `voices` folder, with names such as `airi-mio-x1.wav`. In this example, the id is `mio`.
+2. Copy these recordings to a folder on this PC.
+3. Add this line to `server/home/.env`:
+
+   ```sh
+   COMPOSE_PROFILES='voice'
+   ```
+
+4. Make the voice file in `server/home`. The first run downloads the model, about 1.8 GB.
+
+   ```sh
+   docker compose run --rm --build --user root --volume C:/recordings:/recordings:ro voice "irodori-cpu voice --model irodori-tts-v5-pdd2 /recordings/airi-mio-*.wav /voices/mio.voice.gguf"
+   ```
+
+5. Start the service:
+
+   ```sh
+   docker compose up -d --build --wait
+   ```
+
+6. If you add a voice later, restart the service with `docker compose restart voice`.
+
+The caption and the sampling steps of the Irodori-TTS settings have no effect on this PC. The model sets them.
+
+The voice files are in `server/home/voices`. Keep a copy of them, because the backup does not hold them.
+
 ## Back up and restore
 
 The backups are in `server/home/backups`. Set `BACKUP_DIR` in `.env` to use another folder, for example one on another drive. A backup on the drive of the server does not help when that drive breaks.

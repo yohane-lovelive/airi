@@ -70,6 +70,36 @@ services:
       - ./home/Caddyfile:/etc/caddy/Caddyfile:ro
       - ../apps/ui-server-auth/dist:/srv/sign-in:ro
 
+  # The voice of AIRI on the processor of this PC, for a PC without a GPU. README.md tells how to turn it on.
+  voice:
+    <<: *always
+    profiles: [voice]
+    build: ./home/voice
+    # The other programs of this PC go first when the processor is busy.
+    cpu_shares: 256
+    ports:
+      - '127.0.0.1:8088:8088'
+    volumes:
+      - voice_models:/models
+      - ./home/voices:/voices
+    healthcheck:
+      test: ['CMD', 'curl', '--fail', '--silent', 'http://127.0.0.1:8088/health']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      # The first start downloads the model.
+      start_period: 900s
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        for file in /voices/*.voice.gguf; do
+          [ -e "$$file" ] && set -- "$$@" --add-voice "$$(basename "$$file" .voice.gguf)=$$file"
+        done
+        # AIRI asks for the model `irodori-tts`. Its pages have the origin of the desktop app.
+        exec irodori-cpu serve irodori-tts-v5-pdd2 --host 0.0.0.0 --port 8088 \
+          --model-alias irodori-tts=irodori-tts-v5-pdd2 --codec-decoder w768-48k \
+          --cors-origin http://localhost:5173 "$$@"
+
   # Copies the database and the files each 6 hours. Each day keeps its last copy of the database.
   # The image of the database has the matching pg_dump.
   backup:
@@ -137,3 +167,6 @@ services:
         # The user of the rustfs image. On a new PC, no start of the storage made the folder its own.
         chown --recursive 10001:10001 /storage
         echo 'The backup is back. Start the server again.'
+
+volumes:
+  voice_models:

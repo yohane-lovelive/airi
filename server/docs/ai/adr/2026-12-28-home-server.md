@@ -18,6 +18,8 @@ Add `server/home`, a second compose file over `server/docker-compose.yaml`. The 
 - `S3_PUBLIC_ENDPOINT` is a new optional setting of the API. Signed URLs use this address, and the API talks to the storage on `S3_ENDPOINT` as before.
 - A `backup` service copies the database with `pg_dump` and the folder of the object storage. A copy through the S3 API loses the checksums and the metadata of the files.
 - A `restore` service puts one backup back. It has a profile, so `up` does not start it.
+- A `voice` service runs [irodori-cpu](https://github.com/nyosegawa/irodori-cpu) for a PC without a GPU. It has a profile, because a PC with a GPU speaks with Irodori-TTS-Server on the same port.
+- The devices sync the chosen voice. So the `voice` service answers to the model name and the voice id that AIRI uses with Irodori-TTS-Server. It has no list of its voices, and AIRI then sends only the id of the voice.
 
 ## Scope
 
@@ -28,6 +30,7 @@ Add `server/home`, a second compose file over `server/docker-compose.yaml`. The 
 
 - A public server, several owners, or email.
 - An automatic update of the server.
+- The same sound on both PCs. The CPU model is smaller than the model for a GPU.
 - A backup on another device. The owner chooses the folder.
 
 ## Limits
@@ -50,6 +53,7 @@ graph LR
   API --> Database[(PostgreSQL)]
   API --> Storage
   API --> Embedder
+  Device --> Voice[irodori-cpu on the same PC]
   Backup --> Database
   Backup --> Storage
 ```
@@ -66,6 +70,8 @@ server/
     Caddyfile
     setup.ts
     README.md
+    voice/Dockerfile
+packages/provider-inference/src/providers/local/irodori-tts/  (a server without a voice list)
 ```
 
 ## Sequence
@@ -89,4 +95,6 @@ sequenceDiagram
 
 - Unit test of the object store: signed URLs use the public address, and a deletion uses the internal one.
 - Live check with new volumes: sign up, sign in as the desktop app does, upload and download a file, and refuse a changed signature.
+- Unit test of the Irodori-TTS provider: a server without a voice list gets the id of the voice, and no `irodori` object.
+- Live check of the voice on an Intel N100: AIRI speaks on the phone page.
 - Live check of the backup: delete all volumes, restore, sign in, and download the same file.
