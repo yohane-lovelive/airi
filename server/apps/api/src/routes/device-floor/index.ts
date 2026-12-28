@@ -6,11 +6,12 @@ import { Hono } from 'hono'
 import { maxLength, minLength, object, pipe, regex, safeParse, string } from 'valibot'
 
 import { authGuard } from '../../middlewares/auth'
+import { DevicePresenceSchema } from '../../services/domain/device-floor'
 import { readJsonBody } from '../../services/domain/field-sync'
 
 /** A random id of the client, for example a UUID. */
 const DeviceIdSchema = pipe(string(), minLength(1), maxLength(64), regex(/^[\w-]+$/))
-const ClaimRequestSchema = object({ deviceId: DeviceIdSchema })
+const ClaimRequestSchema = object({ deviceId: DeviceIdSchema, presence: DevicePresenceSchema })
 
 function parseDeviceId(input: unknown) {
   const result = safeParse(DeviceIdSchema, input)
@@ -32,7 +33,7 @@ export function createDeviceFloorRoutes(deviceFloorService: DeviceFloorService) 
       const parsed = safeParse(ClaimRequestSchema, await readJsonBody(c.req))
       if (!parsed.success)
         throw createBadRequestError('Invalid Request', 'INVALID_REQUEST', parsed.issues)
-      return ok(c, await deviceFloorService.claim(user.id, parsed.output.deviceId))
+      return ok(c, await deviceFloorService.claim(user.id, parsed.output.deviceId, parsed.output.presence))
     })
 
     .delete('/:deviceId', async (c) => {

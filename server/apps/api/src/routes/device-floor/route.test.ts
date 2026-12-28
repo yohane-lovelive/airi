@@ -7,9 +7,12 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { createDeviceFloorRoutes } from '.'
 import { mockDB } from '../../libs/mock-db'
-import { createDeviceFloorService, FLOOR_TAKEOVER_MS } from '../../services/domain/device-floor'
+import { createDeviceFloorService, FLOOR_HANDOVER_MS, FLOOR_TAKEOVER_MS } from '../../services/domain/device-floor'
 
 import * as schema from '../../schemas'
+
+/** The time between two heartbeats of a client. */
+const HEARTBEAT_MS = 10_000
 
 interface FloorAnswer { holder: string, held: boolean, heartbeatAt: string }
 
@@ -25,8 +28,8 @@ describe('deviceFloorRoutes', () => {
     }), { user: { id: userId } })
   }
 
-  async function claim(userId: string, deviceId: string) {
-    const response = await requestAs(userId, '/', 'PUT', { deviceId })
+  async function claim(userId: string, deviceId: string, presence = 'shown') {
+    const response = await requestAs(userId, '/', 'PUT', { deviceId, presence })
     expect(response.status).toBe(200)
     return await response.json() as FloorAnswer
   }
@@ -47,10 +50,12 @@ describe('deviceFloorRoutes', () => {
     app.route('/', createDeviceFloorRoutes(createDeviceFloorService(db, { now: () => new Date(now) })))
   })
 
-  it('rejects a request without a user, and an invalid device id', async () => {
+  it('rejects a request without a user, an invalid device id, and an unknown presence', async () => {
     expect((await app.request('/', { method: 'PUT' })).status).toBe(401)
-    expect((await requestAs('owner', '/', 'PUT', { deviceId: 'no spaces' })).status).toBe(400)
-    expect((await requestAs('owner', '/', 'PUT', { deviceId: 'a'.repeat(65) })).status).toBe(400)
+    expect((await requestAs('owner', '/', 'PUT', { deviceId: 'no spaces', presence: 'shown' })).status).toBe(400)
+    expect((await requestAs('owner', '/', 'PUT', { deviceId: 'a'.repeat(65), presence: 'shown' })).status).toBe(400)
+    expect((await requestAs('owner', '/', 'PUT', { deviceId: 'desktop' })).status).toBe(400)
+    expect((await requestAs('owner', '/', 'PUT', { deviceId: 'desktop', presence: 'sleeping' })).status).toBe(400)
   })
 
   it('gives the floor to the first device, keeps it with heartbeats, and lets another device wait', async () => {
@@ -70,6 +75,30 @@ describe('deviceFloorRoutes', () => {
     now += FLOOR_TAKEOVER_MS
     expect(await claim('owner', 'phone')).toMatchObject({ holder: 'phone', held: true })
     expect(await claim('owner', 'desktop')).toMatchObject({ holder: 'phone', held: false })
+  })
+
+  it('gives the floor to the device where the character is closer to the owner, although the holder still answers', async () => {
+    expect(await claim('owner', 'mini-pc', 'away')).toMatchObject({ holder: 'mini-pc', held: true })
+    expect(await claim('owner', 'desktop', 'away')).toMatchObject({ holder: 'mini-pc', held: false })
+    expect(await claim('owner', 'desktop', 'near')).toMatchObject({ holder: 'desktop' })
+    expect(await claim('owner', 'mini-pc', 'phone')).toMatchObject({ holder: 'mini-pc' })
+    expect(await claim('owner', 'desktop', 'shown')).toMatchObject({ holder: 'desktop' })
+    expect(await claim('owner', 'mini-pc', 'phone')).toMatchObject({ holder: 'desktop', held: false })
+
+    // The owner puts her away on the desktop. The holder keeps the floor until a device with a higher rank asks.
+    expect(await claim('owner', 'desktop', 'away')).toMatchObject({ holder: 'desktop' })
+    expect(await claim('owner', 'mini-pc', 'phone')).toMatchObject({ holder: 'mini-pc' })
+  })
+
+  it('lets a new holder speak only after the last one learned that it lost the floor', async () => {
+    await claim('owner', 'mini-pc', 'away')
+
+    expect(await claim('owner', 'desktop', 'shown')).toMatchObject({ holder: 'desktop', held: false })
+    now += HEARTBEAT_MS
+    expect(await claim('owner', 'mini-pc', 'away')).toMatchObject({ holder: 'desktop', held: false })
+    expect(await claim('owner', 'desktop', 'shown')).toMatchObject({ holder: 'desktop', held: false })
+    now += FLOOR_HANDOVER_MS - HEARTBEAT_MS
+    expect(await claim('owner', 'desktop', 'shown')).toMatchObject({ holder: 'desktop', held: true })
   })
 
   it('frees the floor on a release by the holder only', async () => {

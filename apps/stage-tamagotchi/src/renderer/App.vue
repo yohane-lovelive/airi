@@ -416,7 +416,7 @@ function createFullStageRuntime() {
         initiativeRunnerStore.initialize(syncedPinia, ownerPresence)
         perceptionRunnerStore.initialize(syncedPinia, createElectronScreenSource(context.value), createElectronPerceptionRecorder(context.value))
         watchRunnerStore.initialize(syncedPinia)
-        deviceFloorStore.initialize(syncedPinia)
+        deviceFloorStore.initialize(syncedPinia, ownerPresence)
         autonomySyncStore.initialize(syncedPinia)
         memoryWorkStore.initialize(syncedPinia)
         diaryWorkStore.initialize(syncedPinia)

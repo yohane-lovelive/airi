@@ -245,7 +245,7 @@ async function loadStartup() {
       initiativeRunnerStore.initialize(syncedPinia, ownerPresence)
       perceptionRunnerStore.initialize(syncedPinia, createPageScreenSource())
       watchRunnerStore.initialize(syncedPinia)
-      deviceFloorStore.initialize(syncedPinia)
+      deviceFloorStore.initialize(syncedPinia, ownerPresence)
       autonomySyncStore.initialize(syncedPinia)
       memoryWorkStore.initialize(syncedPinia)
       diaryWorkStore.initialize(syncedPinia)

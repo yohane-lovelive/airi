@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 
 import { useAuthStore } from './auth'
+import { useCompanionStore } from './companion'
 import { useDeviceFloorStore } from './device-floor'
 
 const { authedFetch } = vi.hoisted(() => ({
@@ -82,7 +83,7 @@ describe('device floor store', () => {
     await floor.heartbeat()
 
     expect(floor.holdsFloor).toBe(false)
-    expect(JSON.parse(String(floorCalls('PUT').at(-1)![1]?.body))).toEqual({ deviceId: floor.deviceId })
+    expect(JSON.parse(String(floorCalls('PUT').at(-1)![1]?.body))).toEqual({ deviceId: floor.deviceId, presence: 'shown' })
 
     answerFloor('down')
     vi.setSystemTime(Date.now() + 29_000)
@@ -92,6 +93,50 @@ describe('device floor store', () => {
     vi.setSystemTime(Date.now() + 1_000)
     await floor.heartbeat()
     expect(floor.holdsFloor).toBe(true)
+  })
+
+  it('waits for the first answer, because another device can hold the floor', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    signInWithMemorySync()
+    answerFloor('down')
+    const floor = useDeviceFloorStore()
+    floor.initialize(leaderRuntime())
+    await floor.heartbeat()
+    expect(floor.holdsFloor).toBe(false)
+
+    vi.setSystemTime(Date.now() + 30_000)
+    await floor.heartbeat()
+    expect(floor.holdsFloor).toBe(true)
+  })
+
+  it('tells the server at once where the character is, and whether the owner is near while she is put away', async () => {
+    signInWithMemorySync()
+    const companion = useCompanionStore()
+    const floor = useDeviceFloorStore()
+    let idleMs = 60_000
+    floor.initialize(leaderRuntime(), { idleMs: async () => idleMs })
+    const told = () => floorCalls('PUT').map(([, init]) => JSON.parse(String(init?.body)).presence)
+    await vi.waitFor(() => expect(told().at(-1)).toBe('shown'))
+
+    companion.shown = false
+    await vi.waitFor(() => expect(told().at(-1)).toBe('near'))
+    companion.remote = {}
+    await vi.waitFor(() => expect(told().at(-1)).toBe('phone'))
+    idleMs = 11 * 60_000
+    companion.remote = undefined
+    await vi.waitFor(() => expect(told().at(-1)).toBe('away'))
+  })
+
+  it('asks again soon while the device before it still has time to stop', async () => {
+    signInWithMemorySync()
+    const floor = useDeviceFloorStore()
+    authedFetch.mockImplementation(async () => Response.json({ holder: floor.deviceId, held: false, heartbeatAt: new Date().toISOString() }))
+    floor.initialize(leaderRuntime())
+    await vi.waitFor(() => expect(floorCalls('PUT').length).toBeGreaterThan(0))
+    expect(floor.holdsFloor).toBe(false)
+
+    answerFloor(true)
+    await vi.waitFor(() => expect(floor.holdsFloor).toBe(true), { timeout: 4_000 })
   })
 
   it('gives the floor up when the page closes, after the synced runtime has ended', async () => {

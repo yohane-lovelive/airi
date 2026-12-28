@@ -323,6 +323,13 @@
       "when": 1797751823866,
       "tag": "0045_autonomy_features",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798438556217,
+      "tag": "0046_device_floor_rank",
+      "breakpoints": true
     }
   ]
 }

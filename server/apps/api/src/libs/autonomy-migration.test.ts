@@ -28,7 +28,7 @@ describe('the migration of the autonomy features', { timeout: 60_000 }, () => {
     try {
       await apply(client, migrations)
 
-      expect(await columnsOf(client, 'device_floor')).toEqual(['owner_id', 'device_id', 'claimed_at', 'heartbeat_at'])
+      expect(await columnsOf(client, 'device_floor')).toEqual(['owner_id', 'device_id', 'claimed_at', 'heartbeat_at', 'rank'])
       expect(await columnsOf(client, 'autonomy_record_fields')).toContain('secret')
       expect(await columnsOf(client, 'character_memory_vectors')).toContain('embedding')
     }
