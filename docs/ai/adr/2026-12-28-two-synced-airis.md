@@ -41,6 +41,10 @@ Each PC runs a full AIRI. A server on the small PC syncs them. The [home server]
 
 When a phone page comes to the front and the character is put away on that PC, the PC opens the chat with the newest message of any device. It also takes the character of that chat. While the character is on the screen of the PC, its open chat stays.
 
+### The 3D model
+
+A character card names its 3D model by the id of the model, and the card syncs. So each device needs the file under the same id. A new import gets a new id, and a new choice changes the card for all devices. For this reason, a home server also takes the zip of an MMD model. The hosted server refuses it, so AIRI sends an MMD zip only to a home server.
+
 ### Official models
 
 A sign-in on a home server chooses no official provider. An empty module stays empty.
@@ -55,11 +59,13 @@ A sign-in on a home server chooses no official provider. An empty module stays e
 
 - While the gaming PC shows the character, she speaks there, also when the owner is out with the phone. The owner puts her away before leaving.
 - Both PCs need the same version of AIRI and of the server.
-- Settings of one device do not sync: missions, own talk, the mood and diary switches, and the MMD model.
+- Settings of one device do not sync: missions, own talk, and the mood and diary switches.
+- A model from before the sign-in stays on its device until the owner uploads it in the model list.
 - Two messages that arrive at the same time can have a different order on each device.
 
 ## Test plan
 
 - The route tests of the device floor and the tests of the autonomy records on the server.
 - `device-floor`, `autonomy-sync`, `document-feed`, `default`, and the phone host in the apps.
+- The model directory of the server and the model store of the app with an MMD zip, on a home server and on the hosted server.
 - Live check with two AIRIs and a home server: move the character between them, count the times that both hold the floor, make a reminder on the quiet device, and restart a device after the other told a reminder.

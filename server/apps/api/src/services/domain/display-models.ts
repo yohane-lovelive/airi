@@ -11,7 +11,7 @@ import type { UploadSessionService } from './upload-sessions'
 import { Buffer } from 'node:buffer'
 
 import { ApiError, createBadRequestError, createConflictError, createNotFoundError, createPayloadTooLargeError, createPaymentRequiredError, createTooManyRequestsError } from '@proj-airi/backend-shared/http'
-import { ImageThumbnailSchema } from '@proj-airi/server-sdk-shared/v2'
+import { accountDisplayModelFormats, ImageThumbnailSchema } from '@proj-airi/server-sdk-shared/v2'
 import { isAfter } from 'date-fns'
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 
@@ -28,6 +28,7 @@ const DOWNLOAD_EXPIRES_IN_SECONDS = 900
 const FORMATS = {
   'live2d-zip': { extension: 'zip', contentType: 'application/zip', signature: Buffer.from([0x50, 0x4B, 0x03, 0x04]) },
   'vrm': { extension: 'vrm', contentType: 'model/gltf-binary', signature: Buffer.from('glTF') },
+  'pmx-zip': { extension: 'zip', contentType: 'application/zip', signature: Buffer.from([0x50, 0x4B, 0x03, 0x04]) },
 } as const
 
 /** The formats of a preview image, with the leading bytes that the stored object must start with. */
@@ -44,7 +45,7 @@ const NameSchema = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200)
 export const ReserveDisplayModelUploadSchema = v.object({
   id: DisplayModelIdSchema,
   requestId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
-  format: v.picklist(['live2d-zip', 'vrm']),
+  format: v.picklist(accountDisplayModelFormats),
   name: NameSchema,
   originalFilename: v.pipe(v.string(), v.minLength(1), v.maxLength(255)),
   byteSize: v.pipe(v.number(), v.integer(), v.minValue(1)),
@@ -142,7 +143,7 @@ function assertModelMatchesUpload(model: DisplayModelRow | undefined, session: U
  * Private per-account directory of imported display models.
  *
  * Use when:
- * - Clients sync Live2D ZIP and VRM originals between devices.
+ * - Clients sync Live2D ZIP, VRM, and MMD ZIP originals between devices.
  *
  * Expects:
  * - Routes parse input with the exported schemas and pass the authenticated owner.

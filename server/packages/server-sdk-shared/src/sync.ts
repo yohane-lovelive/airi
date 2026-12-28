@@ -291,13 +291,16 @@ export const DisplayModelPreviewSchema = v.object({
 
 export type DisplayModelPreview = v.InferOutput<typeof DisplayModelPreviewSchema>
 
+/** The model files that an account keeps. The hosted server refuses `pmx-zip`, and a home server takes it. */
+export const accountDisplayModelFormats = ['live2d-zip', 'vrm', 'pmx-zip'] as const
+
 /**
  * An imported display model of the account directory in the change feed, without its bytes. A deleted model has
  * `deletedAt` and keeps its other fields.
  */
 export const SyncDisplayModelSchema = v.object({
   id: NonEmptyStringSchema,
-  format: v.picklist(['live2d-zip', 'vrm']),
+  format: v.picklist(accountDisplayModelFormats),
   name: v.string(),
   originalFilename: v.string(),
   byteSize: v.number(),

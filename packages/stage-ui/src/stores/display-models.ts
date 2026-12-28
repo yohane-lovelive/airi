@@ -10,6 +10,7 @@ import { computed, getCurrentScope, ref, watch } from 'vue'
 
 import { displayModelsRepo } from '../database/repos/display-models.repo'
 import { downloadVerified } from '../libs/file-transfer/transfer'
+import { hasCloud } from '../libs/server'
 import { requestDisplayModelDownload, requestDisplayModelPreviewDownload } from '../services/display-model-sync'
 import { resolveCloudOwnerId, useDisplayModelCloudStore } from './display-model-cloud'
 
@@ -62,7 +63,12 @@ export interface DisplayModelURL {
 
 export type DisplayModelSyncStatus = 'local-only' | 'queued' | 'uploading' | 'synced' | 'cloud-only' | 'downloading' | 'failed'
 
-const syncableFormats: string[] = [DisplayModelFormat.Live2dZip, DisplayModelFormat.VRM]
+/** Whether the account of this server keeps a model of this format. The hosted server refuses an MMD zip. */
+function isSyncableFormat(format: DisplayModelFormat): boolean {
+  if (format === DisplayModelFormat.PMXZip)
+    return !hasCloud()
+  return format === DisplayModelFormat.Live2dZip || format === DisplayModelFormat.VRM
+}
 
 const displayModelsPresets: DisplayModel[] = [
   { id: 'preset-live2d-1', format: DisplayModelFormat.Live2dZip, type: 'url', url: presetLive2dProUrl, name: 'Hiyori (Pro)', previewImage: presetLive2dPreview, importedAt: 1733113886840 },
@@ -232,7 +238,7 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
     await announceLocalChange()
 
     // The local copy is already usable. A failed enqueue only delays cloud sync.
-    if (resolveCloudOwnerId(pinia) && syncableFormats.includes(format))
+    if (resolveCloudOwnerId(pinia) && isSyncableFormat(format))
       await uploadDisplayModel(newDisplayModel.id).catch(err => console.error('[display-models] failed to queue cloud upload:', err))
 
     return newDisplayModel
@@ -360,7 +366,7 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
 
     const cloudIds = new Set(cloud.models.map(model => model.id))
     for (const model of displayModels.value) {
-      if (model.type !== 'file' || !syncableFormats.includes(model.format))
+      if (model.type !== 'file' || !isSyncableFormat(model.format))
         continue
       const queued = cloud.uploads[model.id]
       if (queued)
@@ -383,7 +389,7 @@ export const useDisplayModelsStore = defineStore('display-models', () => {
   async function uploadDisplayModel(id: string) {
     const model = displayModels.value.find(item => item.id === id)
     const ownerId = resolveCloudOwnerId(pinia)
-    if (!ownerId || model?.type !== 'file' || !syncableFormats.includes(model.format))
+    if (!ownerId || model?.type !== 'file' || !isSyncableFormat(model.format))
       return
     await cloud.queueUpload(id, ownerId)
   }

@@ -93,6 +93,14 @@ describe('displayModelService', () => {
     expect(await service.completeUpload('owner', target!.uploadId)).toEqual(model)
   })
 
+  it('publishes an MMD zip and keeps its id, so a character finds the model on another device', async () => {
+    const service = createService()
+
+    await upload(service, 'owner', zipBytes, { id: 'display-model-mmd', format: 'pmx-zip' })
+
+    expect(await service.list('owner')).toMatchObject([{ id: 'display-model-mmd', format: 'pmx-zip' }])
+  })
+
   // ROOT CAUSE: Upload-session targets omitted the byte size sent to the signer.
   it('codex Security passes the reserved byte length to storage admission', async () => {
     const service = createService()
@@ -361,6 +369,10 @@ describe('reserveDisplayModelUploadSchema', () => {
 
     expect(result.success).toBe(true)
     expect(result.output).toMatchObject({ sha256: 'ab'.repeat(32) })
+  })
+
+  it('accepts an MMD zip', () => {
+    expect(safeParse(ReserveDisplayModelUploadSchema, { ...input, format: 'pmx-zip', sha256: 'a'.repeat(64) }).success).toBe(true)
   })
 
   it.each([

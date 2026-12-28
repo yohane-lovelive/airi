@@ -16,6 +16,10 @@ import { useSyncPreferencesStore } from './sync-preferences'
 
 const records = vi.hoisted(() => new Map<string, unknown>())
 const listDeviceKeys = vi.hoisted(() => vi.fn(() => [...records.keys()]))
+// The address of the server is fixed at the build. The tests choose between the hosted server and a home server.
+const hasCloud = vi.hoisted(() => vi.fn(() => true))
+
+vi.mock('../libs/server', async importOriginal => ({ ...await importOriginal<typeof import('../libs/server')>(), hasCloud }))
 
 // Node has no IndexedDB. The `device` mount reads and writes `records` instead.
 // IndexedDB returns a copy of each record, so a change is not visible until a write.
@@ -111,6 +115,7 @@ describe('display models store', () => {
     activePinia = createPinia()
     setActivePinia(activePinia)
     vi.clearAllMocks()
+    hasCloud.mockReturnValue(true)
     records.clear()
     vi.mocked(listCloudDisplayModels).mockReset().mockResolvedValue([cloudModel])
     // Signing in refreshes Flux credits. Keep that request off the network.
@@ -439,6 +444,28 @@ describe('display models store', () => {
       expect(vi.mocked(reserveDisplayModelUpload).mock.calls[0][0].name).toBe('x.vrm')
       await flush()
       expect(records.has('undefined')).toBe(false)
+    })
+
+    it('uploads an MMD zip to a home server', async () => {
+      hasCloud.mockReturnValue(false)
+      const store = await startWithModel({ format: DisplayModelFormat.PMXZip, name: 'x.zip' })
+      vi.mocked(reserveDisplayModelUpload).mockResolvedValue(null)
+
+      await store.uploadDisplayModel(modelId)
+      await vi.waitFor(() => expect(reserveDisplayModelUpload).toHaveBeenCalled())
+
+      expect(vi.mocked(reserveDisplayModelUpload).mock.calls[0][0]).toMatchObject({ id: modelId, format: 'pmx-zip' })
+      await flush()
+    })
+
+    it('keeps an MMD zip on the device with the hosted server, which refuses the format', async () => {
+      const store = await startWithModel({ format: DisplayModelFormat.PMXZip, name: 'x.zip' })
+
+      await store.uploadDisplayModel(modelId)
+      await flush()
+
+      expect(reserveDisplayModelUpload).not.toHaveBeenCalled()
+      expect(store.syncStatuses[modelId]).toBeUndefined()
     })
 
     it('keeps a rename during an upload and sends it to the account', async () => {

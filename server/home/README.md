@@ -46,6 +46,8 @@ You need Docker, Node.js, pnpm, and [Tailscale](https://tailscale.com) with HTTP
 
 Port 8443 stays free for the phone page of the desktop app.
 
+On Windows, Docker Desktop and Tailscale start only after a sign-in to Windows. If the server must come back after a restart, turn on "Start Docker Desktop when you sign in to your computer" in the settings of Docker Desktop. An app that starts before the server connects by itself later.
+
 ## Connect a device
 
 1. Write the address into `apps/stage-tamagotchi/.env.local`, and build the app again:
@@ -62,6 +64,7 @@ Port 8443 stays free for the phone page of the desktop app.
 
 3. Sign in on each device with this account. Start with the device that has your data.
 4. Turn on the account sync and the memory sync in Settings > System > Experimental Features.
+5. Upload the 3D model of your character in the model list. A model from before the sign-in stays on its device until then.
 
 ## Speak without a GPU
 

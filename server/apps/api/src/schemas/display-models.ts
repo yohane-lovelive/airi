@@ -1,6 +1,7 @@
 import type { ImageThumbnail } from '@proj-airi/server-sdk-shared/v2'
 import type { InferSelectModel } from 'drizzle-orm'
 
+import { accountDisplayModelFormats } from '@proj-airi/server-sdk-shared/v2'
 import { bigint, integer, jsonb, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
 
 /** Private account directory of imported display models. Bytes live in object storage. */
@@ -9,7 +10,7 @@ export const displayModels = pgTable(
   {
     id: text('id').notNull(),
     ownerId: text('owner_id').notNull(),
-    format: text('format', { enum: ['live2d-zip', 'vrm'] }).notNull(),
+    format: text('format', { enum: accountDisplayModelFormats }).notNull(),
     name: text('name').notNull(),
     originalFilename: text('original_filename').notNull(),
     byteSize: bigint('byte_size', { mode: 'number' }).notNull(),

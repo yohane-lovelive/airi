@@ -3,7 +3,7 @@ import type { InferOutput } from 'valibot'
 
 import type { UploadTarget } from '../libs/file-transfer/transfer'
 
-import { DisplayModelPreviewSchema } from '@proj-airi/server-sdk-shared/v2'
+import { accountDisplayModelFormats, DisplayModelPreviewSchema } from '@proj-airi/server-sdk-shared/v2'
 
 import * as v from 'valibot'
 
@@ -13,7 +13,7 @@ import { SERVER_URL } from '../libs/server'
 
 const CloudDisplayModelSchema = v.object({
   id: v.string(),
-  format: v.picklist(['live2d-zip', 'vrm']),
+  format: v.picklist(accountDisplayModelFormats),
   name: v.string(),
   originalFilename: v.string(),
   byteSize: v.number(),
