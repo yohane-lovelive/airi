@@ -1,0 +1,139 @@
+# The backend for the devices of one owner. It changes ../docker-compose.yaml, so start it as README.md tells.
+# Relative paths start at the folder of that first file.
+name: airi-home
+
+x-always: &always
+  restart: unless-stopped
+
+services:
+  db:
+    <<: *always
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run setup.ts first}
+    ports: !reset []
+
+  redis:
+    <<: *always
+    ports: !reset []
+
+  rustfs:
+    <<: *always
+    environment:
+      RUSTFS_ACCESS_KEY: airi-home
+      RUSTFS_SECRET_KEY: ${STORAGE_SECRET:?Run setup.ts first}
+    ports: !reset []
+
+  rustfs-init:
+    environment:
+      AWS_ACCESS_KEY_ID: airi-home
+      AWS_SECRET_ACCESS_KEY: ${STORAGE_SECRET:?Run setup.ts first}
+
+  api:
+    <<: *always
+    # The local stack reads apps/api/.env files. They hold the secrets of another server.
+    env_file: !reset []
+    environment:
+      API_SERVER_URL: ${PUBLIC_URL:?Run setup.ts first}
+      AUTH_SERVER_URL: ${PUBLIC_URL:?Run setup.ts first}
+      AWS_ACCESS_KEY_ID: airi-home
+      AWS_SECRET_ACCESS_KEY: ${STORAGE_SECRET:?Run setup.ts first}
+      DATABASE_URL: postgres://postgres:${DB_PASSWORD:?Run setup.ts first}@db:5432/postgres
+      INTERNAL_AUTH_PRIVATE_KEY: ${INTERNAL_AUTH_PRIVATE_KEY:?Run setup.ts first}
+      LLM_ROUTER_MASTER_KEY: ${LLM_ROUTER_MASTER_KEY:?Run setup.ts first}
+      # Caddy brings the devices to the object storage on the address of the server.
+      S3_PUBLIC_ENDPOINT: ${PUBLIC_URL:?Run setup.ts first}
+
+  embedder:
+    <<: *always
+
+  auth:
+    <<: *always
+    env_file: !reset []
+    environment:
+      AUTH_UI_URL: ${PUBLIC_URL:?Run setup.ts first}/ui
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Run setup.ts first}
+      DATABASE_URL: postgres://postgres:${DB_PASSWORD:?Run setup.ts first}@db:5432/postgres
+      INTERNAL_AUTH_PUBLIC_JWKS: ${INTERNAL_AUTH_PUBLIC_JWKS:?Run setup.ts first}
+      PUBLIC_URL: ${PUBLIC_URL:?Run setup.ts first}
+      # The owner signs in with an email address. Auth does not start without these values.
+      AUTH_GITHUB_CLIENT_ID: unused
+      AUTH_GITHUB_CLIENT_SECRET: unused
+      AUTH_GOOGLE_CLIENT_ID: unused
+      AUTH_GOOGLE_CLIENT_SECRET: unused
+
+  caddy:
+    <<: *always
+    # Only this PC reaches the port. `tailscale serve` brings the other devices of the owner to it.
+    ports: !override
+      - '127.0.0.1:${LOCAL_PORT:-6112}:3000'
+    volumes: !override
+      - ./home/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../apps/ui-server-auth/dist:/srv/sign-in:ro
+
+  # Copies the database and the files each 6 hours. Each day keeps its last copy of the database.
+  # The image of the database has the matching pg_dump.
+  backup:
+    <<: *always
+    image: ghcr.io/tensorchord/vchord-postgres:pg18-v1.0.0
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      PGHOST: db
+      PGPASSWORD: ${DB_PASSWORD:?Run setup.ts first}
+      PGUSER: postgres
+    volumes:
+      - rustfs_data:/storage
+      - ${BACKUP_DIR:-./home/backups}:/backups
+    entrypoint: ['/bin/bash', '-c']
+    command:
+      - |
+        trap 'exit 0' TERM
+        mkdir -p /backups/database /backups/storage
+        while true; do
+          today="/backups/database/$$(date +%F).dump"
+          # Old copies go only after a new one is complete, so a broken backup does not empty the folder.
+          if pg_dump --format=custom --file=/backups/database/unfinished postgres && mv /backups/database/unfinished "$$today"; then
+            find /backups/database -name '*.dump' -mtime "+$$KEEP_DAYS" -delete
+            echo "The database is in $$today"
+          else
+            echo 'The backup of the database failed. The next try is in 6 hours.' >&2
+          fi
+          # A deleted file stays in the copy, because an older copy of the database can name it.
+          cp --recursive --update --preserve=mode,timestamps /storage/. /backups/storage/ || echo 'The backup of the files failed. The next try is in 6 hours.' >&2
+          sleep 6h & wait $$!
+        done
+
+  # Replaces all data of the server with a backup. `up` does not start it. See README.md.
+  restore:
+    profiles: [restore]
+    image: ghcr.io/tensorchord/vchord-postgres:pg18-v1.0.0
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DAY: ${DAY:-}
+      PGHOST: db
+      PGPASSWORD: ${DB_PASSWORD:?Run setup.ts first}
+      PGUSER: postgres
+    volumes:
+      - rustfs_data:/storage
+      - ${BACKUP_DIR:-./home/backups}:/backups:ro
+    entrypoint: ['/bin/bash', '-c']
+    command:
+      - |
+        set -e
+        dump=$$(ls /backups/database/$${DAY:-*}.dump | tail -1)
+        # Nothing changes unless the backup is readable.
+        pg_restore --list "$$dump" > /dev/null
+        test -d /backups/storage/airi-private
+        echo "The server goes back to $$dump"
+        dropdb --force --maintenance-db=template1 postgres
+        createdb --maintenance-db=template1 --template=template0 postgres
+        pg_restore --exit-on-error --dbname=postgres "$$dump"
+        find /storage -mindepth 1 -delete
+        cp --recursive --preserve=mode,timestamps /backups/storage/. /storage/
+        # The user of the rustfs image. On a new PC, no start of the storage made the folder its own.
+        chown --recursive 10001:10001 /storage
+        echo 'The backup is back. Start the server again.'

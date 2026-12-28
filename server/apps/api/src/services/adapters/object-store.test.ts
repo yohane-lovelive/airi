@@ -77,6 +77,33 @@ describe('s3 object store', () => {
     }
   })
 
+  it('signs URLs for the address that the devices reach, and talks to the storage on its own address', async () => {
+    const requests: string[] = []
+    const server = createServer((request, response) => {
+      requests.push(`${request.method} ${request.url}`)
+      response.writeHead(204).end()
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const address = server.address()
+    if (!address || typeof address === 'string')
+      throw new Error('The test server has no port')
+    const store = createS3ObjectStore({ ...config, S3_ENDPOINT: `http://127.0.0.1:${address.port}`, S3_PUBLIC_ENDPOINT: 'https://home.example.test:8444', S3_FORCE_PATH_STYLE: true })
+    try {
+      const upload = new URL((await store.createUploadTarget({ Key: 'models/one', ContentLength: 4 })).url)
+      const download = new URL(await store.createDownloadUrl('models/one'))
+      for (const url of [upload, download])
+        expect(url.origin + url.pathname).toBe('https://home.example.test:8444/private-bucket/models/one')
+
+      await store.deleteObject('models/one')
+      expect(requests).toEqual([expect.stringMatching(/^DELETE \/private-bucket\/models\/one/)])
+    }
+    finally {
+      store.dispose()
+      server.close()
+    }
+  })
+
   it('signs the content type and metadata headers for a direct upload', async () => {
     const store = createS3ObjectStore({ ...config, S3_ENDPOINT: 'https://objects.example.com', S3_FORCE_PATH_STYLE: true })
     try {

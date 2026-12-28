@@ -13,6 +13,7 @@ while production deployment configuration remains in `proj-airi/airi-railway`.
 - `packages/backend-shared`: shared backend infrastructure (`./http`, `./internal-auth`, `./redis-stream`).
 - `packages/server-sdk-shared`: Eventa contracts for the hosted chat WebSocket.
 - `dev/caddy`: local-only public edge routing for the shared Auth/API origin.
+- `home`: the stack for the devices of one owner, with its own secrets and a backup.
 - `docker-compose.yaml`: complete local API + Auth + embedder + PostgreSQL + Redis + Caddy stack.
 
 ## Run locally
@@ -28,8 +29,9 @@ The command uses `server/docker-compose.yaml` and exposes only Caddy at
 
 ## Self-host for your own devices
 
-Use these steps to sync your chats, character cards, models, and settings
-through your own server. The steps use the local stack above.
+Use these steps to try the sync on one computer. The steps use the local
+stack above, with its public example passwords. For daily use on several
+devices, use [`home`](home/README.md) instead.
 
 1. Create `server/apps/api/.env.local`. Both the API and Auth read this file.
    Make each secret a new random value, for example with `openssl rand -base64 32`.
@@ -92,8 +94,8 @@ The API finds memories by meaning only after that. Until then, the apps find
 them by shared characters. `server/docs/ai/adr/2026-11-02-memory-store-and-search.md`
 has the design.
 
-A phone cannot use `localhost`. It needs the server on an HTTPS address, for
-example through a private network tunnel. This guide does not cover that.
+Another device cannot use `localhost`. It needs the server on an HTTPS address.
+[`home`](home/README.md) gives the server one through Tailscale.
 
 ## Railway deployment
 

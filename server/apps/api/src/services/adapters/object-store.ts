@@ -12,14 +12,17 @@ import { differenceInSeconds } from 'date-fns'
  * The application must stop callers before disposal. SDK errors propagate without translation.
  */
 export function createS3ObjectStore(config: S3Environment) {
-  const client = new S3Client({
+  const createClient = (endpoint: string | undefined) => new S3Client({
     region: config.S3_REGION,
-    endpoint: config.S3_ENDPOINT,
+    endpoint,
     forcePathStyle: config.S3_FORCE_PATH_STYLE ?? false,
     // Direct uploads are signed before their body exists. An automatic checksum
     // would bind the URL to an empty body instead of the uploader's bytes.
     requestChecksumCalculation: 'WHEN_REQUIRED',
   })
+  const client = createClient(config.S3_ENDPOINT)
+  // A signature holds the host name, so the URL for a device needs the address that the device uses.
+  const signer = config.S3_PUBLIC_ENDPOINT ? createClient(config.S3_PUBLIC_ENDPOINT) : client
   const bucket = config.S3_BUCKET
   const expiresIn = 900
 
@@ -71,7 +74,7 @@ export function createS3ObjectStore(config: S3Environment) {
           headers[`x-amz-meta-${key.toLowerCase()}`] = value
       }
       const command = new PutObjectCommand({ ...input, Bucket: bucket })
-      const url = await getSignedUrl(client, command, {
+      const url = await getSignedUrl(signer, command, {
         expiresIn: uploadExpiresIn,
         signingDate,
         signableHeaders: new Set(['content-length', ...Object.keys(headers)]),
@@ -82,12 +85,13 @@ export function createS3ObjectStore(config: S3Environment) {
 
     /** Returns a temporary bearer URL. Callers must authorize access before this call. */
     async createDownloadUrl(objectKey: string) {
-      return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: objectKey }), { expiresIn })
+      return getSignedUrl(signer, new GetObjectCommand({ Bucket: bucket, Key: objectKey }), { expiresIn })
     },
 
     /** Releases SDK connections after dependent callers stop. */
     dispose() {
       client.destroy()
+      signer.destroy()
     },
   }
 }

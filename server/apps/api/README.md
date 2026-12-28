@@ -114,6 +114,7 @@ The local `docker-compose.yaml` stack provides RustFS at `http://s3.localhost:61
 | `S3_BUCKET` | Existing private bucket | Required |
 | `S3_REGION` | AWS region, or the region required by the compatible service | Required |
 | `S3_ENDPOINT` | Custom HTTP(S) endpoint for R2, MinIO, Railway, or another S3 service | AWS endpoint |
+| `S3_PUBLIC_ENDPOINT` | Address of the storage for the devices, when they do not reach `S3_ENDPOINT`. Only signed URLs use it | `S3_ENDPOINT` |
 | `S3_FORCE_PATH_STYLE` | `true` for endpoint/bucket/key addressing, `false` for virtual-hosted addressing | `false` |
 
 For static credentials, set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.

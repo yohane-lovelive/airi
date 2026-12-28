@@ -1,0 +1,28 @@
+# One address for the API, the sign-in, its pages, and the files. See README.md.
+:3000 {
+	route {
+		@internal path /internal /internal/*
+		respond @internal 404
+
+		@auth path /api/auth /api/auth/* /auth /auth/* /.well-known/oauth-authorization-server/api/auth
+		reverse_proxy @auth auth:3000
+
+		# The bucket is private. The storage takes only an address that the API signed for this host name.
+		@files path /airi-private/*
+		reverse_proxy @files rustfs:6113
+
+		root * /srv/sign-in
+		@pages path /ui /ui/*
+		handle @pages {
+			rewrite * /index.html
+			file_server
+		}
+		@assets {
+			path /assets-v2/* /favicon.* /*.png
+			file
+		}
+		file_server @assets
+
+		reverse_proxy api:3000
+	}
+}
