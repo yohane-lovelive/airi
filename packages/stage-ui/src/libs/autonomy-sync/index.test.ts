@@ -2,7 +2,7 @@ import type { Intention, ReminderMission } from '@proj-airi/core-agent'
 
 import { describe, expect, it } from 'vitest'
 
-import { intentionToFields, PROFILE_DOCUMENT_ID, profileToFields, reminderToFields, splitAutonomyChanges } from '.'
+import { diaryToDocuments, intentionToFields, moodsToDocuments, PROFILE_DOCUMENT_ID, profileToFields, reminderToFields, splitAutonomyChanges } from '.'
 
 const REMINDER: ReminderMission = {
   id: 'r1',
@@ -17,7 +17,7 @@ const REMINDER: ReminderMission = {
 
 const INTENTION: Intention = { id: 'i1', text: '旅行の話を聞く', createdAt: 1_000, expiresAt: 90_000 }
 
-const NONE = { reminderIds: new Set<string>(), intentionIds: new Set<string>() }
+const NONE = { reminderIds: new Set<string>(), intentionIds: new Set<string>(), diaryEntries: [] }
 
 describe('autonomy record fields', () => {
   it('keeps a reminder and an intention as a kind and a plain JSON record', () => {
@@ -50,9 +50,15 @@ describe('splitAutonomyChanges', () => {
       upserts: {},
       removals: ['r1', 'i1', 'missing'],
       conflictCopies: [{ documentId: 'r1', fields: reminderToFields(REMINDER) }],
-    }, { reminderIds: new Set(['r1']), intentionIds: new Set(['i1']) })
+    }, { reminderIds: new Set(['r1']), intentionIds: new Set(['i1']), diaryEntries: [] })
 
-    expect(split).toEqual({ reminders: { saved: [], removed: ['r1'] }, intentions: { saved: [], removed: ['i1'] }, rejected: [] })
+    expect(split).toEqual({
+      reminders: { saved: [], removed: ['r1'] },
+      intentions: { saved: [], removed: ['i1'] },
+      moods: {},
+      diary: { saved: [], removed: [], covered: {} },
+      rejected: [],
+    })
   })
 
   it('takes the owner profile of its own document, and clears it on a removal', () => {
@@ -62,5 +68,28 @@ describe('splitAutonomyChanges', () => {
     expect(splitAutonomyChanges({ upserts: { other: profileToFields(profile) }, removals: [], conflictCopies: [] }, NONE).rejected).toEqual(['other'])
     expect(splitAutonomyChanges({ upserts: {}, removals: [PROFILE_DOCUMENT_ID], conflictCopies: [] }, NONE).profile).toBeNull()
     expect(splitAutonomyChanges({ upserts: {}, removals: [], conflictCopies: [] }, NONE).profile).toBeUndefined()
+  })
+
+  it('brings the moods and the diary of another device back as they were', () => {
+    const moods = { 'card-1': { feeling: 0.4, temper: -0.1, at: 5 } }
+    const entry = { characterId: 'card-1', day: '2026-12-28', text: '一緒に散歩した', topic: '次の休み', writtenAt: 6 }
+    const covered = { 'card-1': { day: '2026-12-28', throughAt: 7 } }
+    const upserts = { ...moodsToDocuments(moods), ...diaryToDocuments([entry], covered) }
+
+    const split = splitAutonomyChanges({ upserts, removals: [], conflictCopies: [] }, NONE)
+    expect(split.moods).toEqual(moods)
+    expect(split.diary).toEqual({ saved: [entry], removed: [], covered })
+    expect(split.rejected).toEqual([])
+  })
+
+  it('removes a diary entry that another device deleted, and refuses a mood out of its range', () => {
+    const entry = { characterId: 'card-1', day: '2026-12-28', text: '一緒に散歩した', writtenAt: 6 }
+    const [removal] = Object.keys(diaryToDocuments([entry], {}))
+    const upserts = moodsToDocuments({ 'card-1': { feeling: 4, temper: 0, at: 5 } })
+
+    const split = splitAutonomyChanges({ upserts, removals: [removal], conflictCopies: [] }, { ...NONE, diaryEntries: [entry] })
+    expect(split.diary.removed).toEqual([entry])
+    expect(split.moods).toEqual({})
+    expect(split.rejected).toEqual(Object.keys(upserts))
   })
 })

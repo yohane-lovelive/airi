@@ -20,7 +20,6 @@ function createTestDeps(webAppUrl = 'https://airi.moeru.ai') {
     documentStores: Object.fromEntries(documentSyncCategories.map(category => [category, { onSyncPush: vi.fn() }])) as never,
     memorySearchService: {} as never,
     deviceFloorService: {} as never,
-    autonomyRecordService: {} as never,
     characterService: {} as never,
     chatService: { onSyncOutcome: vi.fn() } as never,
     syncFeedService: {} as never,

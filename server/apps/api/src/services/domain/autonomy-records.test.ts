@@ -5,13 +5,15 @@ import { ApiError } from '@proj-airi/backend-shared/http'
 import { Hono } from 'hono'
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { createAutonomyRecordRoutes } from '.'
 import { mockDB } from '../../libs/mock-db'
-import { createAutonomyRecordService } from '../../services/domain/autonomy-records'
+import { createFieldSyncRoutes } from '../../routes/field-sync'
+import { createAutonomyRecordService } from './autonomy-records'
+import { createChatService } from './chats'
+import { createSyncFeedService, documentFeedSources } from './sync-feed'
 
 import * as schema from '../../schemas'
 
-describe('autonomyRecordRoutes', () => {
+describe('autonomy records', () => {
   let db: Database
   let app: Hono<HonoEnv>
 
@@ -35,7 +37,7 @@ describe('autonomyRecordRoutes', () => {
         c.set('user', user)
       await next()
     })
-    app.route('/', createAutonomyRecordRoutes(createAutonomyRecordService(db)))
+    app.route('/', createFieldSyncRoutes(createAutonomyRecordService(db), 'Autonomy Record'))
   })
 
   it('rejects a request without a user', async () => {
@@ -62,10 +64,30 @@ describe('autonomyRecordRoutes', () => {
     expect((await pushAs('owner', 'd', [{ key: 'record', baseRevision: 0, value: { text: 'a'.repeat(17_000) } }])).status).toBe(413)
   })
 
-  it('stores the owner profile as its own kind', async () => {
-    const pushed = await pushAs('owner', 'owner-profile', [{ key: 'kind', baseRevision: 0, value: 'profile' }, { key: 'record', baseRevision: 0, value: { text: 'ラーメンが好き', updatedAt: 1 } }])
+  it.each([
+    ['profile', 'owner-profile', { text: 'ラーメンが好き', updatedAt: 1 }],
+    ['mood', 'mood:card-1', { characterId: 'card-1', feeling: 0.4, temper: 0.1, at: 1 }],
+    ['diary-entry', 'diary:2026-12-28:card-1', { characterId: 'card-1', day: '2026-12-28', text: '一緒に散歩した', writtenAt: 1 }],
+    ['diary-coverage', 'diary-coverage:card-1', { characterId: 'card-1', day: '2026-12-28', throughAt: 1 }],
+  ])('stores a record of the kind %s', async (kind, id, record) => {
+    const pushed = await pushAs('owner', encodeURIComponent(id), [{ key: 'kind', baseRevision: 0, value: kind }, { key: 'record', baseRevision: 0, value: record }])
 
     expect(pushed.status).toBe(200)
+    expect(await pushed.json()).toMatchObject({ document: { id }, conflicts: [] })
+  })
+
+  // A reminder that the owner makes on one device must reach the device that speaks, while both apps run.
+  it('tells the devices of the account about each change, and gives them the records in the feed', async () => {
+    const service = createAutonomyRecordService(db)
+    const feed = createSyncFeedService(db, createChatService(db), documentFeedSources([{ category: 'autonomy-record', store: service }]))
+    const pushes: unknown[] = []
+    service.onSyncPush(push => pushes.push(push))
+
+    await service.push('owner', 'r1', [{ key: 'kind', baseRevision: 0, value: 'reminder' }, { key: 'record', baseRevision: 0, value: { id: 'r1' } }])
+
+    expect(pushes).toMatchObject([{ userId: 'owner', event: { fromCursor: 0, cursor: 1, changes: { autonomyRecords: [{ id: 'r1' }] } } }])
+    const { changes } = await feed.readChanges('owner', { since: 0, categories: ['autonomy-record'] })
+    expect(changes.autonomyRecords?.map(document => document.id)).toEqual(['r1'])
   })
 
   it('removes the records of a deleted account', async () => {

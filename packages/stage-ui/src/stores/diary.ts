@@ -7,10 +7,16 @@ import { composeDiaryPrompt, DIARY_LIMITS, recentDiaryEntries } from '../libs/di
 
 export type { DiaryEntry } from '../libs/diary'
 
-// The settings that this module reads and writes. The diary stays on this device.
+// The settings that this module reads and writes. The sync of the settings leaves the diary out: its entries are records
+// of `useAutonomySyncStore`, which only a self-hosted server has.
 defineProfileSetting('diary', 'enabled', { syncGroup: 'none' })
 defineProfileSetting('diary', 'entries', { syncGroup: 'none' })
 defineProfileSetting('diary', 'covered', { syncGroup: 'none' })
+
+/** The entries that the diary keeps, newest day first. */
+function keptEntries(entries: readonly DiaryEntry[]) {
+  return entries.toSorted((left, right) => right.day.localeCompare(left.day)).slice(0, DIARY_LIMITS.maxEntries)
+}
 
 function isEntryOf(entry: DiaryEntry, { characterId, day }: Pick<DiaryEntry, 'characterId' | 'day'>) {
   return entry.characterId === characterId && entry.day === day
@@ -31,14 +37,21 @@ export const useDiaryStore = defineStore('diary', () => {
 
   /** Saves an entry, and replaces the entry of the same day. `throughAt` is the time of the newest message that it covers. */
   function save(entry: DiaryEntry, throughAt: number) {
-    entries.value = [entry, ...entries.value.filter(other => !isEntryOf(other, entry))]
-      .toSorted((left, right) => right.day.localeCompare(left.day))
-      .slice(0, DIARY_LIMITS.maxEntries)
+    entries.value = keptEntries([entry, ...entries.value.filter(other => !isEntryOf(other, entry))])
     covered.value = { ...covered.value, [entry.characterId]: { day: entry.day, throughAt } }
   }
 
   function remove(entry: Pick<DiaryEntry, 'characterId' | 'day'>) {
     entries.value = entries.value.filter(other => !isEntryOf(other, entry))
+  }
+
+  /** Takes the changes of another device. */
+  function applySyncDiary(changes: { saved: DiaryEntry[], removed: Pick<DiaryEntry, 'characterId' | 'day'>[], covered: Record<string, DiaryCoverage> }) {
+    const changed = [...changes.saved, ...changes.removed]
+    if (changed.length)
+      entries.value = keptEntries([...changes.saved, ...entries.value.filter(entry => !changed.some(other => isEntryOf(entry, other)))])
+    if (Object.keys(changes.covered).length)
+      covered.value = { ...covered.value, ...changes.covered }
   }
 
   /** The newest entries of a character that she can still talk about, oldest first. */
@@ -51,5 +64,5 @@ export const useDiaryStore = defineStore('diary', () => {
     return composeDiaryPrompt(recentOf(characterId))
   }
 
-  return { enabled, entries, covered, save, remove, recentOf, promptOf }
+  return { enabled, entries, covered, save, remove, applySyncDiary, recentOf, promptOf }
 })

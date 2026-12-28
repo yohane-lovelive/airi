@@ -14,16 +14,17 @@ import { computed, effectScope, onScopeDispose, ref, watch } from 'vue'
 
 import { accountSyncRepo, documentMirrorRepo, itemMirrorRepo } from '../database/repos/account-sync.repo'
 import { documentSyncRepo } from '../database/repos/document-sync.repo'
-import { CHARACTER_CARDS_FEED, CHARACTER_MEMORIES_FEED, createAccountSyncClient, createDocumentCollectionKind, createDocumentSyncKind, createSettingsCollection, SyncEngine } from '../libs/account-sync'
+import { AUTONOMY_RECORDS_FEED, CHARACTER_CARDS_FEED, CHARACTER_MEMORIES_FEED, createAccountSyncClient, createDocumentCollectionKind, createDocumentSignalKind, createDocumentSyncKind, createSettingsCollection, SyncEngine } from '../libs/account-sync'
 import { createItemMirrorKind, DISPLAY_MODELS_FEED } from '../libs/account-sync/item-mirror'
 import { authedFetch } from '../libs/auth-fetch'
 import { createChatWsClient } from '../libs/chat-sync'
 import { createChatSyncKind } from '../libs/chat-sync/sync-kind'
 import { ACCOUNT_SYNC_FLAG } from '../libs/feature-flags'
-import { SERVER_URL } from '../libs/server'
+import { hasCloud, SERVER_URL } from '../libs/server'
 import { SyncRunner, watchSyncTriggers } from '../libs/sync-runner'
 import { createAccountFilesSyncKind } from './account-files'
 import { useAuthStore } from './auth'
+import { useAutonomySyncStore } from './autonomy-sync'
 import { useChatSessionStore } from './chat/session-store'
 import { useDisplayModelCloudStore } from './display-model-cloud'
 import { useFeatureFlagsStore } from './feature-flags'
@@ -181,6 +182,12 @@ export const useAccountSyncStore = defineStore('account-sync', () => {
           // A failed upload or rename waits. Each run of the engine starts the model run, which retries it.
           pending: () => useDisplayModelCloudStore(pinia).accountSyncPending,
           onChanged: () => void useDisplayModelCloudStore(pinia).synchronize().catch(error => console.warn('[account-sync] The model sync did not start:', errorMessageFrom(error))),
+        }),
+        // The reminders, the moods, and the diary keep their own run. The hosted server has no such records.
+        createDocumentSignalKind({
+          feed: AUTONOMY_RECORDS_FEED,
+          isEnabled: () => charactersEnabled.value && !hasCloud(),
+          onChanged: () => void useAutonomySyncStore(pinia).synchronizeRecords(),
         }),
         // Settings and recipes have no run of their own. The engine runs their sync after the feed read. The provider
         // connections and the keys are settings: sealed fields of the `providers` group.

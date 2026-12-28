@@ -3,7 +3,7 @@ import type { DocumentMirrorRecord, DocumentMirrorStore } from './document-feed'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { CHARACTER_CARDS_FEED, createDocumentSyncKind, createMirroredDocumentClient, mergeMirrorDocuments } from './document-feed'
+import { AUTONOMY_RECORDS_FEED, CHARACTER_CARDS_FEED, createDocumentSignalKind, createDocumentSyncKind, createMirroredDocumentClient, mergeMirrorDocuments } from './document-feed'
 
 function documentOf(id: string, revision: number, name = id): RemoteDocument {
   return { id, revision, deletedAt: null, fields: [{ key: '/name', revision, value: name }] }
@@ -40,6 +40,28 @@ describe('mergeMirrorDocuments', () => {
     const merged = mergeMirrorDocuments({ a: documentOf('a', 3, 'new') }, [documentOf('a', 2, 'old'), documentOf('b', 1)])
     expect(merged.a.fields[0].value).toBe('new')
     expect(merged.b.revision).toBe(1)
+  })
+})
+
+describe('createDocumentSignalKind', () => {
+  it('starts one run after a read of the feed, and a run at once for a pushed event', async () => {
+    const onChanged = vi.fn()
+    const kind = createDocumentSignalKind({ feed: AUTONOMY_RECORDS_FEED, isEnabled: () => true, onChanged })
+    const changes = { chats: [], messages: [], autonomyRecords: [documentOf('r1', 1)] }
+
+    await kind.apply({ chats: [], messages: [], characterCards: [documentOf('a', 1)] }, context, 'event')
+    await kind.push(context)
+    expect(onChanged).not.toHaveBeenCalled()
+
+    await kind.apply(changes, context, 'page')
+    await kind.apply(changes, context, 'page')
+    expect(onChanged).not.toHaveBeenCalled()
+    await kind.push(context)
+    await kind.push(context)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+
+    await kind.apply(changes, context, 'event')
+    expect(onChanged).toHaveBeenCalledTimes(2)
   })
 })
 

@@ -9,6 +9,7 @@ import { onScopeDispose } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { Ticker } from '../workers/ticker'
+import { useAutonomySyncStore } from './autonomy-sync'
 import { useChatStore } from './chat'
 import { useChatSessionStore } from './chat/session-store'
 import { useCompanionStore } from './companion'
@@ -41,6 +42,7 @@ export const useMissionRunnerStore = defineStore('mission-runner', () => {
   const speech = useSpeechStore()
   const companion = useCompanionStore()
   const deviceFloor = useDeviceFloorStore()
+  const autonomySync = useAutonomySyncStore()
   const { activeSessionId } = storeToRefs(chatSession)
   const { t } = useI18n()
 
@@ -104,6 +106,9 @@ export const useMissionRunnerStore = defineStore('mission-runner', () => {
   async function tick() {
     // Reminders sync between devices, so only the device that holds the floor delivers them.
     if (!leadership?.isLeader() || !missions.enabled || !deviceFloor.holdsFloor)
+      return
+    // After a start, another device can have delivered a reminder that still waits here.
+    if (!autonomySync.checked)
       return
     await missions.ready()
     const now = Date.now()

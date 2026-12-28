@@ -5,6 +5,7 @@ import type { EnvelopeCrypto } from '../../utils/envelope-crypto'
 import type { FieldSyncStore } from './field-sync'
 
 import { createAccountRecipeService, createAccountSettingService, createAccountToolCardService } from './account-documents'
+import { createAutonomyRecordService } from './autonomy-records'
 import { createCharacterCardService } from './character-cards'
 import { createCharacterMemoryService } from './character-memories'
 
@@ -18,6 +19,7 @@ export function createDocumentStores(db: Database, envelopeCrypto: EnvelopeCrypt
     'setting': createAccountSettingService(db, envelopeCrypto),
     'recipe': createAccountRecipeService(db),
     'tool-card': createAccountToolCardService(db),
+    'autonomy-record': createAutonomyRecordService(db),
   }
 }
 
@@ -28,6 +30,7 @@ export const documentRoutes: Record<DocumentSyncCategory, { path: string, docume
   'setting': { path: 'settings', documentName: 'Setting Group' },
   'recipe': { path: 'recipes', documentName: 'Recipe' },
   'tool-card': { path: 'tool-cards', documentName: 'Tool Card' },
+  'autonomy-record': { path: 'autonomy-records', documentName: 'Autonomy Record' },
 }
 
 /** Each kind with its store, in the order of `documentRoutes`. */

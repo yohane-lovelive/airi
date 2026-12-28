@@ -23,6 +23,8 @@ export const CHARACTER_MEMORIES_FEED = documentFeed('character-memories', 'chara
 export const SETTINGS_FEED = documentFeed('settings', 'setting')
 /** One document for each recipe. */
 export const RECIPES_FEED = documentFeed('recipes', 'recipe')
+/** One document for each reminder, intention, mood, and diary entry. Only a self-hosted server has them. */
+export const AUTONOMY_RECORDS_FEED = documentFeed('autonomy-records', 'autonomy-record')
 
 /**
  * What the account holds of each document of one feature, as the feed delivered it.
@@ -200,5 +202,49 @@ export function createDocumentSyncKind(options: {
     async reset(context) {
       await store.update(feed, context.userId, () => ({ ready: false, documents: {} }))
     },
+  }
+}
+
+/**
+ * The part of the account sync for a feature that reads its full list in each run. The feed only starts the run, so the
+ * change of another device arrives while this device runs. It keeps no mirror.
+ *
+ * Use when:
+ * - The documents of the feature are few, and a run must see the account as it is now, for example before a reminder.
+ */
+export function createDocumentSignalKind(options: {
+  feed: DocumentFeed
+  isEnabled: () => boolean
+  /** Starts a run of the feature. */
+  onChanged: () => void
+}): SyncKind {
+  const { feed, isEnabled, onChanged } = options
+  /** One run follows a read of the feed, whatever number of pages it has. */
+  let changedInPages = false
+
+  return {
+    key: feed.name,
+    categories: [feed.category],
+    isEnabled,
+
+    async apply(changes, context, origin) {
+      if (!changes[feed.changeSetKey]?.length || !context.isCurrent())
+        return
+      if (origin === 'event')
+        onChanged()
+      else
+        changedInPages = true
+    },
+
+    async push() {
+      if (changedInPages) {
+        changedInPages = false
+        onChanged()
+      }
+      return { pending: 0, refused: [] }
+    },
+
+    // A run reads the account again each time, so there is nothing to drop.
+    async reset() {},
   }
 }

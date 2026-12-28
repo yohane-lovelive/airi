@@ -4,7 +4,8 @@ import { initiativeTimeFrom, moodAt, moveMood, NEUTRAL_MOOD } from '@proj-airi/c
 import { defineDeviceSetting, defineProfileSetting, useDeviceSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { defineStore } from 'pinia'
 
-// The settings that this module reads and writes. The moods stay on this device.
+// The settings that this module reads and writes. The sync of the settings leaves the moods out: they are records of
+// `useAutonomySyncStore`, which only a self-hosted server has.
 defineDeviceSetting('mood', 'enabled')
 defineProfileSetting('mood', 'states', { syncGroup: 'none' })
 
@@ -31,5 +32,11 @@ export const useMoodStore = defineStore('mood', () => {
     states.value = { ...states.value, [characterId]: moveMood(states.value[characterId], event, initiativeTimeFrom(new Date()), characterId) }
   }
 
-  return { enabled, moodOf, feel }
+  /** Takes the moods of another device. */
+  function applySyncMoods(moods: Record<string, MoodState>) {
+    if (Object.keys(moods).length)
+      states.value = { ...states.value, ...moods }
+  }
+
+  return { enabled, states, moodOf, feel, applySyncMoods }
 })

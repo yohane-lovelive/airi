@@ -61,9 +61,12 @@ function missingRecords(state: SyncState, local: Record<string, DocumentFields>)
  * Returns:
  * - `lastSyncedAt`, the start of the last run that ended without an error. Records that changed after it are not on
  *   the server yet.
+ * - `hasRun`, whether a run ended for the current account, also with an error. Before it, the local records can be
+ *   older than the records of the account.
  */
 export function useLeaderDocumentSync(options: LeaderDocumentSyncOptions) {
   const lastSyncedAt = ref<number>()
+  const hasRun = ref(false)
   let leadership: Pick<SyncedPiniaRuntime, 'isLeader' | 'onLeadershipChange'> | undefined
   let client: DocumentSyncClient | undefined
   let activeRun: Promise<void> | undefined
@@ -105,12 +108,15 @@ export function useLeaderDocumentSync(options: LeaderDocumentSyncOptions) {
       do {
         hasQueuedRun = false
         lastRunStartedAt = Date.now()
+        const ownerId = toValue(options.userId)
         try {
-          await runOnce(toValue(options.userId))
+          await runOnce(ownerId)
         }
         catch (error) {
           console.error(`[${options.name}-sync] Synchronization failed:`, errorMessageFrom(error))
         }
+        if (toValue(options.userId) === ownerId)
+          hasRun.value = true
       } while (hasQueuedRun && canRun())
     })()
 
@@ -132,6 +138,7 @@ export function useLeaderDocumentSync(options: LeaderDocumentSyncOptions) {
   watch(options.changeSignal, () => void requestAfterChange())
   watch(() => toValue(options.userId), () => {
     lastSyncedAt.value = undefined
+    hasRun.value = false
     void synchronizeNow()
   })
   watch(() => toValue(options.active), (on) => {
@@ -170,6 +177,7 @@ export function useLeaderDocumentSync(options: LeaderDocumentSyncOptions) {
 
   return {
     lastSyncedAt: readonly(lastSyncedAt),
+    hasRun: readonly(hasRun),
     synchronize: synchronizeNow,
     initialize,
     dispose,

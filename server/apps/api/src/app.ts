@@ -12,7 +12,6 @@ import type { RevenuecatSubscriberClient } from './services/adapters/revenuecat-
 import type { RevenuecatSubscriptionSync } from './services/adapters/revenuecat-subscriptions'
 import type { AccountFileService } from './services/domain/account-files'
 import type { AttachmentService } from './services/domain/attachments'
-import type { AutonomyRecordService } from './services/domain/autonomy-records'
 import type { BillingService } from './services/domain/billing/billing-service'
 import type { LlmBillingService } from './services/domain/billing/llm-billing'
 import type { CharacterService } from './services/domain/characters'
@@ -72,7 +71,6 @@ import { createVerifier as createAppleIapVerifier } from './routes/apple-iap/ver
 import { createAttachmentRoutes } from './routes/attachments'
 import { createAudioSpeechWsHandlers } from './routes/audio-speech-ws'
 import { createAudioTranscriptionStreamHandler } from './routes/audio-transcription-stream/route'
-import { createAutonomyRecordRoutes } from './routes/autonomy-records'
 import { createCharacterRoutes } from './routes/characters'
 import { createChatWsRuntime } from './routes/chat-ws/runtime'
 import { publishChatSyncOutcome, publishSyncNotice, publishSyncPush } from './routes/chat-ws/sync-push'
@@ -103,7 +101,6 @@ import { createRevenuecatSubscriberClient } from './services/adapters/revenuecat
 import { createRevenuecatSubscriptionSync } from './services/adapters/revenuecat-subscriptions'
 import { createAccountFileService } from './services/domain/account-files'
 import { createAttachmentService } from './services/domain/attachments'
-import { createAutonomyRecordService } from './services/domain/autonomy-records'
 import { createBillingService } from './services/domain/billing/billing-service'
 import { createLlmBillingService } from './services/domain/billing/llm-billing'
 import { SpeechBilling } from './services/domain/billing/speech-billing'
@@ -137,7 +134,6 @@ interface AppDeps {
   documentStores: DocumentStores
   memorySearchService: MemorySearchService
   deviceFloorService: DeviceFloorService
-  autonomyRecordService: AutonomyRecordService
   characterService: CharacterService
   chatService: ChatService
   syncFeedService: SyncFeedService
@@ -506,11 +502,6 @@ export async function buildApp(deps: AppDeps) {
     .route('/api/v1/device-floor', createDeviceFloorRoutes(deps.deviceFloorService))
 
     /**
-     * Autonomy record routes synchronize the reminders and intentions of a user between devices.
-     */
-    .route('/api/v1/autonomy-records', createAutonomyRecordRoutes(deps.autonomyRecordService))
-
-    /**
      * Display model routes sync imported Live2D and VRM originals through private object storage.
      */
     .route('/api/v1/display-models', createDisplayModelRoutes(deps.displayModelService))
@@ -767,11 +758,6 @@ export async function createApp() {
     build: ({ dependsOn }) => createCharacterService(dependsOn.db, dependsOn.otel?.engagement),
   })
 
-  const autonomyRecordService = injeca.provide('services:autonomyRecords', {
-    dependsOn: { db },
-    build: ({ dependsOn }) => createAutonomyRecordService(dependsOn.db),
-  })
-
   const deviceFloorService = injeca.provide('services:deviceFloor', {
     dependsOn: { db },
     build: ({ dependsOn }) => createDeviceFloorService(dependsOn.db),
@@ -965,7 +951,7 @@ export async function createApp() {
   // Auth publishes `user.deleted` to `account-events`; the stream consumer runs
   // `softDeleteAll` asynchronously without republishing the event.
   const userDeletionService = injeca.provide('services:userDeletion', {
-    dependsOn: { paymentService, fluxService, providerService, characterService, documentStores, accountFileService, chatService, attachmentService, memorySearchService, deviceFloorService, autonomyRecordService },
+    dependsOn: { paymentService, fluxService, providerService, characterService, documentStores, accountFileService, chatService, attachmentService, memorySearchService, deviceFloorService },
     build: ({ dependsOn }) => {
       const service = createUserDeletionService()
       // priority: 20 = financial / cache state (Flux balance + Redis),
@@ -979,7 +965,6 @@ export async function createApp() {
       service.register({ name: 'files', priority: 30, softDelete: ({ userId }) => dependsOn.accountFileService.deleteAllForUser(userId) })
       service.register({ name: 'memoryVectors', priority: 30, softDelete: ({ userId }) => dependsOn.memorySearchService.deleteAllForUser(userId) })
       service.register({ name: 'deviceFloor', priority: 30, softDelete: ({ userId }) => dependsOn.deviceFloorService.deleteAllForUser(userId) })
-      service.register({ name: 'autonomyRecords', priority: 30, softDelete: ({ userId }) => dependsOn.autonomyRecordService.deleteAllForUser(userId) })
       service.register({ name: 'chats', priority: 30, softDelete: ({ userId }) => dependsOn.chatService.deleteAllForUser(userId) })
       service.register({ name: 'attachments', priority: 30, softDelete: ({ userId }) => dependsOn.attachmentService.deleteAllForUser(userId) })
       return service
@@ -1032,7 +1017,6 @@ export async function createApp() {
     documentStores,
     memorySearchService,
     deviceFloorService,
-    autonomyRecordService,
     characterService,
     chatService,
     syncFeedService,
@@ -1077,7 +1061,6 @@ export async function createApp() {
     documentStores: resolved.documentStores,
     memorySearchService: resolved.memorySearchService,
     deviceFloorService: resolved.deviceFloorService,
-    autonomyRecordService: resolved.autonomyRecordService,
     characterService: resolved.characterService,
     chatService: resolved.chatService,
     syncFeedService: resolved.syncFeedService,

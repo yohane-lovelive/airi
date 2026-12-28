@@ -198,6 +198,8 @@ export const documentChangeSetKeys = {
   'recipe': 'recipes',
   /** One document for each saved tool card. */
   'tool-card': 'toolCards',
+  /** One document for each reminder, intention, mood, and diary entry of the characters. The hosted API has no such kind. */
+  'autonomy-record': 'autonomyRecords',
 } as const
 
 export type DocumentSyncCategory = keyof typeof documentChangeSetKeys
@@ -240,7 +242,7 @@ export type ProviderConnection = v.InferOutput<typeof ProviderConnectionSchema>
 
 /** An empty list for each kind of document, to start a change set. The return type fails to compile when a kind is missing. */
 export function emptyDocumentChanges(): Record<DocumentChangeSetKey, SyncDocument[]> {
-  return { characterCards: [], characterMemories: [], settings: [], recipes: [], toolCards: [] }
+  return { characterCards: [], characterMemories: [], settings: [], recipes: [], toolCards: [], autonomyRecords: [] }
 }
 
 /**

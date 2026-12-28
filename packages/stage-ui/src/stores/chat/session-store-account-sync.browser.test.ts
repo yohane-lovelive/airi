@@ -51,7 +51,7 @@ vi.mock('../../libs/product-signals', () => ({
 }))
 
 vi.mock('../../libs/auth-fetch', () => ({ authedFetch: vi.fn() }))
-vi.mock('../../libs/server', () => ({ SERVER_URL: 'http://test', getCloudUrl: () => 'http://test-cloud' }))
+vi.mock('../../libs/server', () => ({ SERVER_URL: 'http://test', getCloudUrl: () => 'http://test-cloud', hasCloud: () => true }))
 
 vi.mock('../../libs/chat-sync', async importOriginal => ({
   ...await importOriginal<typeof import('../../libs/chat-sync')>(),

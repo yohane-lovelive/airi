@@ -9,9 +9,9 @@ import { autonomyRecordFields, autonomyRecords } from '../../schemas/autonomy-re
 import { createFieldSyncStore } from './field-sync'
 
 /** The kinds of records. The client checks the content of each kind, because the server does not know its shape. */
-const RECORD_KINDS = new Set(['reminder', 'intention', 'profile'])
+const RECORD_KINDS = new Set(['reminder', 'intention', 'profile', 'mood', 'diary-entry', 'diary-coverage'])
 
-/** A reminder or an intention is a short JSON object. A larger value is more likely an error. */
+/** Each record is a short JSON object. The longest one is a diary entry of some hundred characters. */
 const MAX_RECORD_BYTES = 16 * 1024
 
 function isPlainObject(value: unknown) {
@@ -47,7 +47,7 @@ function assertRecordFields(fields: PushedField[]) {
     throw createPayloadTooLargeError('Autonomy record too large', 'PAYLOAD_TOO_LARGE', tooLarge)
 }
 
-/** Reminders and intentions stay few. 2,000 records of some hundred bytes fit with room. */
+/** The records stay few, and a diary has at most 120 entries. 2,000 records of some hundred bytes fit with room. */
 const RECORD_LIMITS = { maxDocuments: 2_000, maxBytes: 4 * 1024 * 1024 }
 
 /** Enough to undo a recent change. Records have no history UI. */
@@ -58,17 +58,19 @@ const RECORD_HISTORY = {
 }
 
 /**
- * Stores the reminders, intentions, and owner profile that a user syncs between devices.
+ * Stores what the character keeps for her own life between the devices of a user: the reminders, the intentions, the
+ * owner profile, the moods, and the diary.
  *
  * Use when:
- * - A device syncs its reminders and intentions, so the device that holds the floor runs them.
+ * - A device syncs its records, so the device that holds the floor goes on where another one stopped.
  *
  * Expects:
- * - Each document has a `kind` of `reminder`, `intention`, or `profile`, and a `record` object. The client checks the record.
+ * - Each document has a `kind` of `RECORD_KINDS`, and a `record` object. The client checks the record.
  */
 export function createAutonomyRecordService(db: Database) {
   return createFieldSyncStore(db, { documents: autonomyRecords, fields: autonomyRecordFields }, {
     validate: assertRecordFields,
+    sync: { category: 'autonomy-record' },
     limits: RECORD_LIMITS,
     history: RECORD_HISTORY,
   })
