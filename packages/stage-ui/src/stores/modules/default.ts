@@ -1,4 +1,5 @@
 import { OFFICIAL_CHAT_PROVIDER_ID, OFFICIAL_SPEECH_PROVIDER_ID, OFFICIAL_TRANSCRIPTION_PROVIDER_ID, OFFICIAL_VISION_PROVIDER_ID } from '../../libs/providers/providers/official/constants'
+import { hasCloud } from '../../libs/server'
 import { useProviderConfigStore } from '../providers/config'
 import { useProviderStore } from '../providers/provider'
 import { useConsciousnessStore } from './consciousness'
@@ -67,9 +68,15 @@ export async function refreshOfficialTranscriptionCatalog(): Promise<boolean> {
  * official selections. Provider setup completes before module selections
  * become visible to other windows.
  *
+ * An account of a self-hosted server gets no defaults. Such a server answers a request for an official model with an
+ * error, so an empty module stays empty until the owner chooses a provider.
+ *
  * @returns `true` when the command changes module or provider state.
  */
 export async function configureAsDefaultsIfEmpty(): Promise<boolean> {
+  if (!hasCloud())
+    return false
+
   const consciousnessStore = useConsciousnessStore()
   const hearingStore = useHearingStore()
   const speechStore = useSpeechStore()

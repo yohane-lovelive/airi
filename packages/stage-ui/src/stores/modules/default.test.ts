@@ -10,6 +10,10 @@ import { useHearingStore } from './hearing'
 import { useSpeechStore } from './speech'
 import { useVisionStore } from './vision'
 
+const { hasCloud } = vi.hoisted(() => ({ hasCloud: vi.fn(() => true) }))
+// The build of the app decides which server it uses.
+vi.mock('../../libs/server', async importOriginal => ({ ...await importOriginal<typeof import('../../libs/server')>(), hasCloud }))
+
 vi.mock('../../composables/use-analytics', () => ({
   useAnalytics: () => ({
     trackAudioDeviceUnavailable: vi.fn(),
@@ -57,6 +61,17 @@ describe('official provider module defaults', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  // An own server answers a request for an official model with 503 `LLM_BILLING_UNAVAILABLE`. So a sign-in there broke
+  // each message with an image, because it filled the empty vision module.
+  it('leaves empty modules empty on a self-hosted server', async () => {
+    hasCloud.mockReturnValueOnce(false)
+
+    await expect(configureAsDefaultsIfEmpty()).resolves.toBe(false)
+
+    expect(useConsciousnessStore().activeProvider).toBe('')
+    expect(useVisionStore().activeProvider).toBe('')
   })
 
   // ROOT CAUSE:
