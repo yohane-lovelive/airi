@@ -74,6 +74,27 @@ describe('feature flag decisions', () => {
     expect(offeredFeatureFlags(false)).not.toContain(FULLSCREEN_WORKSPACE_FLAG)
   })
 
+  // ROOT CAUSE: The account sync started off on a home server. The earlier sync then ran after the sign-in,
+  // and it sent the chats without their times and tool calls.
+  it('starts the account sync on a server without a Cloud, before the owner can choose', () => {
+    const accountSync = offeredFeatureFlags(true, false).find(feature => feature.key === 'account-sync')!
+
+    expect(resolveFeatureFlag(accountSync, undefined, undefined, true)).toEqual({ enabled: true, source: 'default', selectable: true })
+    expect(resolveFeatureFlag(accountSync, false, undefined, true).enabled).toBe(false)
+  })
+
+  it('keeps the memory sync off on a server without a Cloud until the owner turns it on', () => {
+    const memorySync = offeredFeatureFlags(true, false).find(feature => feature.key === 'memory-sync')!
+
+    expect(resolveFeatureFlag(memorySync, undefined, undefined, true)).toEqual({ enabled: false, source: 'default', selectable: true })
+  })
+
+  it('leaves the account sync to the policy of Cloud on the hosted server', () => {
+    const accountSync = offeredFeatureFlags(true, true).find(feature => feature.key === 'account-sync')!
+
+    expect(resolveFeatureFlag(accountSync, true, undefined, true)).toEqual({ enabled: false, source: 'default', selectable: false })
+  })
+
   // A device can keep a choice that a later version no longer offers. The feature then runs its first variant.
   it('resolves the saved variant, and falls back to the first one for a missing or unknown choice', () => {
     expect(resolveFeatureVariant(FULLSCREEN_WORKSPACE_FLAG, 'multi-window')).toBe('multi-window')

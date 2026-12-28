@@ -45,10 +45,10 @@ export interface FeatureFlag {
   defaultEnabled: boolean
   availability: 'local' | 'cloud'
   /**
-   * The feature needs only the API of AIRI, not Cloud. A self-hosted server has no Cloud that grants it, so the user
-   * turns it on for the device, as a local experiment.
+   * The feature needs only the API of AIRI, not Cloud. A self-hosted server has no Cloud that grants it, so it is a
+   * choice of the device there, as a local experiment. `defaultEnabled` is the state before the user chooses.
    */
-  selfHosted?: boolean
+  selfHosted?: { defaultEnabled: boolean }
   /** Only the desktop app has the feature, so other apps neither list nor enable it. */
   desktopOnly?: boolean
   /**
@@ -146,6 +146,9 @@ export const MARKET_CHARACTER_TEMPLATE_FLAG: FeatureFlag = {
  * The account sync: one engine reads the change feed of the account and sends local changes in batch requests.
  * While it is off, each kind of data keeps the sync from before it. It starts disabled until Cloud grants rollout
  * access, because it needs the change feed of the API. See `docs/ai/adr/2026-12-06-account-sync.md`.
+ *
+ * A self-hosted server has the feed, so it starts enabled there. The earlier sync of chats sends no times and no tool
+ * calls, and it runs right after a sign-in.
  */
 export const ACCOUNT_SYNC_FLAG: FeatureFlag = {
   key: 'account-sync',
@@ -153,7 +156,7 @@ export const ACCOUNT_SYNC_FLAG: FeatureFlag = {
   descriptionKey: 'settings.pages.system.experimental.features.account_sync.description',
   defaultEnabled: false,
   availability: 'cloud',
-  selfHosted: true,
+  selfHosted: { defaultEnabled: true },
 }
 
 /**
@@ -166,7 +169,7 @@ export const MEMORY_SYNC_FLAG: FeatureFlag = {
   descriptionKey: 'settings.pages.system.experimental.features.memory_sync.description',
   defaultEnabled: false,
   availability: 'cloud',
-  selfHosted: true,
+  selfHosted: { defaultEnabled: false },
 }
 
 /** Only implemented experiments belong here. An empty catalog produces an empty settings page. */
@@ -181,14 +184,16 @@ export function resolveFeatureVariant(feature: FeatureFlag | undefined, saved: s
 }
 
 /**
- * The experiments that an app offers. An app other than the desktop app leaves out the desktop-only ones.
+ * The experiments that an app offers.
  *
- * @param cloud Whether the server has a Cloud. Without one, a `selfHosted` experiment is a choice of the device.
+ * @param desktop Whether the app is the desktop app. Another app leaves out the desktop-only experiments.
+ * @param cloud Whether the server has a Cloud. Without one, a `selfHosted` experiment is a choice of the device, with its
+ *   own default.
  */
 export function offeredFeatureFlags(desktop: boolean, cloud = true): readonly FeatureFlag[] {
   return featureFlags
     .filter(feature => desktop || !feature.desktopOnly)
-    .map(feature => !cloud && feature.selfHosted ? { ...feature, availability: 'local' } : feature)
+    .map(feature => !cloud && feature.selfHosted ? { ...feature, ...feature.selfHosted, availability: 'local' } : feature)
 }
 
 /** Missing cloud grants disable features. Only local and account-granted opt-in features expose settings. */

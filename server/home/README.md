@@ -63,7 +63,7 @@ On Windows, Docker Desktop and Tailscale start only after a sign-in to Windows. 
    ```
 
 3. Sign in on each device with this account. Start with the device that has your data.
-4. Turn on the account sync and the memory sync in Settings > System > Experimental Features.
+4. Turn on the memory sync in Settings > System > Experimental Features. The account sync is already on with your own server. Leave it on: the sync from before it loses the times and the tool calls of your chats.
 5. Upload the 3D model of your character in the model list. A model from before the sign-in stays on its device until then.
 
 ## Speak without a GPU

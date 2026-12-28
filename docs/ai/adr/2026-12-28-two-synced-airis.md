@@ -45,6 +45,10 @@ When a phone page comes to the front and the character is put away on that PC, t
 
 A character card names its 3D model by the id of the model, and the card syncs. So each device needs the file under the same id. A new import gets a new id, and a new choice changes the card for all devices. For this reason, a home server also takes the zip of an MMD model. The hosted server refuses it, so AIRI sends an MMD zip only to a home server.
 
+### The first sign-in
+
+The account sync starts enabled on a home server. It started disabled at first, as an experiment. The chat sync from before it then ran between the sign-in and the choice of the owner. It sent the text of each message with the time of the sending, so the order and the tool calls of old chats were lost.
+
 ### Official models
 
 A sign-in on a home server chooses no official provider. An empty module stays empty.
