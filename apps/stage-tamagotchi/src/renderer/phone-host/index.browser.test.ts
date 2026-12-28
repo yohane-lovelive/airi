@@ -6,6 +6,7 @@ import type { PhoneChatLine, PhonePresence, PhoneScreen } from '../../shared/pho
 import { defineInvoke, defineInvokeHandler } from '@moeru/eventa'
 import { encodeBase64 } from '@moeru/std/base64'
 import { useCompanionStore } from '@proj-airi/stage-ui/stores/companion'
+import { useAiriCardStore } from '@proj-airi/stage-ui/stores/modules/airi-card'
 import { useHearingStore } from '@proj-airi/stage-ui/stores/modules/hearing'
 import { useOwnerTypingStore } from '@proj-airi/stage-ui/stores/owner-typing'
 import { createPinia, disposePinia, setActivePinia } from 'pinia'
@@ -27,6 +28,8 @@ const state = vi.hoisted(() => ({
   submit: vi.fn(async (_request: { messageId: string, text: string }) => {}),
   cancelTurn: vi.fn(async () => {}),
   messages: [] as unknown[],
+  sessions: {} as Record<string, unknown>,
+  open: 'session-1',
 }))
 
 // The chat store owns the model call, and the session store owns the database. Both are the boundary here.
@@ -34,7 +37,13 @@ vi.mock('@proj-airi/stage-ui/stores/chat', () => ({
   useChatStore: () => ({ submit: state.submit, cancelTurn: state.cancelTurn, activeTurns: [{ sessionId: 'session-1', turnId: 'turn-1' }], activeChatReady: true, activeChatArchived: false, sending: false }),
 }))
 vi.mock('@proj-airi/stage-ui/stores/chat/session-store', () => ({
-  useChatSessionStore: () => ({ activeSessionId: 'session-1', messages: state.messages }),
+  useChatSessionStore: () => ({
+    get activeSessionId() { return state.open },
+    messages: state.messages,
+    sessionMetas: state.sessions,
+    characterMembersOf: () => ['card-1'],
+    setActiveSession: async (sessionId: string) => void (state.open = sessionId),
+  }),
 }))
 
 const present: PhonePresence = { visible: true, sound: true, scene: true, idleMs: 0, typing: false }
@@ -85,6 +94,8 @@ describe('phone host', () => {
     setActivePinia(pinia)
     onTestFinished(() => disposePinia(pinia))
     state.messages = []
+    state.sessions = {}
+    state.open = 'session-1'
     vi.clearAllMocks()
   })
 
@@ -109,6 +120,27 @@ describe('phone host', () => {
     const [request] = state.submit.mock.calls[0]!
     expect(request).toMatchObject({ sessionId: 'session-1', text: '今日の予定は？' })
     expect(useCompanionStore().soundsRemotely(request.messageId)).toBe(true)
+  })
+
+  it('goes on with the conversation that the owner used last on any device, only while she is put away', async () => {
+    state.sessions = {
+      'session-1': { sessionId: 'session-1', summary: { lastAt: 1 } },
+      'session-2': { sessionId: 'session-2', summary: { lastAt: 2 } },
+    }
+    const companion = useCompanionStore()
+    const { phone } = await openPhone()
+    const cards = useAiriCardStore()
+    cards.cards.set('card-1', { name: 'A', version: '1', extensions: {} } as never)
+    const activateCard = vi.spyOn(cards, 'activateCard').mockResolvedValue(true)
+    await defineInvoke(phone, phonePresence)(present)
+    expect(state.open).toBe('session-1')
+
+    companion.shown = false
+    await expect.poll(() => state.open).toBe('session-2')
+    expect(activateCard).toHaveBeenCalledWith('card-1')
+
+    await defineInvoke(phone, phoneSendMessage)({ text: '続きを話そう' })
+    expect(state.submit.mock.calls[0]![0]).toMatchObject({ sessionId: 'session-2' })
   })
 
   it('has her on the phone while the page shows there, and not after the line closes', async () => {

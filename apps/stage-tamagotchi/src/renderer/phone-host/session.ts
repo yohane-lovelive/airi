@@ -30,6 +30,7 @@ import { phoneAnswerSchema, phoneAnswerTask, phoneCallCharacter, phoneChatChange
 import { artistryToolReferences } from '../stores/tools'
 import { usePhoneApprovals } from './approvals'
 import { phoneChatLine, phoneChatLines } from './chat'
+import { lastUsedSession } from './last-chat'
 import { usePhoneListener } from './listener'
 import { PhoneScene } from './scene'
 import { defineLineHandler } from './socket'
@@ -99,6 +100,25 @@ export function usePhoneSessions(app: ReturnType<typeof useElectronEventaContext
       }, presenceTimeoutMs)
     })
 
+    /**
+     * Opens the conversation that the owner used last, and brings its character. The owner can have talked on another
+     * device since this window opened its conversation. While she is on the screen here, the window stays as it is.
+     */
+    async function openLastChat() {
+      const last = lastUsedSession(Object.values(chatSession.sessionMetas), ({ sessionId }) => cards.cards.has(chatSession.characterMembersOf(sessionId)[0]))
+      if (!last || last.sessionId === chatSession.activeSessionId)
+        return
+      const [characterId] = chatSession.characterMembersOf(last.sessionId)
+      if (characterId !== cards.activeCardId)
+        await cards.activateCard(characterId)
+      await chatSession.setActiveSession(last.sessionId)
+    }
+    let opening = Promise.resolve()
+    watch(() => visible.value && !companion.shown, (onPhone) => {
+      if (onPhone)
+        opening = openLastChat().catch(error => console.warn('[phone] The last conversation did not open:', error))
+    })
+
     // --- What the page shows
 
     const tasks = shallowRef<PhoneTask[]>([])
@@ -153,6 +173,7 @@ export function usePhoneSessions(app: ReturnType<typeof useElectronEventaContext
 
     defineLineHandler(line, phoneSendMessage, async (input) => {
       const { text } = v.parse(phoneMessageSchema, input)
+      await opening
       const sessionId = chatSession.activeSessionId
       const messageId = nanoid()
       companion.noteRemoteMessage(messageId)
