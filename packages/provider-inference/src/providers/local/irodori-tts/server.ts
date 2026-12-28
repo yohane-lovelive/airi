@@ -35,7 +35,8 @@ export interface IrodoriSynthesisOptions {
 
 export interface IrodoriSpeechRequest {
   input: string
-  irodori: IrodoriSynthesisOptions
+  /** Omitted for a server without a voice list, which refuses it. */
+  irodori?: IrodoriSynthesisOptions
   model: string
   speed?: number
   /** Omitted when `irodori.ref_wavs` names the reference. */
@@ -73,9 +74,16 @@ async function failure(response: Response, action: string) {
   return new Error(`Irodori-TTS ${action} failed: HTTP ${response.status}${message ? ` ${message}` : ''}`)
 }
 
-/** Lists the voices of the server: files in its voices folder, `voices.json` aliases, and `none`. */
-export async function fetchIrodoriVoices(config: IrodoriServerConfig, options: IrodoriRequestOptions = {}): Promise<IrodoriServerVoice[]> {
+/**
+ * Lists the voices of the server: files in its voices folder, `voices.json` aliases, and `none`.
+ *
+ * Returns `undefined` when the server has no voice list. `irodori-cpu serve` is such a server. It takes its voices by
+ * name at its start, and a speech request can only name one of them.
+ */
+export async function fetchIrodoriVoices(config: IrodoriServerConfig, options: IrodoriRequestOptions = {}): Promise<IrodoriServerVoice[] | undefined> {
   const response = await fetch(endpoint(config, 'audio/voices'), { headers: headers(config), signal: options.signal })
+  if (response.status === 404)
+    return undefined
   if (!response.ok)
     throw await failure(response, 'voice list')
 
@@ -107,11 +115,11 @@ export async function fetchIrodoriHealth(config: IrodoriServerConfig, options: I
  * The server rescans its voices folder on each request, so a clip that someone
  * deleted on the server is reported here, not as a failed synthesis.
  */
-export async function resolveIrodoriClipPaths(config: IrodoriServerConfig, clipIds: string[], options: IrodoriRequestOptions = {}) {
-  const voices = new Map((await fetchIrodoriVoices(config, options)).map(voice => [voice.id, voice]))
+export function irodoriClipPaths(voices: IrodoriServerVoice[], clipIds: string[]) {
+  const voicesById = new Map(voices.map(voice => [voice.id, voice]))
 
   return clipIds.map((clipId) => {
-    const path = voices.get(clipId)?.ref_wav
+    const path = voicesById.get(clipId)?.ref_wav
     if (!path)
       throw new Error(`The reference clip ${clipId} is not on the Irodori-TTS server. Add the clip again.`)
 

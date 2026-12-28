@@ -46,6 +46,9 @@ A reference voice joins several clips of one speaker. `uploadIrodoriClip` stores
 A request names the clips in `irodori.ref_wavs`, by the paths that `GET /v1/audio/voices` reports. The voice list hides the uploaded clips.
 The caption, the sampling steps, and the speed come from `voiceSettings`. Zero steps keeps the default of the server.
 
+[irodori-cpu](https://github.com/nyosegawa/irodori-cpu) speaks without a GPU. It has no `GET /v1/audio/voices`, and it takes its voices by name at its start.
+For such a server, a request sends the id of the reference voice in `voice`, without the caption and the steps. [`server/home`](../../server/home/README.md#speak-without-a-gpu) runs it with these names.
+
 ## Generation protocols
 
 OpenAI and OpenAI Compatible configurations accept `api: 'chat-completions' | 'responses'`. OpenAI defaults to `responses`. OpenAI Compatible defaults to `chat-completions`. Saved protocol choices take precedence. The provider settings page renders this field as an API protocol selector.

@@ -13,7 +13,7 @@ import {
   fetchIrodoriModels,
   fetchIrodoriVoices,
   IRODORI_CLIP_ID_PREFIX,
-  resolveIrodoriClipPaths,
+  irodoriClipPaths,
   synthesizeIrodoriSpeech,
 } from './server'
 
@@ -75,7 +75,7 @@ export function irodoriServerConfigOf(config: Pick<IrodoriTtsConfig, 'apiKey' | 
 }
 
 /** Builds the `irodori` options and the voice field of one request. */
-export async function resolveIrodoriVoice(config: IrodoriTtsConfig, voice: string, signal?: AbortSignal): Promise<{ irodori: IrodoriSynthesisOptions, voice?: string }> {
+export async function resolveIrodoriVoice(config: IrodoriTtsConfig, voice: string, signal?: AbortSignal): Promise<{ irodori?: IrodoriSynthesisOptions, voice?: string }> {
   const settings = config.voiceSettings
   const irodori: IrodoriSynthesisOptions = {}
   const caption = settings?.caption?.trim()
@@ -92,8 +92,14 @@ export async function resolveIrodoriVoice(config: IrodoriTtsConfig, voice: strin
   if (!reference?.clips?.length)
     throw new Error('The reference voice has no clips. Add clips in the Irodori-TTS settings.')
 
+  const voices = await fetchIrodoriVoices(irodoriServerConfigOf(config), { signal })
+  // Without a voice list, the owner gave the server this voice under the id of the reference. The caption and the
+  // steps belong to the start of that server too.
+  if (!voices)
+    return { voice: id }
+
   // The server ignores `voice` when the request names reference clips.
-  irodori.ref_wavs = await resolveIrodoriClipPaths(irodoriServerConfigOf(config), reference.clips.map(clip => clip.id), { signal })
+  irodori.ref_wavs = irodoriClipPaths(voices, reference.clips.map(clip => clip.id))
   return { irodori }
 }
 
@@ -194,7 +200,7 @@ export const providerIrodoriTts = defineProvider<IrodoriTtsConfig, 'irodori-tts'
         .map(referenceVoiceInfo)
       // Uploaded clips belong to the reference voices above. Listing them again
       // offers a one-clip voice for each of them.
-      const serverVoices = (await fetchIrodoriVoices(irodoriServerConfigOf(config), { signal }))
+      const serverVoices = (await fetchIrodoriVoices(irodoriServerConfigOf(config), { signal }) ?? [])
         .filter(voice => !voice.id.startsWith(IRODORI_CLIP_ID_PREFIX))
         .map(voice => ({
           description: voice.no_ref ? 'No reference. The caption sets the voice.' : '',

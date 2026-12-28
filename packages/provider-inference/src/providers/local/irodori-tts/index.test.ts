@@ -44,6 +44,24 @@ function installServer(): ServerCall[] {
   return calls
 }
 
+/** Answers as `irodori-cpu serve` does: it has no voice list, and it refuses a nested object in a speech request. */
+function installServerWithNamedVoices(): ServerCall[] {
+  const calls: ServerCall[] = []
+
+  vi.stubGlobal('fetch', async (input: URL | RequestInfo, init?: RequestInit) => {
+    const url = new URL(String(input))
+    calls.push({ init: init ?? {}, url })
+
+    if (url.pathname !== '/v1/audio/speech')
+      return Response.json({ error: { message: 'Unknown endpoint' } }, { status: 404 })
+    if ('irodori' in JSON.parse(init!.body as string))
+      return Response.json({ error: { message: 'a nested object or array' } }, { status: 400 })
+    return new Response(new Uint8Array([82, 73, 70, 70]), { headers: { 'Content-Type': 'audio/wav' } })
+  })
+
+  return calls
+}
+
 const config: IrodoriTtsConfig = {
   baseUrl: 'http://localhost:8088/v1/',
   referenceVoices: [{
@@ -117,6 +135,34 @@ describe('irodori-tts provider', () => {
 
     expect(voices.map(voice => voice.id)).toEqual(['reference:mio', 'alice', 'none'])
     expect(voices[0].name).toBe('Mio')
+  })
+
+  it('names the reference voice on a server without a voice list', async () => {
+    const calls = installServerWithNamedVoices()
+
+    await speak('reference:mio')
+
+    expect(speechBody(calls)).toEqual({
+      input: 'こんにちは',
+      model: 'irodori-tts',
+      response_format: 'wav',
+      speed: 1.1,
+      voice: 'mio',
+    })
+  })
+
+  it('offers the reference voices on a server without a voice list', async () => {
+    installServerWithNamedVoices()
+
+    const voices = await providerIrodoriTts.extraMethods!.listVoices!(config, {} as never)
+
+    expect(voices.map(voice => voice.id)).toEqual(['reference:mio'])
+  })
+
+  it('reports a voice list that fails', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ detail: 'broken' }, { status: 500 }))
+
+    await expect(speak('reference:mio')).rejects.toThrow('voice list failed: HTTP 500 broken')
   })
 
   it('uploads a clip with its voice id and its file name, and sends the key', async () => {
