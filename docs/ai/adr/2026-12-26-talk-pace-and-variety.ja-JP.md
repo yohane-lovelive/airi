@@ -51,6 +51,7 @@ Status: accepted
 - 記憶の作業は、既定でオンです。終わった会話ごとに、小さなモデル呼び出しが 1〜2 回かかります。
 - 直近 7 日のほかの会話も読みます。そのため、オーナーが新しい会話に移っても、前の会話は失われません。
 - キャラクターの自発的な行は、会話を続いている状態にしません。返事のない自発的な行は、書き起こしに入りません。
+- 1 回の作業で読むのは、最大 60 件です。それより長い会話は、古い順に何回かに分けて読むので、始めの部分も失われません。
 - `report_memories` と `merge_memories` のスキーマは、strict のツールに必要な `strictObject` を使います。
 - モデルは、記憶をオーナーの言葉で書きます。文字による検索は、文章どうしを比べるからです。
 - 文字による検索は、ひらがなと、多くのエントリーに共通する組の重みを下げます。弱い一致は数えません。
@@ -87,7 +88,7 @@ Status: accepted
 - `packages/core-agent/src/autonomy/talk-ideas.test.ts`: 角度、話題のまとまり、使いすぎた始まりと終わり。
 - `packages/core-agent/src/runtime/llm-marker-parser.test.ts`: 閉じ方が間違ったマーカーの後の文と、引用の印。
 - `packages/stage-ui/src/libs/memory-index.test.ts`: 検索の重み。
-- `packages/stage-ui/src/libs/memory-work.test.ts`: strict のスキーマと書き起こし。
+- `packages/stage-ui/src/libs/memory-work.test.ts`: strict のスキーマ、書き起こし、長い会話の分割。
 - `packages/stage-ui/src/stores/memory-work.browser.test.ts`: ほかの会話。
 - `packages/stage-ui/src/stores/initiative-runner.browser.test.ts`: オーナーの様子と、一人雑談の話題。
 - `evals/autonomy-replay`: 記録した試合の再生で、実況の数値を測ります。

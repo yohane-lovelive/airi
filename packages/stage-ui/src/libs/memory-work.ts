@@ -10,7 +10,7 @@ import { extractMessageText } from './chat-sync/wire-message'
 export const MEMORY_WORK_LIMITS = {
   /** A conversation counts as finished after this time without an exchange. */
   quietMs: 20 * 60_000,
-  /** A pass reads the newest messages since the last pass, this many at most. */
+  /** A pass reads this many messages at most. The next pass goes on after them. */
   maxMessages: 60,
   maxChars: 20_000,
   /** One pass writes this many entries at most. */
@@ -42,7 +42,7 @@ export interface MemoryWorkPlan {
  *   reached the memory.
  * - The transcript leaves out her own lines without an owner answer, because they hold nothing about the owner.
  * - Notices of the app count as context, not as owner words.
- * - The newest messages win when the part is longer than the limits.
+ * - A part that is longer than the limits takes several passes, oldest first, so nothing of a long talk is lost.
  */
 export function planMemoryWork(messages: readonly ChatHistoryItem[], throughMessageId: string | undefined, now: number): MemoryWorkPlan | undefined {
   const start = throughMessageId ? messages.findIndex(message => message.id === throughMessageId) + 1 : 0
@@ -54,29 +54,35 @@ export function planMemoryWork(messages: readonly ChatHistoryItem[], throughMess
   if (!part.some(message => message.role === 'user' && !message.notice))
     return undefined
 
-  const lines: string[] = []
+  const fromOwner = (message: ChatHistoryItem) => message.role === 'user' && !message.notice
+  const spoken = part.map(message => ({ message, text: extractMessageText(message).trim() })).filter(({ text }) => text)
+  // Her own line without an owner answer holds nothing about the owner.
+  const readable = spoken.filter(({ message }, index) => !(message.role === 'assistant' && message.proactive && (!spoken[index + 1] || !fromOwner(spoken[index + 1]!.message))))
+
+  let lines: string[] = []
+  const ownerTexts: string[] = []
   let chars = 0
-  let nextIsOwner = false
-  for (const message of [...part].reverse()) {
-    const text = extractMessageText(message).trim()
-    if (!text)
-      continue
-    const unanswered = message.role === 'assistant' && Boolean(message.proactive) && !nextIsOwner
-    nextIsOwner = message.role === 'user' && !message.notice
-    if (unanswered)
-      continue
-    const line = `${message.role === 'assistant' ? 'You' : message.notice ? 'App notice' : 'Owner'}: ${text}`
-    if (lines.length >= MEMORY_WORK_LIMITS.maxMessages || chars + line.length > MEMORY_WORK_LIMITS.maxChars)
-      break
-    lines.unshift(line)
+  let throughId: string = last.id
+  let previousId: string | undefined
+  for (const { message, text } of readable) {
+    const line = `${message.role === 'assistant' ? 'You' : message.notice ? 'App notice' : 'Owner'}: ${text}`.slice(0, MEMORY_WORK_LIMITS.maxChars)
+    if (lines.length >= MEMORY_WORK_LIMITS.maxMessages || chars + line.length > MEMORY_WORK_LIMITS.maxChars) {
+      if (ownerTexts.length && previousId) {
+        throughId = previousId
+        break
+      }
+      // A stretch without owner words holds nothing to remember.
+      lines = []
+      chars = 0
+    }
+    lines.push(line)
     chars += line.length
+    if (fromOwner(message))
+      ownerTexts.push(text)
+    previousId = message.id ?? previousId
   }
-  const ownerText = part
-    .filter(message => message.role === 'user' && !message.notice)
-    .map(message => extractMessageText(message).trim())
-    .join('\n')
-    .slice(-500)
-  return { transcript: lines.join('\n'), throughMessageId: last.id, ownerText }
+  const ownerText = ownerTexts.join('\n').slice(-500)
+  return { transcript: lines.join('\n'), throughMessageId: throughId, ownerText }
 }
 
 /**

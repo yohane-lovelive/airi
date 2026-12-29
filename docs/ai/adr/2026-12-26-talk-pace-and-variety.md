@@ -51,6 +51,7 @@ This ADR changes parts of [ADR 2026-10-28](2026-10-28-autonomous-character-perce
 - The memory work is on by default. It costs one or two small model calls after a finished conversation.
 - It also reads the other conversations of the last 7 days. So a conversation that the owner left for a new one is not lost.
 - Her own lines do not keep a conversation open, and her unanswered lines are not in the transcript.
+- A pass reads 60 messages at most. A longer conversation takes several passes, oldest first, so its beginning is not lost.
 - The schemas of `report_memories` and `merge_memories` use `strictObject`, as each strict tool needs.
 - The model writes each memory in the language of the owner, because the search by characters compares the text.
 - The search by characters gives less weight to hiragana and to pairs that many entries share. A weak match does not count.
@@ -87,7 +88,7 @@ The measurements of 2026-12-26 compare the behavior before and after this ADR. T
 - `packages/core-agent/src/autonomy/talk-ideas.test.ts`: the angles, the segments, and the overused openings and endings.
 - `packages/core-agent/src/runtime/llm-marker-parser.test.ts`: the text after a marker with a wrong close, and the citation marks.
 - `packages/stage-ui/src/libs/memory-index.test.ts`: the weights of the search.
-- `packages/stage-ui/src/libs/memory-work.test.ts`: the strict schemas and the transcript.
+- `packages/stage-ui/src/libs/memory-work.test.ts`: the strict schemas, the transcript, and the passes of a long conversation.
 - `packages/stage-ui/src/stores/memory-work.browser.test.ts`: the other conversations.
 - `packages/stage-ui/src/stores/initiative-runner.browser.test.ts`: the attention of the owner and the topics of solo talk.
 - `evals/autonomy-replay`: the replay of a recorded match gives the numbers of the commentary.

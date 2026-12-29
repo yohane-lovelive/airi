@@ -140,7 +140,7 @@ Step M5 adds two background tasks with the usage purpose `memory`:
 
 Step M5a built the memory work and the profile as follows. Step M5b, the merge of entries that say the same thing, follows below.
 
-- A conversation counts as finished after 20 quiet minutes. A pass reads the owner's open conversation after the last pass, 60 messages or 20,000 characters at most. Notices count as context, not as owner words, and a part without owner words is skipped.
+- A conversation counts as finished after 20 quiet minutes. A pass reads the owner's open conversation after the last pass, 60 messages or 20,000 characters at most. A longer part takes several passes, oldest first. Notices count as context, not as owner words, and a part without owner words is skipped.
 - The pass gives the chat model of the card the transcript and the 8 memories nearest to the owner's words. The model answers with the `report_memories` tool: at most 5 entries, each new or the update of a related memory by its id, so it does not add copies. The call stops after the answer.
 - The entries go through `memory.write`, so the sync and the rules of the memory tools apply.
 - Only the leader of the device that holds the floor runs a pass. A failed pass waits 30 minutes, so a broken provider costs little.

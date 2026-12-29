@@ -68,14 +68,33 @@ describe('planMemoryWork', () => {
     expect(planMemoryWork([...messages, owner('まだいるよ', NOW - MINUTE)], undefined, NOW)).toBeUndefined()
   })
 
-  it('keeps the newest messages when the part is longer than the limit', () => {
-    const messages = Array.from({ length: MEMORY_WORK_LIMITS.maxMessages + 10 }, (_, index) => owner(`line ${index}`, index))
+  // ROOT CAUSE:
+  //
+  // A pass read only the newest 60 messages of a longer part, and then it counted the whole part as read. So the first
+  // half of a long talk never reached the memory.
+  //
+  // We fixed this by reading a long part in several passes, oldest first.
+  it('reads a part that is longer than the limit in several passes, oldest first', () => {
+    const count = MEMORY_WORK_LIMITS.maxMessages + 10
+    const messages = Array.from({ length: count }, (_, index) => owner(`line ${index}`, index))
 
-    const plan = planMemoryWork(messages, undefined, NOW)!
+    const first = planMemoryWork(messages, undefined, NOW)!
+    const second = planMemoryWork(messages, first.throughMessageId, NOW)!
 
-    const lines = plan.transcript.split('\n')
-    expect(lines).toHaveLength(MEMORY_WORK_LIMITS.maxMessages)
-    expect(lines.at(-1)).toBe(`Owner: line ${MEMORY_WORK_LIMITS.maxMessages + 9}`)
+    expect(first.transcript.split('\n')).toHaveLength(MEMORY_WORK_LIMITS.maxMessages)
+    expect(first.transcript.startsWith('Owner: line 0\n')).toBe(true)
+    expect(second.transcript.split('\n')).toHaveLength(10)
+    expect(second.transcript.endsWith(`Owner: line ${count - 1}`)).toBe(true)
+    expect(planMemoryWork(messages, second.throughMessageId, NOW)).toBeUndefined()
+  })
+
+  it('passes over a long stretch without owner words, and cuts one very long message', () => {
+    const talk = Array.from({ length: MEMORY_WORK_LIMITS.maxMessages + 5 }, (_, index) => reply(`talk ${index}`, index))
+    const plan = planMemoryWork([...talk, owner('あ'.repeat(MEMORY_WORK_LIMITS.maxChars + 1), 1_000)], undefined, NOW)!
+
+    expect(plan.throughMessageId).toBe('user-1000')
+    expect(plan.transcript.length).toBeLessThanOrEqual(MEMORY_WORK_LIMITS.maxChars)
+    expect(plan.transcript).toContain('Owner: あ')
   })
 })
 
