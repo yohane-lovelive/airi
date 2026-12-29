@@ -53,7 +53,7 @@ export interface InitiativeOptions {
    */
   thresholdJitter: number
   /**
-   * No turn starts for this time after an owner message. The reply to the owner comes first.
+   * No turn starts for this time after an owner message. The reply to the owner comes first. A commentary waits less.
    * @default 30000
    */
   ownerGraceMs: number
@@ -312,6 +312,8 @@ export interface InitiativeState {
   readonly continuations: number
   /** A follow-up after a wait came since the last owner message, so another wait gets none. */
   readonly nudged: boolean
+  /** A commentary started, and its first line did not come yet. Her answer to the request does not delay that line. */
+  readonly opening?: boolean
 }
 
 /**
@@ -470,12 +472,19 @@ export function observeInitiative(
         nudged: false,
       }
     case 'character-spoke':
-      return { ...withoutFollowUp(current), inner: { ...current.inner, boredom: 0 } }
+      return { ...withoutFollowUp(current), inner: { ...current.inner, boredom: current.opening ? current.inner.boredom : 0 } }
     case 'mode-changed':
-      // A new commentary opens soon, so the owner does not wait a whole interval for its first line.
+      // A new commentary opens soon, so the owner does not wait a whole interval for its first line, or the long rest after
+      // a line of idle talk.
       return event.mode === 'commentary'
-        ? { ...withoutFollowUp(current), mode: event.mode, inner: { ...current.inner, boredom: Math.max(current.inner.boredom, COMMENTARY_LIMITS.openingBoredom) } }
-        : { ...withoutFollowUp(current), mode: event.mode }
+        ? {
+            ...withoutFollowUp(current),
+            mode: event.mode,
+            opening: true,
+            refractoryUntil: Math.min(current.refractoryUntil, time.now + options.modes.commentary.refractoryMs),
+            inner: { ...current.inner, boredom: Math.max(current.inner.boredom, COMMENTARY_LIMITS.openingBoredom) },
+          }
+        : { ...withoutFollowUp(current), mode: event.mode, opening: false }
     case 'turn-finished':
       return finishTurn(current, event, time.now, options, random)
     case 'speech-ended':
@@ -657,7 +666,8 @@ export function isSpeechStale(state: InitiativeState, host: Pick<InitiativeHost,
 }
 
 function waitReason(state: InitiativeState, host: InitiativeHost, time: InitiativeTime, options: InitiativeOptions): InitiativeWaitReason | undefined {
-  if (host.ownerActive || (state.lastOwnerAt !== undefined && time.now - state.lastOwnerAt < options.ownerGraceMs))
+  const graceMs = state.mode === 'commentary' ? Math.min(options.ownerGraceMs, COMMENTARY_LIMITS.ownerGraceMs) : options.ownerGraceMs
+  if (host.ownerActive || (state.lastOwnerAt !== undefined && time.now - state.lastOwnerAt < graceMs))
     return 'owner-active'
   if (host.speechPlaying)
     return 'speech-playing'
@@ -695,8 +705,9 @@ function waitsForPause(state: InitiativeState, host: InitiativeHost, now: number
 }
 
 /** The follow-up that a spoken line asks for with its `NEXT` marker, inside the limits. */
-function followUpAfter(state: InitiativeState, next: TurnNext | undefined, now: number, options: InitiativeOptions, random: () => number): Pick<InitiativeState, 'continuations'> & { followUp?: FollowUp } {
-  if (options.solo)
+function followUpAfter(state: InitiativeState, trigger: InitiativeTrigger, next: TurnNext | undefined, now: number, options: InitiativeOptions, random: () => number): Pick<InitiativeState, 'continuations'> & { followUp?: FollowUp } {
+  // The owner did not answer the nudge either, so the talk rests. A mission of the owner goes on.
+  if (options.solo || (trigger === 'follow-up' && !options.missionRunning))
     return { continuations: 0 }
   const pause = (range: { min: number, max: number }) => range.min + (range.max - range.min) * random()
   if (next === 'continue' && state.continuations < options.maxContinuations) {
@@ -767,12 +778,14 @@ function finishTurn(
     case 'spoke':
       return {
         ...closed,
+        opening: false,
         pressure: 0,
         inner: { ...closed.inner, boredom: 0, energy: Math.max(0, closed.inner.energy - INNER_DYNAMICS.energyPerSpokenTurn) },
         refractoryUntil,
         recentTypes: turn.speechType ? [...closed.recentTypes, turn.speechType].slice(-RECENT_SPEECH_TYPE_COUNT) : closed.recentTypes,
-        unanswered: options.solo ? closed.unanswered : closed.unanswered + 1,
-        ...followUpAfter(closed, event.next, now, options, random),
+        // The owner asked for solo talk or a commentary to listen to, so a line of them needs no answer.
+        unanswered: options.solo || closed.mode === 'commentary' ? closed.unanswered : closed.unanswered + 1,
+        ...followUpAfter(closed, turn.trigger, event.next, now, options, random),
       }
     case 'silent':
     case 'failed':

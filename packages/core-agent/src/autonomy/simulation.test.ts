@@ -2,6 +2,7 @@ import type { Scenario } from './simulation'
 
 import { describe, expect, it } from 'vitest'
 
+import { COMMENTARY_LIMITS } from './commentary'
 import { resolveInitiativeOptions } from './initiative'
 import { randomEvents, runScenario } from './simulation'
 
@@ -61,8 +62,9 @@ describe('initiative evaluation with synthetic events', () => {
     const { turns, metrics } = runScenario(scenario, options, 4)
 
     expect(metrics.gateBreaks).toBe(0)
+    expect(turns.length).toBeGreaterThan(0)
     for (const turn of turns) {
-      const owner = ownerActivity.find(activity => activity.from <= turn.at && turn.at < activity.to + options.ownerGraceMs)
+      const owner = ownerActivity.find(activity => activity.from <= turn.at && turn.at < activity.to + COMMENTARY_LIMITS.ownerGraceMs)
       expect(owner).toBeUndefined()
     }
   })

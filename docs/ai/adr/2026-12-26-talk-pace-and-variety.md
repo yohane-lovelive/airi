@@ -29,7 +29,9 @@ This ADR changes parts of [ADR 2026-10-28](2026-10-28-autonomous-character-perce
 - Idle talk stops while the owner is away. Boredom then goes down to half of the threshold, so no line comes at the moment of the return.
 - The owner counts as watching when the screen moves and no input comes for 30 seconds. Idle talk then takes two times longer, and each line is short.
 - A nudge after an unanswered line needs a conversation. The owner wrote in the last 5 minutes, or a mission runs.
+- No line continues a nudge that got no answer. Only a mission of the owner goes on.
 - A mission that the owner asked for, for example a commentary, does not wait for the owner's input.
+- The lines of a commentary do not count as lines without an answer. So the idle talk after it keeps its interval.
 
 ### Screen and commentary
 
@@ -37,6 +39,8 @@ This ADR changes parts of [ADR 2026-10-28](2026-10-28-autonomous-character-perce
 - Code draws an angle for each line, for example `tease`, `predict`, `voice`, `look-back`, or `ask`. The speech type limits the choice, and an angle rests for five lines.
 - The angle stands near the end of the notice. In the middle of the notice, the model ignored it.
 - A commentary line says no score, no kill count, and no other number.
+- A new commentary opens within seconds. The rest of 90 seconds after a line of idle talk does not count for it. Her answer to the request does not delay the first line.
+- A commentary goes on 8 seconds after a message of the owner. Idle talk waits 30 seconds.
 - When the model names an app that has no window of its own and is not in front, the tool names the app in front. The model can then start again with it.
 - While a window of AIRI is in front and no other app came in front yet, the window behind it counts as the app in front. An excluded app does not count.
 - A commentary also sees its window while a window of AIRI is in front, when no other window is between them. So the owner can ask in the chat and watch without a click on the game.

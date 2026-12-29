@@ -14,6 +14,8 @@ export const COMMENTARY_LIMITS = {
   interruptCooldownMs: 15_000,
   /** A new commentary starts with this boredom, so its first line comes after about a fifth of the interval. */
   openingBoredom: 0.8,
+  /** The game goes on while the owner writes, so a commentary waits only this long after an owner message. */
+  ownerGraceMs: 8_000,
 } as const
 
 /**

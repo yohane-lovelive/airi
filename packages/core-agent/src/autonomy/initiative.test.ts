@@ -173,6 +173,38 @@ describe('speech pressure', () => {
     expect(turn?.second).toBeLessThanOrEqual(10)
   })
 
+  // ROOT CAUSE:
+  //
+  // A line of idle talk has a rest of 90 seconds after it. A commentary that started then kept this rest, so a live
+  // check waited 90 seconds for its first line.
+  //
+  // We fixed this with the rest of the new mode as the limit.
+  it('opens a new commentary soon after a line of idle talk', () => {
+    const spoken = observeInitiative(createInitiativeState(at(0)), { type: 'speech-ended' }, at(0), options)
+    const commentary = observeInitiative(spoken, { type: 'mode-changed', mode: 'commentary' }, at(5), options)
+
+    expect(spoken.refractoryUntil).toBe(at(90).now)
+    expect(commentary.refractoryUntil).toBe(at(5).now + options.modes.commentary.refractoryMs)
+    expect(firstTurn(commentary, options, 5, 100)?.second).toBeLessThanOrEqual(15)
+    expect(observeInitiative(createInitiativeState(at(0)), { type: 'mode-changed', mode: 'commentary' }, at(0), options).refractoryUntil).toBe(at(0).now)
+  })
+
+  // ROOT CAUSE:
+  //
+  // She said that she starts the commentary, and this reply took the early start away. A live check then waited 20 more
+  // seconds after the reply for the first line.
+  //
+  // We fixed this by keeping the early start until the first line.
+  it('keeps the early start of a commentary while she answers the request', () => {
+    const started = observeInitiative(createInitiativeState(at(0)), { type: 'mode-changed', mode: 'commentary' }, at(0), options)
+    const answered = observeInitiative(observeInitiative(started, { type: 'character-spoke' }, at(1), options), { type: 'speech-ended' }, at(8), options)
+    expect(firstTurn(answered, options, 8, 100)?.second).toBeLessThanOrEqual(15)
+
+    const { state: running } = decideInitiative(answered, IDLE, at(15), middle, options)
+    const spoken = observeInitiative(running, { type: 'turn-finished', outcome: 'spoke' }, at(20), options)
+    expect(observeInitiative(spoken, { type: 'character-spoke' }, at(30), options).inner.boredom).toBe(0)
+  })
+
   // An owner message gets a normal reply, so the conversation is not quiet and old pressure does not count.
   it('clears boredom and pressure on an owner message', () => {
     const busy = observeInitiative(createInitiativeState(at(0)), { type: 'perceived', salience: 1 }, at(600), options)
@@ -318,6 +350,38 @@ describe('turn results', () => {
     expect(unansweredIntervalFactor(0)).toBe(1)
     expect(unansweredIntervalFactor(2)).toBeCloseTo(1.69)
     expect(unansweredIntervalFactor(20)).toBe(3)
+  })
+
+  // ROOT CAUSE:
+  //
+  // The owner asked for a commentary, and that message held the first line for the 30 seconds that idle talk waits.
+  // Each word of the owner during a commentary did the same.
+  //
+  // We fixed this with a short wait in a commentary.
+  it('goes on with a commentary soon after a message of the owner, but idle talk waits longer', () => {
+    const waits = (mode: 'idle' | 'commentary', seconds: number) => {
+      const state = { ...createInitiativeState(at(0), mode), lastOwnerAt: at(0).now, inner: { energy: 1, boredom: 5, curiosity: 0 } }
+      return decideInitiative(state, IDLE, at(seconds), middle, options).decision
+    }
+
+    expect(waits('commentary', 5)).toEqual({ kind: 'wait', reason: 'owner-active' })
+    expect(waits('commentary', 9).kind).toBe('turn')
+    expect(waits('idle', 9)).toEqual({ kind: 'wait', reason: 'owner-active' })
+  })
+
+  // ROOT CAUSE:
+  //
+  // Each line of a commentary counted as a line without an answer. So the idle talk after a commentary came up to three
+  // times slower, until the owner wrote something.
+  //
+  // We fixed this by counting only the lines outside of a commentary.
+  it('does not slow the idle talk after a commentary for its lines', () => {
+    const turn = { startedAt: at(0).now, trigger: 'boredom' as const }
+    const commentary = { ...createInitiativeState(at(0), 'commentary'), unanswered: 1, turn }
+    const idle = { ...createInitiativeState(at(0)), unanswered: 1, turn }
+
+    expect(observeInitiative(commentary, { type: 'turn-finished', outcome: 'spoke' }, at(5), options).unanswered).toBe(1)
+    expect(observeInitiative(idle, { type: 'turn-finished', outcome: 'spoke' }, at(5), options).unanswered).toBe(2)
   })
 
   it('keeps the pace of commentary after lines without a reaction', () => {
@@ -513,6 +577,23 @@ describe('daily rhythm', () => {
 
     expect(initiativeReadout(tired, IDLE, night, resolveInitiativeOptions()).threshold).toBeGreaterThan(2)
     expect(initiativeReadout(tired, IDLE, night, resolveInitiativeOptions({ missionRunning: true })).threshold).toBeCloseTo(1)
+  })
+})
+
+describe('a line after a nudge', () => {
+  // ROOT CAUSE:
+  //
+  // The owner did not answer a question, and the nudge said that it had more. So a third line came seconds later, while
+  // the owner worked.
+  //
+  // We fixed this by ending the chain at a nudge, except in a mission of the owner.
+  it('does not come when the owner did not answer', () => {
+    const nudge = { ...createInitiativeState(at(0)), nudged: true, turn: { startedAt: at(0).now, trigger: 'follow-up' as const } }
+    const after = (options: ReturnType<typeof resolveInitiativeOptions>) =>
+      observeInitiative(nudge, { type: 'turn-finished', outcome: 'spoke', next: 'continue' }, at(1), options, middle).followUp?.kind
+
+    expect(after(resolveInitiativeOptions())).toBeUndefined()
+    expect(after(resolveInitiativeOptions({ missionRunning: true }))).toBe('continuation')
   })
 })
 
