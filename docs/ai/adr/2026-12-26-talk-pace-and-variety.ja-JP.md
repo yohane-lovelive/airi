@@ -58,6 +58,7 @@ Status: accepted
 ### マーカー
 
 - JSON のオブジェクトを持つマーカーは、閉じ方が間違っていても、オブジェクトの後で終わります。その後の文は話されます。
+- ウェブ検索の後にモデルが書く引用の印は、パーサーが取り除きます。会話に表示されず、声にも読まれません。
 
 ## 影響
 
@@ -84,7 +85,7 @@ Status: accepted
 
 - `packages/core-agent/src/autonomy/initiative.test.ts`: 切れ目を待つこと、離席中に止まること、動画の間の長い間隔。
 - `packages/core-agent/src/autonomy/talk-ideas.test.ts`: 角度、話題のまとまり、使いすぎた始まりと終わり。
-- `packages/core-agent/src/runtime/llm-marker-parser.test.ts`: 閉じ方が間違ったマーカーの後の文。
+- `packages/core-agent/src/runtime/llm-marker-parser.test.ts`: 閉じ方が間違ったマーカーの後の文と、引用の印。
 - `packages/stage-ui/src/libs/memory-index.test.ts`: 検索の重み。
 - `packages/stage-ui/src/libs/memory-work.test.ts`: strict のスキーマと書き起こし。
 - `packages/stage-ui/src/stores/memory-work.browser.test.ts`: ほかの会話。

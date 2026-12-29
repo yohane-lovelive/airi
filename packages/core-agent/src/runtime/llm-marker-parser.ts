@@ -139,6 +139,47 @@ async function readStream<T>(stream: ReadableStream<T>, handler: (value: T) => P
   }
 }
 
+const CITATION_OPEN = '\uE200'
+const CITATION_CLOSE = '\uE201'
+/** The other private characters of a citation mark. No font has a glyph for them. */
+const CITATION_SIGNS = /[\uE200-\uE206]/g
+/** A longer text after an opening sign is no citation mark, so it stays. */
+const CITATION_MAX_LENGTH = 200
+
+/**
+ * Takes the citation marks of GPT models out of a streamed text, for example `\uE200cite\uE202turn1search1\uE201`.
+ *
+ * The model learned these marks for the search tool of its own provider. It also writes them after a search with our
+ * tool, where they point to nothing. A mark can arrive in several chunks, so an open mark waits for its end.
+ */
+function createCitationFilter() {
+  let held = ''
+  return {
+    /** The text of the chunks so far that belongs to no citation mark. */
+    consume(chunk: string) {
+      let text = held + chunk
+      held = ''
+      let clean = ''
+      for (;;) {
+        const open = text.indexOf(CITATION_OPEN)
+        if (open < 0)
+          return clean + text.replace(CITATION_SIGNS, '')
+        clean += text.slice(0, open).replace(CITATION_SIGNS, '')
+        const close = text.indexOf(CITATION_CLOSE, open)
+        if (close >= 0 && close - open <= CITATION_MAX_LENGTH) {
+          text = text.slice(close + 1)
+          continue
+        }
+        if (close < 0 && text.length - open <= CITATION_MAX_LENGTH) {
+          held = text.slice(open)
+          return clean
+        }
+        text = text.slice(open + 1)
+      }
+    },
+  }
+}
+
 function createLlmMarkerParser(options?: MarkerParserOptions) {
   const minLiteralEmitLength = Math.max(1, options?.minLiteralEmitLength ?? 1)
   const tailLength = Math.max(TAG_OPEN.length - 1, ESCAPED_TAG_OPEN.length - 1)
@@ -279,6 +320,7 @@ export function useLlmmarkerParser(options: {
   minLiteralEmitLength?: number
 }) {
   let fullText = ''
+  const citations = createCitationFilter()
   const { stream, write, close } = createPushStream<string | MarkerFlush>()
 
   const markerStream = createLlmMarkerStream(stream, { minLiteralEmitLength: options.minLiteralEmitLength })
@@ -299,8 +341,11 @@ export function useLlmmarkerParser(options: {
      * @param textPart The chunk of text to consume.
      */
     async consume(textPart: string) {
-      fullText += textPart
-      write(textPart)
+      const text = citations.consume(textPart)
+      if (!text)
+        return
+      fullText += text
+      write(text)
     },
 
     /**

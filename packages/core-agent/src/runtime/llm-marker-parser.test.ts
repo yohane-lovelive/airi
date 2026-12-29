@@ -132,6 +132,41 @@ describe('useLlmmarkerParser', () => {
   })
 
   // A flush emits the held text and waits for its handler. Parsing continues after it.
+  // ROOT CAUSE:
+  //
+  // After a web search, gpt-6-luna can write its own citation mark. The chat showed it, and the voice read it.
+  //
+  // We fixed this by leaving the mark out before the marker search.
+  it.each([1, 3, 200])('leaves out the citation marks of the model, in chunks of %i characters', async (size) => {
+    const literals: string[] = []
+    const specials: string[] = []
+    const ended: string[] = []
+    const parser = useLlmmarkerParser({
+      onLiteral: (literal) => { literals.push(literal) },
+      onSpecial: (special) => { specials.push(special) },
+      onEnd: (fullText) => { ended.push(fullText) },
+    })
+    const text = '晴れだ。\uE200cite\uE202turn1search1\uE202turn1search8\uE201上着を用意するべきだ。<|NEXT {"wait":1}|>\uE200cite\uE202turn1'
+
+    for (let at = 0; at < text.length; at += size)
+      await parser.consume(text.slice(at, at + size))
+    await parser.end()
+
+    expect(literals.join('')).toBe('晴れだ。上着を用意するべきだ。')
+    expect(specials).toEqual(['<|NEXT {"wait":1}|>'])
+    expect(ended).toEqual(['晴れだ。上着を用意するべきだ。<|NEXT {"wait":1}|>'])
+  })
+
+  it('keeps the text after a private character that opens no citation mark', async () => {
+    const literals: string[] = []
+    const parser = useLlmmarkerParser({ onLiteral: async literal => void literals.push(literal) })
+
+    await parser.consume(`前\uE200${'あ'.repeat(300)}`)
+    await parser.end()
+
+    expect(literals.join('')).toBe(`前${'あ'.repeat(300)}`)
+  })
+
   it('emits the held-back end of the text on flush, and keeps parsing after it', async () => {
     const collectedLiterals: string[] = []
     const parser = useLlmmarkerParser({

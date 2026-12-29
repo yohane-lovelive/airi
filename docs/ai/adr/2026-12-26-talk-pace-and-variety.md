@@ -58,6 +58,7 @@ This ADR changes parts of [ADR 2026-10-28](2026-10-28-autonomous-character-perce
 ### Markers
 
 - A marker with a JSON object ends after the object, also when its close is wrong. The text after it is spoken.
+- The parser leaves out the citation marks that the model writes after a web search. The chat does not show them, and the voice does not read them.
 
 ## Consequences
 
@@ -84,7 +85,7 @@ The measurements of 2026-12-26 compare the behavior before and after this ADR. T
 
 - `packages/core-agent/src/autonomy/initiative.test.ts`: the wait for a pause, the stop while the owner is away, and the slower pace during a video.
 - `packages/core-agent/src/autonomy/talk-ideas.test.ts`: the angles, the segments, and the overused openings and endings.
-- `packages/core-agent/src/runtime/llm-marker-parser.test.ts`: the text after a marker with a wrong close.
+- `packages/core-agent/src/runtime/llm-marker-parser.test.ts`: the text after a marker with a wrong close, and the citation marks.
 - `packages/stage-ui/src/libs/memory-index.test.ts`: the weights of the search.
 - `packages/stage-ui/src/libs/memory-work.test.ts`: the strict schemas and the transcript.
 - `packages/stage-ui/src/stores/memory-work.browser.test.ts`: the other conversations.
