@@ -19,6 +19,7 @@
  * - A launch with an output, from `--airi-output` or the attach file, gets the answer of a Unity build without the Sony
  *   plugin: `stage.ready` tells the requested output and the window. A launch without one, as for Godot, gets no
  *   payload.
+ * - `FAKE_SIDECAR_OUTPUT`: the output that `stage.ready` tells in place of the window, for a build that has the plugin.
  */
 import { appendFileSync, readFileSync } from 'node:fs'
 import { argv, env, exit } from 'node:process'
@@ -124,7 +125,7 @@ socket.addEventListener('open', () => {
   if (mode === 'fatal')
     send('stage.fatal', { message: 'The fake sidecar failed by request.' })
   else if (mode !== 'no-ready')
-    send('stage.ready', output ? { output: 'window', requestedOutput: output } : undefined)
+    send('stage.ready', output ? { output: env.FAKE_SIDECAR_OUTPUT ?? 'window', requestedOutput: output } : undefined)
 
   const aliveMs = Number(env.FAKE_SIDECAR_ALIVE_MS ?? 0)
   if (aliveMs > 0 && mode !== 'silent')

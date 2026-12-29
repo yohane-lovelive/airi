@@ -26,7 +26,7 @@ type StageSidecarProcess = ChildProcessByStdio<null, Readable, Readable>
 /** A stop or a restart must not hang on the socket server, because it holds the lifecycle lock. */
 const SOCKET_CLOSE_TIMEOUT_MS = 1_000
 
-/** The starts after a sidecar stopped sending. The Sony runtime can refuse the first start for a few seconds. */
+/** The starts after a sidecar stopped sending. The Sony runtime can refuse a start for a few seconds. */
 const RESTART_ATTEMPTS = 3
 
 interface Deferred<T> {
@@ -117,7 +117,7 @@ export interface StageSidecarHostOptions {
    */
   aliveTimeoutMs?: number
   /**
-   * The wait before the next start, after a restart failed.
+   * The wait before each start of a restart. A display can stay with the old process for a few seconds after its end.
    *
    * @default 5000
    */
@@ -133,7 +133,8 @@ export interface StageSidecarHostOptions {
  * - In attach mode, `starting` means that the host waits for a connection. `start` returns at once, and `running` comes
  *   with `stage.ready`. When the sidecar disconnects, the status returns to `starting`.
  * - With `aliveTimeoutMs`, a process that stops sending goes `running` -> `starting` -> `running`. The host ends it and
- *   starts a new one. `error` comes only after the last failed start.
+ *   starts a new one. `error` comes only after the last failed start. A new process with another output than the request
+ *   is also a failed start, but the last start keeps it.
  *
  * `start`, `stop`, and {@link StageSidecarHost.runExclusive} run one at a time. {@link StageSidecarHost.send} does not
  * wait for them, so a stream of frames cannot queue behind a slow model write.
@@ -183,6 +184,9 @@ export function createStageSidecarHost(options: StageSidecarHostOptions): StageS
   /** True from the end of a silent sidecar to the result of its restart. A stop sets it to false. */
   let restarting = false
 
+  /** True while a restart has more starts after the current one, so an output that differs from the request can fail. */
+  let requiresRequestedOutput = false
+
   /** A failure during a restart is not the end yet, so a renderer keeps the sidecar as its stage. */
   function failureState() {
     return restarting ? 'starting' : 'error'
@@ -219,6 +223,9 @@ export function createStageSidecarHost(options: StageSidecarHostOptions): StageS
    *
    * After:
    * - The host ends it and starts it again. The renderer sends the model and its state again at the new `running`.
+   *
+   * The Sony runtime can hold the display for an ended process for 1 to 3 seconds, so each start waits. The runtime can
+   * also refuse a later start. So a stage that then uses the window ends again, until the last start.
    */
   async function restartSilentProcess(silentProcess: StageSidecarProcess, timeoutMs: number) {
     const reason = `${label} sent nothing for ${timeoutMs / 1_000} seconds, so AIRI starts it again.`
@@ -242,12 +249,12 @@ export function createStageSidecarHost(options: StageSidecarHostOptions): StageS
 
     let lastError: unknown
     for (let attempt = 1; attempt <= RESTART_ATTEMPTS; attempt++) {
-      if (attempt > 1)
-        await new Promise(resolve => setTimeout(resolve, options.restartDelayMs ?? 5_000))
+      await new Promise(resolve => setTimeout(resolve, options.restartDelayMs ?? 5_000))
       // A stop ends the restart.
       if (!restarting)
         return
 
+      requiresRequestedOutput = attempt < RESTART_ATTEMPTS
       try {
         await start()
         restarting = false
@@ -257,6 +264,9 @@ export function createStageSidecarHost(options: StageSidecarHostOptions): StageS
       catch (error) {
         lastError = error
         log.withFields({ attempt, error: errorMessageFrom(error) }).warn(`${label} did not start again`)
+      }
+      finally {
+        requiresRequestedOutput = false
       }
     }
 
@@ -368,9 +378,17 @@ export function createStageSidecarHost(options: StageSidecarHostOptions): StageS
         return
       }
       case 'stage.ready': {
+        const output = getOutputReport(message.payload)
+        if (requiresRequestedOutput && output && output.output !== output.requestedOutput) {
+          // `start` ends this process. The status stays `starting`, so the renderer sends no model to it.
+          currentReady?.reject(new Error(`${label} started without the output ${output.requestedOutput}.`))
+          currentReady = undefined
+          return
+        }
+
         setStatus({
           lastError: undefined,
-          output: getOutputReport(message.payload),
+          output,
           pid: currentProcess?.pid ?? null,
           state: 'running',
         })

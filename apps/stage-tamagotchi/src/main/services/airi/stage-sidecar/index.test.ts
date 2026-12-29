@@ -215,6 +215,7 @@ describe('createStageSidecarHost', () => {
       const states: ElectronStageSidecarStatus['state'][] = []
       const host = createHost({
         aliveTimeoutMs: 300,
+        restartDelayMs: 50,
         resolveLaunch: async (websocketUrl) => {
           const mode = modes[Math.min(launches.length, modes.length - 1)]
           launches.push(mode)
@@ -277,8 +278,29 @@ describe('createStageSidecarHost', () => {
       }))
     })
 
+    // ROOT CAUSE:
+    //
+    // On 2026-12-29 the first start came 0.3 seconds after the end of the silent stage, and the Sony runtime refused it.
+    // The runtime can hold the ELF-MN1 for an ended process for 1 to 3 seconds.
+    //
+    // The fix: the host also waits before the first start.
+    it('waits before the first start again, so the display is free', async () => {
+      const { host, launches } = createWatchedHost(['silent', 'normal'], { restartDelayMs: 700 })
+      let endedAt = 0
+      host.subscribe((status) => {
+        if (status.lastError?.includes('sent nothing'))
+          endedAt = Date.now()
+      })
+      await host.start()
+
+      await vi.waitFor(() => expect(launches).toHaveLength(2), { timeout: 5_000 })
+
+      // The timer of Node can end 1 ms early.
+      expect(Date.now() - endedAt).toBeGreaterThanOrEqual(699)
+    })
+
     it('gives an error after the last failed start', async () => {
-      const { host, launches, states } = createWatchedHost(['silent', 'crash'], { restartDelayMs: 50 })
+      const { host, launches, states } = createWatchedHost(['silent', 'crash'])
       await host.start()
 
       await vi.waitFor(() => expect(host.getStatus().state).toBe('error'), { timeout: 10_000 })
@@ -299,6 +321,83 @@ describe('createStageSidecarHost', () => {
       expect(status.state).toBe('stopped')
       expect(host.getStatus().state).toBe('stopped')
       expect(launches).toHaveLength(2)
+    })
+
+    describe('with a display that does not answer at first', () => {
+      const REQUESTED = 'spatial-reality-display'
+
+      /** A silent first sidecar on the display. Each later launch shows the next output, and the last output repeats. */
+      function createDisplayHost(outputs: string[]) {
+        const shown: string[] = []
+        const statuses: ElectronStageSidecarStatus[] = []
+        const host = createHost({
+          aliveTimeoutMs: 300,
+          restartDelayMs: 50,
+          resolveLaunch: async (websocketUrl) => {
+            const output = shown.length === 0 ? REQUESTED : outputs[Math.min(shown.length, outputs.length) - 1]
+            const mode = shown.length === 0 ? 'silent' : 'normal'
+            shown.push(output)
+            return {
+              args: [FAKE_SIDECAR, `--airi-ws-url=${websocketUrl}`, `--airi-output=${REQUESTED}`],
+              env: { ...process.env, FAKE_SIDECAR_ALIVE_MS: '50', FAKE_SIDECAR_MODE: mode, FAKE_SIDECAR_OUTPUT: output },
+              executable: process.execPath,
+              kind: 'process',
+            }
+          },
+        })
+        host.subscribe(status => statuses.push({ ...status }))
+        return { host, shown, statuses }
+      }
+
+      // ROOT CAUSE:
+      //
+      // After a restart, the display did not answer and the stage used the window. The host took this as a success, so
+      // the character stayed in a large window.
+      //
+      // The fix: another output than the request is a failed start while the restart has starts left.
+      it('starts again until the sidecar shows the requested output', async () => {
+        const { host, shown, statuses } = createDisplayHost(['window', REQUESTED])
+        await host.start()
+
+        await vi.waitFor(() => expect(shown).toHaveLength(3), { timeout: 5_000 })
+        await vi.waitFor(() => expect(host.getStatus().state).toBe('running'), { timeout: 5_000 })
+
+        expect(host.getStatus().output).toEqual({ output: REQUESTED, requestedOutput: REQUESTED })
+        // The renderer sends the model at `running`, so it must not see the window in between.
+        expect(statuses.some(status => status.output?.output === 'window')).toBe(false)
+      })
+
+      it('keeps the other output after the last start', async () => {
+        const { host, shown } = createDisplayHost(['window'])
+        await host.start()
+
+        await vi.waitFor(() => expect(host.getStatus().output?.output).toBe('window'), { timeout: 8_000 })
+
+        expect(shown).toEqual([REQUESTED, 'window', 'window', 'window'])
+        expect(host.getStatus().state).toBe('running')
+      })
+    })
+
+    it('does not start again when the first start of the owner shows another output', async () => {
+      const launches: string[] = []
+      const host = createHost({
+        aliveTimeoutMs: 300,
+        restartDelayMs: 50,
+        resolveLaunch: async (websocketUrl) => {
+          launches.push(websocketUrl)
+          return {
+            args: [FAKE_SIDECAR, `--airi-ws-url=${websocketUrl}`, '--airi-output=spatial-reality-display'],
+            env: { ...process.env, FAKE_SIDECAR_ALIVE_MS: '50' },
+            executable: process.execPath,
+            kind: 'process',
+          }
+        },
+      })
+
+      const status = await host.start()
+
+      expect(status).toMatchObject({ output: { output: 'window' }, state: 'running' })
+      expect(launches).toHaveLength(1)
     })
 
     it('does not watch an attached sidecar', async () => {
