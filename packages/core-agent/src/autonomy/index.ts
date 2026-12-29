@@ -110,8 +110,8 @@ export { SPEECH_TYPES } from './speech-types'
 export type { SpeechType } from './speech-types'
 export { activeTalkControl, applyTalkLevel, TALK_CONTROL_LIMITS, talkControlEffect } from './talk-control'
 export type { TalkControl, TalkLevelRequest, TalkLevelResult } from './talk-control'
-export { advanceTalkSegment, drawLineAngle, overusedEdges, RECENT_ANGLE_COUNT, standingTopicSeeds, startTalkSegment } from './talk-ideas'
-export type { LineAngle, ScreenAngle, TalkAngle, TalkSegment } from './talk-ideas'
+export { advanceTalkSegment, drawLineAngle, drawScreenFocus, overusedEdges, overusedPhrases, RECENT_ANGLE_COUNT, RECENT_FOCUS_COUNT, standingTopicSeeds, startTalkSegment } from './talk-ideas'
+export type { LineAngle, ScreenAngle, ScreenFocus, TalkAngle, TalkSegment } from './talk-ideas'
 export {
   addTimelineNotes,
   applyTimelineSummary,

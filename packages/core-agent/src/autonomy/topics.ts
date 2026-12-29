@@ -110,7 +110,7 @@ export function topicFromMarker(special: string): string | undefined {
   return label.length > TOPIC_LIMITS.maxLabelLength ? label.slice(0, TOPIC_LIMITS.maxLabelLength) : label
 }
 
-/** One line that the character started on its own. */
+/** One line that the character started on its own, or a reply to the owner with a topic. */
 export interface TopicLine {
   /** The spoken text. */
   readonly text: string
@@ -120,6 +120,8 @@ export interface TopicLine {
   readonly at: number
   /** Whether the owner wrote after this line and before the next autonomous line. */
   readonly answered: boolean
+  /** The line answers the owner, so the owner chose its topic. The variety of autonomous lines leaves it out. */
+  readonly reply?: true
 }
 
 /** The topic of a line: its label, or its text when it has no label. */
@@ -131,6 +133,8 @@ export function topicOf(line: TopicLine): string {
 export interface TopicThread {
   /** The topic of the newest line of the thread. */
   readonly topic: string
+  /** Whether the model named the topic with a label. Without one, `topic` is the text of the whole line. */
+  readonly named: boolean
   /** The count of lines in the thread. */
   readonly lines: number
   /** 1 for a new thread. Each line lowers it, and a line without an answer lowers it more. */
@@ -144,7 +148,7 @@ export interface TopicThread {
  *
  * @example
  * currentTopicThread([{ text: '…', label: 'ラーメン', at: 0, answered: false }])
- * // => { topic: 'ラーメン', lines: 1, heat: 0.55, cold: false }
+ * // => { topic: 'ラーメン', named: true, lines: 1, heat: 0.55, cold: false }
  */
 export function currentTopicThread(lines: readonly TopicLine[], similarity: TopicSimilarity = bigramSimilarity, unansweredHeatStep: number = TOPIC_LIMITS.unansweredHeatStep): TopicThread | undefined {
   const newest = lines.at(-1)
@@ -160,7 +164,7 @@ export function currentTopicThread(lines: readonly TopicLine[], similarity: Topi
     heat *= line.answered ? TOPIC_LIMITS.answeredHeatStep : unansweredHeatStep
     count += 1
   }
-  return { topic: topicOf(newest), lines: count, heat, cold: heat <= TOPIC_LIMITS.coldHeat }
+  return { topic: topicOf(newest), named: newest.label !== undefined, lines: count, heat, cold: heat <= TOPIC_LIMITS.coldHeat }
 }
 
 /**
@@ -170,14 +174,15 @@ export function currentTopicThread(lines: readonly TopicLine[], similarity: Topi
  * - `screen`: something that happened on the owner's screen earlier.
  * - `calendar`: the date.
  * - `own`: something from the profile of the character. `everyday`: a small topic that anyone can talk about.
+ * - `web`: something new that the character looks up first.
  */
-export type TopicSeedSource = 'memory' | 'diary' | 'screen' | 'calendar' | 'own' | 'everyday'
+export type TopicSeedSource = 'memory' | 'diary' | 'screen' | 'calendar' | 'own' | 'everyday' | 'web'
 
 /**
  * The share of each source in a draw, whatever its count of seeds. So one memory does not drown in a long list of
  * everyday topics, and many memories do not push everything else out.
  */
-const SOURCE_SHARES: Record<TopicSeedSource, number> = { memory: 3, diary: 2, screen: 2, calendar: 0.5, own: 2, everyday: 3 }
+const SOURCE_SHARES: Record<TopicSeedSource, number> = { memory: 3, diary: 2, screen: 2, calendar: 0.5, own: 2, everyday: 3, web: 2 }
 
 /** Something that the character can talk about. */
 export interface TopicSeed {

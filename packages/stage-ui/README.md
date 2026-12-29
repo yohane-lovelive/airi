@@ -408,7 +408,7 @@ This server reads the HTML page of DuckDuckGo, not an official API, so a change 
 ## Solo talk
 
 Small talk has a solo style for an owner who only wants to listen, like to a radio. The model starts it when the owner asks, for example "keep talking by yourself".
-The character speaks again about 10 seconds after its voice ends, and **Pause in solo talk** changes this from 3 to 60 seconds. It talks longer, asks no questions, sends no images of the screen, and can search the web for a topic. A topic lasts about five lines.
+The character speaks again about 10 seconds after its voice ends, and **Pause in solo talk** changes this from 3 to 60 seconds. It talks longer, asks no questions, sends no images of the screen, and can search the web for a topic. A topic lasts two or three lines, and some topics start with a web search.
 A message from the owner gets a reply, and solo talk goes on after the grace time. It ends at its time limit, when the owner asks to stop or for quiet, and at a screen lock or sleep. Time without input does not end it. Code refuses to start it without a voice.
 
 ## One model for each turn

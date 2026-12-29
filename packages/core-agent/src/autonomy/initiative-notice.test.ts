@@ -37,11 +37,11 @@ describe('initiativeNoticeText', () => {
   })
 
   it('names the current topic, asks for a new one when it is cold, and lists the topic ideas', () => {
-    const warm = initiativeNoticeText(context({ thread: { topic: 'ラーメン', lines: 1, heat: 0.85, cold: false }, seeds: [{ text: 'It is November.', source: 'calendar' }] }))
-    expect(warm).toContain('Your current topic: "ラーメン". You can continue it or move to a related topic.')
+    const warm = initiativeNoticeText(context({ thread: { topic: 'ラーメン', named: true, lines: 1, heat: 0.85, cold: false }, seeds: [{ text: 'It is November.', source: 'calendar' }] }))
+    expect(warm).toContain('Your current topic: "ラーメン". You can move to a related topic. When you stay on it, say something new, and not the same opinion again.')
     expect(warm).toContain('Topic ideas, only if one fits:\n  - It is November.')
 
-    const cold = initiativeNoticeText(context({ thread: { topic: 'ラーメン', lines: 3, heat: 0.2, cold: true } }))
+    const cold = initiativeNoticeText(context({ thread: { topic: 'ラーメン', named: true, lines: 3, heat: 0.2, cold: true } }))
     expect(cold).toContain('Your current topic "ラーメン" is cold. Move to a new topic.')
     expect(cold).not.toContain('Topic ideas')
   })
@@ -133,6 +133,21 @@ describe('initiativeNoticeText', () => {
     expect(initiativeNoticeText(context({ mode: 'commentary', speechType: 'recall', recentLines: [long, long, long], screen: { frameAgesMs: [0], events: [] } })).length).toBeLessThan(4000)
   })
 
+  it('tells a line about the screen where to look, but not a line of solo talk', () => {
+    const segment = { seed: { text: 'vending machines', source: 'everyday' }, angle: 'story', line: 1, lines: 2 } as const
+
+    expect(initiativeNoticeText(context({ mode: 'commentary', focus: 'place' }))).toContain('- Look at this for the line: the place itself, and how it looks or feels.')
+    expect(initiativeNoticeText(context({ mode: 'commentary' }))).not.toContain('- Look at this for the line')
+    expect(initiativeNoticeText(context({ solo: true, segment, focus: 'place' }))).not.toContain('- Look at this for the line')
+  })
+
+  it('asks for something else when the last lines said the same thing again and again', () => {
+    const text = initiativeNoticeText(context({ mode: 'commentary', recentLines: ['味方が押し返してますね！', 'あの敵、味方が押し返しました！', '罠が並んでる！', '今は味方が押し返してる！'] }))
+
+    expect(text).toContain('- You said "味方が押し返し" again and again. Do not say this word in this line.')
+    expect(initiativeNoticeText(context({ recentLines: ['味方が前に出た！', '罠が並んでる！'] }))).not.toContain('again and again')
+  })
+
   it('gives the way of talking in place of the speech type', () => {
     const text = initiativeNoticeText(context({ mode: 'commentary', speechType: 'joke', angle: 'voice' }))
 
@@ -164,7 +179,7 @@ describe('initiativeNoticeText', () => {
   // Solo talk had a warm thread and a few seeds, and nobody answered. A live check heard two topics in 15 lines, and
   // 11 of them were advice. A segment gives each topic a few lines, and code picks the next one.
   it('gives solo talk one topic for a few lines: it opens, goes on, and closes', () => {
-    const solo = { smallTalkEndsAt: NOW + 10 * 60_000, solo: true, thread: { topic: '自販機', lines: 1, heat: 0.8, cold: false }, seeds: [{ text: 'vending machines', source: 'everyday' as const }] }
+    const solo = { smallTalkEndsAt: NOW + 10 * 60_000, solo: true, thread: { topic: '自販機', named: true, lines: 1, heat: 0.8, cold: false }, seeds: [{ text: 'vending machines', source: 'everyday' as const }] }
     const segment = { seed: solo.seeds[0], angle: 'story' as const, line: 1, lines: 3 }
     const first = initiativeNoticeText(context({ ...solo, segment, recentTopics: ['休憩', '休憩', '水分'] }))
     const second = initiativeNoticeText(context({ ...solo, segment: { ...segment, line: 2 } }))
@@ -183,6 +198,25 @@ describe('initiativeNoticeText', () => {
     }
   })
 
+  // ROOT CAUSE:
+  // A line without a topic label gave its own text as the topic, so the next line of solo talk repeated the whole line.
+  it('goes on with the seed when the last line of solo talk has no topic label', () => {
+    const segment = { seed: { text: 'vending machines', source: 'everyday' }, angle: 'story', line: 2, lines: 3 } as const
+    const thread = { topic: '自販機のおしるこって飲むと落ち着くよね', named: false, lines: 1, heat: 0.8, cold: false }
+
+    expect(initiativeNoticeText(context({ solo: true, segment, thread }))).toContain('- Stay on your topic "vending machines"')
+  })
+
+  it('asks solo talk to search the web first for a topic from the web', () => {
+    const segment = { seed: { text: 'a new discovery about animals', source: 'web' }, angle: 'story', line: 1, lines: 2 } as const
+    const first = initiativeNoticeText(context({ solo: true, segment }))
+    const second = initiativeNoticeText(context({ solo: true, segment: { ...segment, line: 2 } }))
+
+    expect(first).toContain('- Start a new topic with this line: look for "a new discovery about animals" with web_search first')
+    expect(first).not.toContain('How to talk about it')
+    expect(second).not.toContain('web_search first')
+  })
+
   it('tells solo talk that a memory is something it remembers', () => {
     const segment = { seed: { text: 'The owner likes ramen', source: 'memory' as const }, angle: 'wonder' as const, line: 1, lines: 2 }
 
@@ -193,7 +227,7 @@ describe('initiativeNoticeText', () => {
   // A live check heard two characters drift to the same night topics, and a short line lost the voice of a lively one.
   it('lets a new topic come from the character, outside commentary, and asks for the voice of the character', () => {
     expect(initiativeNoticeText(context())).toContain('A new topic can also come from what you like or do')
-    expect(initiativeNoticeText(context({ thread: { topic: 'games', lines: 1, heat: 0.8, cold: false } }))).not.toContain('A new topic can also come')
+    expect(initiativeNoticeText(context({ thread: { topic: 'games', named: true, lines: 1, heat: 0.8, cold: false } }))).not.toContain('A new topic can also come')
     expect(initiativeNoticeText(context({ mode: 'commentary' }))).not.toContain('A new topic can also come')
     expect(initiativeNoticeText(context())).toContain('in your own voice and habits')
   })
@@ -231,7 +265,7 @@ describe('initiativeNoticeText', () => {
 
     expect(initiativeNoticeText(context({ canSearch: true }))).toContain(offer)
     expect(initiativeNoticeText(context())).not.toContain(offer)
-    expect(initiativeNoticeText(context({ canSearch: true, thread: { topic: 'games', lines: 1, heat: 0.8, cold: false } }))).not.toContain(offer)
+    expect(initiativeNoticeText(context({ canSearch: true, thread: { topic: 'games', named: true, lines: 1, heat: 0.8, cold: false } }))).not.toContain(offer)
   })
 
   it('tells why a follow-up turn comes, and asks every line for a NEXT marker', () => {

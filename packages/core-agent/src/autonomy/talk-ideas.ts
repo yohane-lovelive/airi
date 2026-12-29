@@ -81,6 +81,46 @@ export function isScreenAngle(angle: LineAngle): angle is ScreenAngle {
   return angle in SCREEN_ANGLES
 }
 
+/**
+ * Where a line about the screen looks. The names fit any game and any video.
+ *
+ * Without them, 9 of 15 lines of a commentary were about the same group of players that push forward. A plain request to
+ * leave out the overused words did not help: 14 of 23 lines said them again.
+ */
+const SCREEN_FOCUSES = {
+  'someone-new': 'someone or something in the scene that your last lines did not name',
+  'place': 'the place itself, and how it looks or feels',
+  'object': 'one object, item, or effect that is easy to miss',
+  'owner-move': 'what the owner does right now',
+  'change': 'what is different from the image before',
+  'edge': 'a small detail at the edge of the picture',
+  'opponent': 'the other side, and what it must think now',
+  'mood': 'the mood of the moment, and what it does to you',
+} as const satisfies Record<string, string>
+
+export type ScreenFocus = keyof typeof SCREEN_FOCUSES
+
+/** A focus does not come again within this many lines. */
+export const RECENT_FOCUS_COUNT = 5
+
+/** The words of a focus for the notice. */
+export function screenFocusText(focus: ScreenFocus): string {
+  return SCREEN_FOCUSES[focus]
+}
+
+/**
+ * Draws where the next line about the screen looks. The recent ones rest.
+ *
+ * @example
+ * drawScreenFocus(['place'], Math.random)
+ * // => 'object'
+ */
+export function drawScreenFocus(recent: readonly ScreenFocus[], random: () => number): ScreenFocus {
+  const used = recent.slice(-RECENT_FOCUS_COUNT)
+  const fresh = (Object.keys(SCREEN_FOCUSES) as ScreenFocus[]).filter(focus => !used.includes(focus))
+  return fresh[Math.min(fresh.length - 1, Math.floor(random() * fresh.length))]!
+}
+
 function drawFresh<Angle extends LineAngle>(angles: readonly Angle[], recent: readonly LineAngle[], random: () => number): Angle | undefined {
   const used = recent.slice(-RECENT_ANGLE_COUNT)
   const fresh = angles.filter(angle => !used.includes(angle))
@@ -194,11 +234,31 @@ const OWN_TOPICS = [
   'something that you want to do together with the owner one day',
 ] as const
 
-/** The seeds that every character has. */
-export function standingTopicSeeds(): TopicSeed[] {
+/**
+ * What the character looks up on the web for a talk. Without them, a talk came only from the imagination of the model,
+ * and it never said anything new about the world.
+ */
+const WEB_TOPICS = [
+  'today\'s funny or heartwarming news',
+  'news about something that you like, as your profile says',
+  'news about something that the owner likes, as you remember it',
+  'a new discovery about animals',
+  'a new discovery in space',
+  'a strange world record',
+  'what happened on this day in history',
+  'a new game that people talk about',
+  'a new snack or sweet of this season',
+  'an unusual festival somewhere in the world',
+  'a new robot or gadget',
+  'a word that is popular now',
+] as const
+
+/** The seeds that every character has. `canSearch` adds the topics that need a web search first. */
+export function standingTopicSeeds(options?: { canSearch?: boolean }): TopicSeed[] {
   return [
     ...OWN_TOPICS.map(text => ({ text, source: 'own' as const })),
     ...EVERYDAY_TOPICS.map(text => ({ text, source: 'everyday' as const })),
+    ...(options?.canSearch ? WEB_TOPICS.map(text => ({ text, source: 'web' as const })) : []),
   ]
 }
 
@@ -282,4 +342,57 @@ export function overusedEdges(lines: readonly string[]): { openings: string[], e
     ])],
     endings: countedAtLeast(recent.map(endingOf), OVERUSED_EDGE.endings),
   }
+}
+
+/** A phrase is overused when this many of the newest lines share it. */
+const OVERUSED_PHRASE = { lines: 8, count: 3, minLength: 2, maxLength: 8, limit: 3 } as const
+/** Shorter words of a language with spaces are mostly grammar, and a longer run is no word, for example a cry. */
+const SPACED_WORD_LENGTH = { min: 5, max: 24 } as const
+const SPACED_WORD = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]+$/u
+/** A Japanese phrase starts with a kanji or katakana, because hiragana is mostly grammar. */
+const CONTENT_CHARACTER = /[\p{Script=Han}\p{Script=Katakana}]/u
+/** Two characters are a word in kanji only, for example "味方". Two katakana are the start of any name. */
+const SHORT_KANJI_WORD = /^\p{Script=Han}{2}$/u
+
+function phrasesOf(line: string) {
+  const phrases = new Set<string>()
+  for (const run of line.toLowerCase().split(PAUSE)) {
+    if (SPACED_WORD.test(run)) {
+      if (run.length >= SPACED_WORD_LENGTH.min && run.length <= SPACED_WORD_LENGTH.max)
+        phrases.add(run)
+      continue
+    }
+    for (let start = 0; start < run.length; start++) {
+      if (!CONTENT_CHARACTER.test(run[start]!))
+        continue
+      for (let length = OVERUSED_PHRASE.minLength; length <= OVERUSED_PHRASE.maxLength && start + length <= run.length; length++) {
+        const phrase = run.slice(start, start + length)
+        if (length > OVERUSED_PHRASE.minLength || SHORT_KANJI_WORD.test(phrase))
+          phrases.add(phrase)
+      }
+    }
+  }
+  return phrases
+}
+
+/**
+ * Finds the phrases that the newest lines share, the most used first, so the notice can ask for something else. A phrase
+ * inside a longer one with the same count does not come on its own.
+ *
+ * @example
+ * overusedPhrases(['味方が前に出た！', '味方が強い！', '今も味方が多い！'])
+ * // => ['味方が']
+ */
+export function overusedPhrases(lines: readonly string[]): string[] {
+  const counts = new Map<string, number>()
+  for (const line of lines.slice(-OVERUSED_PHRASE.lines)) {
+    for (const phrase of phrasesOf(line))
+      counts.set(phrase, (counts.get(phrase) ?? 0) + 1)
+  }
+  const shared = [...counts].filter(([, count]) => count >= OVERUSED_PHRASE.count).sort((left, right) => right[0].length - left[0].length)
+  return shared
+    .filter(([phrase, count], index) => !shared.slice(0, index).some(([longer, longerCount]) => longer.includes(phrase) && longerCount >= count))
+    .sort((left, right) => right[1] - left[1])
+    .slice(0, OVERUSED_PHRASE.limit)
+    .map(([phrase]) => phrase)
 }

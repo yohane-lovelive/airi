@@ -1,4 +1,4 @@
-import type { ChatAttachment, InitiativeDecision, InitiativeEvent, InitiativeHost, InitiativeRhythm, InitiativeScreenContext, InitiativeState, InitiativeTime, InitiativeWaitReason, LineAngle, MissionInstance, RosterWatch, SpeechType, TalkSegment, TimelineNote, TopicSeed } from '@proj-airi/core-agent'
+import type { ChatAttachment, InitiativeDecision, InitiativeEvent, InitiativeHost, InitiativeRhythm, InitiativeScreenContext, InitiativeState, InitiativeTime, InitiativeWaitReason, LineAngle, MissionInstance, RosterWatch, ScreenFocus, SpeechType, TalkSegment, TimelineNote, TopicSeed } from '@proj-airi/core-agent'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
 import type { OwnerPresence, OwnerPresenceSource } from '../libs/initiative/presence'
@@ -18,6 +18,7 @@ import {
   decideInterruption,
   drawLineAngle,
   drawLineLength,
+  drawScreenFocus,
   EMPTY_ROSTER_WATCH,
   initiativeEndMarker,
   initiativeNoticeText,
@@ -27,6 +28,7 @@ import {
   observeRosterLook,
   pickTopicSeeds,
   RECENT_ANGLE_COUNT,
+  RECENT_FOCUS_COUNT,
   requestRhythmTurn,
   resolveInitiativeOptions,
   SCREEN_GATE,
@@ -237,6 +239,8 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
   const recalledMemoryAt = new Map<string, number>()
   /** The ways of talking of the last lines, newest last. It is runtime state only. */
   let recentAngles: LineAngle[] = []
+  /** Where the last lines of a commentary looked, newest last. It is runtime state only. */
+  let recentFocuses: ScreenFocus[] = []
   /** The topic of the solo talk that runs now. It is runtime state only. */
   let talkSegment: TalkSegment | undefined
   /** The memory of the last `recall` turn, for the inspector. */
@@ -311,6 +315,11 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
     void chat.cancelTurn({ sessionId: running.sessionId, turnId: running.turnId })
   }
 
+  /** Whether a line that the character starts can search the web now. */
+  function searchesLeft(now: number) {
+    return webSearch.configured && webSearch.autonomousSearchesLeft(now) > 0
+  }
+
   /** The autonomous lines of a conversation in the recent days that topics avoid. */
   function recentTopicLines(sessionId: string, now: number) {
     return initiativeTopicLines(chatSession.getSessionMessages(sessionId), now - TOPIC_LIMITS.recentDays * DAY_MS)
@@ -321,7 +330,8 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
    * its topic and the newest memories are seeds. A new topic can come from anywhere: the memories, the diary, the
    * screen of the last hours, the date, the profile of the character, and small everyday things.
    *
-   * Solo talk gets one seed, because its segment is about that topic.
+   * Solo talk gets one seed, because its segment is about that topic. Only solo talk gets topics from the web, because
+   * its turns see no screen, and a turn with the screen cannot search.
    */
   async function topicsOf(sessionId: string, time: InitiativeTime) {
     const persona = chat.personaOf(sessionId)
@@ -341,7 +351,7 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       await topicVectors.prepare(recalledSeeds.map(seed => seed.text))
     const newTopicSeeds = warm && !solo
       ? []
-      : [...screenTopicSeeds(await timeline.load(sessionId).catch(() => timeline.timelineOf(sessionId)), time.now), ...standingTopicSeeds()]
+      : [...screenTopicSeeds(await timeline.load(sessionId).catch(() => timeline.timelineOf(sessionId)), time.now), ...standingTopicSeeds({ canSearch: solo && searchesLeft(time.now) })]
     for (const [text, at] of seedOfferedAt) {
       if (time.now - at >= TOPIC_LIMITS.seedRestMs)
         seedOfferedAt.delete(text)
@@ -447,6 +457,7 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
     // A line that an event on the screen started is about that moment. A line out of boredom starts its own topic.
     const onScreen = Boolean(screen) && (mode === 'commentary' || decision.trigger === 'event')
     const angle = rhythm || video || segment ? undefined : drawLineAngle({ onScreen, ...(speechType ? { speechType } : {}), recent: recentAngles }, Math.random)
+    const focus = mode === 'commentary' && screen ? drawScreenFocus(recentFocuses, Math.random) : undefined
     // A greeting is a few words, and so is a line beside a video. Other lines draw a length, so small talk and calm commentary can talk longer.
     const watching = mode === 'idle' && !smallTalk && !screenTalk && isWatching(watchingSince, time.now)
     const lineLength = rhythm || video || watching
@@ -464,6 +475,7 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       trigger: decision.trigger,
       ...(speechType ? { speechType } : {}),
       ...(angle ? { angle } : {}),
+      ...(focus ? { focus } : {}),
       ...(segment ? { segment, recentTopics: topics?.recentTopics ?? [] } : {}),
       now: time.now,
       localMinutes: time.localMinutes,
@@ -474,7 +486,7 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       ...(solo ? { solo } : {}),
       ...(screenTalk ? { screenTalk: { app: screenTalk.values.app, endsAt: screenTalk.values.endsAt, video } } : {}),
       // A turn with images of the screen cannot search, except in a screen talk. See `webSearchRefusalOf`.
-      ...(!rhythm && !video && (!screen || screenTalk) && webSearch.configured && webSearch.autonomousSearchesLeft(time.now) > 0 ? { canSearch: true } : {}),
+      ...(!rhythm && !video && (!screen || screenTalk) && searchesLeft(time.now) ? { canSearch: true } : {}),
       ...(screen ? { screen: screen.context } : {}),
       ...(screenTimeline ? { timeline: screenTimeline } : {}),
       // The owner's player names come from the memories, so the model can tell which character on the screen is the owner's.
@@ -508,6 +520,8 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
       const usedAngle = segment?.line === 1 ? segment.angle : angle
       if (usedAngle)
         recentAngles = [...recentAngles, usedAngle].slice(-RECENT_ANGLE_COUNT)
+      if (focus)
+        recentFocuses = [...recentFocuses, focus].slice(-RECENT_FOCUS_COUNT)
       talkSegment = segment ? advanceTalkSegment(segment) : undefined
       if (recallMemory)
         recalledMemoryAt.set(recallMemory.id, time.now)
@@ -652,7 +666,7 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
     return {
       ...(thread ? { thread } : {}),
       seeds: lastSeeds.map(seed => seed.text),
-      variety: topicVariety(lines.filter(line => line.at >= midnight), spokenTypes.day === time.localDay ? spokenTypes.types : [], topicVectors.similarity),
+      variety: topicVariety(lines.filter(line => line.at >= midnight && !line.reply), spokenTypes.day === time.localDay ? spokenTypes.types : [], topicVectors.similarity),
       similarity: topicVectors.lastMode,
       ...(lastRecalledMemory ? { recalledMemory: lastRecalledMemory } : {}),
     }

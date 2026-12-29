@@ -32,12 +32,12 @@ describe('initiativeConversationFacts', () => {
     expect(facts.lastSpokeAt).toBe(4)
   })
 
-  it('lists only the last six autonomous lines, oldest first', () => {
-    const messages = [1, 2, 3, 4, 5, 6, 7].map(index => reply(`line ${index}`, index, INITIATIVE_SOURCE))
+  it('lists only the last eight autonomous lines, oldest first', () => {
+    const messages = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(index => reply(`line ${index}`, index, INITIATIVE_SOURCE))
 
-    const facts = initiativeConversationFacts([...messages, reply('an answer', 8)])
+    const facts = initiativeConversationFacts([...messages, reply('an answer', 10)])
 
-    expect(facts.recentLines).toEqual(['line 2', 'line 3', 'line 4', 'line 5', 'line 6', 'line 7'])
+    expect(facts.recentLines).toEqual(['line 2', 'line 3', 'line 4', 'line 5', 'line 6', 'line 7', 'line 8', 'line 9'])
   })
 
   it('has no times for an empty conversation', () => {

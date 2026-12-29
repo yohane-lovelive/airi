@@ -62,7 +62,7 @@ describe('currentTopicThread', () => {
   })
 
   it('uses the text of a line without a label, and gives nothing without lines', () => {
-    expect(currentTopicThread([line(undefined, false, '今日は雨だね')])?.topic).toBe('今日は雨だね')
+    expect(currentTopicThread([line(undefined, false, '今日は雨だね')])).toMatchObject({ topic: '今日は雨だね', named: false })
     expect(currentTopicThread([])).toBeUndefined()
   })
 

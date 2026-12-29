@@ -382,4 +382,32 @@ describe('useInitiativeRunnerStore with the switch for automatic responses', () 
       clearInterval(feed)
     }
   })
+
+  // ROOT CAUSE:
+  // Each line of a commentary could pick what it talks about, so most lines were about the same players.
+  it('gives each line of a commentary another place to look at', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 26, 12) })
+    const feed = setInterval(async () => {
+      state.frames = [await frame('#204060')]
+    }, 200)
+    try {
+      state.commentary = true
+      state.frames = [await frame('#204060')]
+      state.notify.mockResolvedValue('spoke')
+      usePerceptionStore().enabled = true
+      useInitiativeRunnerStore().initialize(runtime)
+      const looks = () => state.notify.mock.calls.flatMap(([, notice]) => notice.text.match(/- Look at this for the line: (.+?)\. If/)?.[1] ?? [])
+      for (let count = 1; looks().length < 3 && count < 10; count++) {
+        await expect.poll(() => state.notify.mock.calls.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(count)
+        vi.setSystemTime(Date.now() + 5 * 60_000)
+      }
+
+      expect(looks().length).toBeGreaterThanOrEqual(3)
+      expect(new Set(looks()).size).toBe(looks().length)
+    }
+    finally {
+      clearInterval(feed)
+      vi.useRealTimers()
+    }
+  })
 })

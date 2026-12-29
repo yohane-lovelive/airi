@@ -1,5 +1,6 @@
 import type { ChatHistoryItem } from '@proj-airi/core-agent'
 
+import { currentTopicThread } from '@proj-airi/core-agent'
 import { describe, expect, it } from 'vitest'
 
 import { INITIATIVE_SOURCE } from './conversation'
@@ -34,11 +35,51 @@ describe('initiativeTopicLines', () => {
 
     expect(lines).toEqual([
       { text: 'ラーメン食べたい', label: 'ラーメン', at: 10, answered: true },
+      { text: 'どこにする？', at: 12, answered: true, reply: true },
       { text: '週末どうする？', label: '週末の予定', at: 13, answered: false },
     ])
   })
 
-  it('skips lines before `since`, replies to the owner, and other proactive replies', () => {
+  // ROOT CAUSE:
+  //
+  // The owner asked about other things after her line about a headline. Only her own lines counted for the topic, so she
+  // talked about the headline again.
+  //
+  // We fixed this by reading the topic of each reply to the owner as well.
+  it('moves on to the topic of the conversation with the owner', () => {
+    const lines = initiativeTopicLines([
+      reply('見出しの話', 10, { source: INITIATIVE_SOURCE, topic: 'AI同士のチェス' }),
+      owner('天気は？', 11),
+      reply('晴れる', 12, { topic: '週末の天気' }),
+    ], 0)
+
+    expect(lines.at(-1)).toEqual({ text: '晴れる', label: '週末の天気', at: 12, answered: true, reply: true })
+    expect(currentTopicThread(lines)).toMatchObject({ topic: '週末の天気', lines: 1, cold: false })
+  })
+
+  it('names an unlabeled reply by the words of the owner, and keeps only the last reply of a conversation', () => {
+    const lines = initiativeTopicLines([
+      reply('はじめまして', 9),
+      reply('見出しの話', 10, { source: INITIATIVE_SOURCE, topic: 'AI同士のチェス' }),
+      owner('天気は？', 11),
+      reply('晴れる', 12),
+      owner('晩ごはんは何がいいかな？', 13),
+      reply('うどんがいい', 14),
+      reply('机を片づけよう', 15, { source: INITIATIVE_SOURCE, topic: '片づけ' }),
+      owner('うん', 16),
+      reply('まず上の段から', 17),
+    ], 0)
+
+    expect(lines.map(line => [line.label, line.text, line.reply])).toEqual([
+      ['AI同士のチェス', '見出しの話', undefined],
+      ['晩ごはんは何がいいかな？', 'うどんがいい', true],
+      ['片づけ', '机を片づけよう', undefined],
+      // A short answer names no topic, so the reply itself stands for it.
+      [undefined, 'まず上の段から', true],
+    ])
+  })
+
+  it('skips lines before `since`, the opening line, and other proactive replies', () => {
     const lines = initiativeTopicLines([
       reply('old', 5, { source: INITIATIVE_SOURCE }),
       owner('hi', 6),

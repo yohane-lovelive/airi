@@ -1,8 +1,8 @@
-import type { TalkSegment } from './talk-ideas'
+import type { ScreenFocus, TalkSegment } from './talk-ideas'
 
 import { describe, expect, it } from 'vitest'
 
-import { advanceTalkSegment, drawLineAngle, isScreenAngle, lineAngleText, overusedEdges, RECENT_ANGLE_COUNT, standingTopicSeeds, startTalkSegment, TALK_SEGMENT_LINES } from './talk-ideas'
+import { advanceTalkSegment, drawLineAngle, drawScreenFocus, isScreenAngle, lineAngleText, overusedEdges, overusedPhrases, RECENT_ANGLE_COUNT, RECENT_FOCUS_COUNT, standingTopicSeeds, startTalkSegment, TALK_SEGMENT_LINES } from './talk-ideas'
 
 describe('drawLineAngle', () => {
   it('draws an angle that fits the speech type, for the screen and for talk', () => {
@@ -29,6 +29,18 @@ describe('drawLineAngle', () => {
     expect(lineAngleText('confession')).toContain('admit a small failure')
     expect(isScreenAngle('voice')).toBe(true)
     expect(isScreenAngle('confession')).toBe(false)
+  })
+})
+
+describe('drawScreenFocus', () => {
+  it('rests each focus, so the next lines look at different things', () => {
+    const drawn: ScreenFocus[] = []
+    for (let line = 0; line < RECENT_FOCUS_COUNT + 1; line++)
+      drawn.push(drawScreenFocus(drawn, () => 0))
+
+    expect(new Set(drawn).size).toBe(drawn.length)
+    expect(drawScreenFocus(drawn, () => 0)).toBe(drawn[0])
+    expect(drawScreenFocus([], () => 0.999)).toBe('mood')
   })
 })
 
@@ -62,6 +74,11 @@ describe('standingTopicSeeds', () => {
     expect(new Set(seeds.map(seed => seed.source))).toEqual(new Set(['own', 'everyday']))
     expect(new Set(seeds.map(seed => seed.text)).size).toBe(seeds.length)
   })
+
+  it('adds topics from the web only when the character can search', () => {
+    expect(standingTopicSeeds({ canSearch: true }).some(seed => seed.source === 'web')).toBe(true)
+    expect(standingTopicSeeds({ canSearch: false }).some(seed => seed.source === 'web')).toBe(false)
+  })
 })
 
 describe('overusedEdges', () => {
@@ -88,5 +105,24 @@ describe('overusedEdges', () => {
 
     expect(overusedEdges(['ご主人、あの！', 'ご主人、この！', ...newer]).openings).toEqual([])
     expect(overusedEdges([])).toEqual({ openings: [], endings: [] })
+  })
+})
+
+// A replay of a match on 2026-12-29 gave 15 lines, and 10 of them were about "味方". Four of the last eight said "押し返して".
+describe('overusedPhrases', () => {
+  it('finds a phrase that three of the last eight lines share, in its longest form', () => {
+    expect(overusedPhrases(['味方が押し返してますね！', 'あの敵、味方が押し返しました！', '今は味方が押し返してる！', '罠が並んでますよ！'])).toEqual(['味方が押し返し'])
+    expect(overusedPhrases(['味方が押し返してますね！', 'あの敵、味方が押し返しました！', '罠が並んでますよ！'])).toEqual([])
+  })
+
+  it('leaves out grammar in hiragana, short katakana, and a phrase that rested for eight lines', () => {
+    expect(overusedPhrases(['これはすごいですよ！', 'それはすごいですよ！', 'あれはすごいですよ！'])).toEqual([])
+    const newer = ['青い空！', '赤い靴！', '白い猫！', '黒い森！', '長い道！', '古い本！', '丸い月！', '深い海！']
+    expect(overusedPhrases(['連携が決まった！', '連携が見事！', '連携が光る！', ...newer])).toEqual([])
+  })
+
+  it('compares the longer words of a language with spaces', () => {
+    expect(overusedPhrases(['Our tower holds!', 'That tower is gone.', 'The tower again?'])).toEqual(['tower'])
+    expect(overusedPhrases(['It is so big!', 'It is so red.', 'It is so odd?'])).toEqual([])
   })
 })

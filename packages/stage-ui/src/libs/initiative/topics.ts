@@ -2,12 +2,18 @@ import type { ChatHistoryItem, Timeline, TopicLine, TopicSeed } from '@proj-airi
 
 import type { MemoryEntry } from '../../types/memory'
 
+import { TOPIC_LIMITS } from '@proj-airi/core-agent'
+
 import { extractMessageText } from '../chat-sync/wire-message'
 import { isGameAccount, memoryIndexEntries } from '../memory-index'
 import { INITIATIVE_SOURCE } from './conversation'
 
+/** Shorter words of the owner, for example "うん", name no topic. */
+const MIN_OWNER_TOPIC_LENGTH = 6
+
 /**
- * Reads the autonomous lines of one conversation from `since` on, oldest first.
+ * Reads the topics of one conversation from `since` on, oldest first: the autonomous lines, and the last reply of
+ * each conversation with the owner.
  *
  * Use when:
  * - The initiative runner finds the current thread, the recent topics, and the variety of the lines.
@@ -19,23 +25,38 @@ import { INITIATIVE_SOURCE } from './conversation'
 export function initiativeTopicLines(messages: readonly ChatHistoryItem[], since: number): TopicLine[] {
   const lines: TopicLine[] = []
   let open: { text: string, label?: string, at: number, answered: boolean } | undefined
+  // The last reply of a conversation stands for its topic, so a long conversation adds one line.
+  let reply: TopicLine | undefined
+  let ownerText: string | undefined
   const close = () => {
-    if (open)
-      lines.push(open)
+    lines.push(...[open, reply].filter(line => line !== undefined))
     open = undefined
+    reply = undefined
   }
   for (const message of messages) {
-    if (message.role === 'user' && !message.notice && open) {
-      open.answered = true
+    if (message.role === 'user' && !message.notice) {
+      ownerText = extractMessageText(message).replace(/\s+/g, ' ').trim()
+      if (open)
+        open.answered = true
       continue
     }
-    if (message.role !== 'assistant' || message.proactive?.source !== INITIATIVE_SOURCE)
+    const initiative = message.role === 'assistant' && message.proactive?.source === INITIATIVE_SOURCE
+    // A reply needs words of the owner. The opening line of a card has none.
+    if (message.role !== 'assistant' || (!initiative && (message.proactive || ownerText === undefined)))
       continue
-    close()
+    if (initiative)
+      close()
     const text = extractMessageText(message).trim()
-    if (!text || (message.createdAt ?? 0) < since)
+    const at = message.createdAt ?? 0
+    if (!text || at < since)
       continue
-    open = { text, ...(message.topic ? { label: message.topic } : {}), at: message.createdAt ?? 0, answered: false }
+    if (initiative) {
+      open = { text, ...(message.topic ? { label: message.topic } : {}), at, answered: false }
+      continue
+    }
+    // A model names the topic of its own lines only, so the owner's words name the one of a reply.
+    const label = message.topic ?? (ownerText && ownerText.length >= MIN_OWNER_TOPIC_LENGTH ? ownerText.slice(0, TOPIC_LIMITS.maxLabelLength) : undefined)
+    reply = { text, ...(label ? { label } : {}), at, answered: true, reply: true }
   }
   close()
   return lines

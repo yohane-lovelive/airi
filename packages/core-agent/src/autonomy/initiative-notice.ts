@@ -2,18 +2,18 @@ import type { InitiativeMode, InitiativeTrigger } from './initiative'
 import type { Intention } from './intentions'
 import type { LineLength } from './line-length'
 import type { SpeechType } from './speech-types'
-import type { LineAngle, TalkSegment } from './talk-ideas'
+import type { LineAngle, ScreenFocus, TalkSegment } from './talk-ideas'
 import type { Timeline } from './timeline'
 import type { TopicSeed, TopicThread } from './topics'
 
 import { dayPartOf } from './initiative'
 import { LINE_LENGTH_TEXT } from './line-length'
-import { isScreenAngle, lineAngleText, overusedEdges } from './talk-ideas'
+import { isScreenAngle, lineAngleText, overusedEdges, overusedPhrases, screenFocusText } from './talk-ideas'
 import { freshTimelineCast, TIMELINE_LIMITS } from './timeline'
 import { TOPIC_LIMITS } from './topics'
 
-/** The count of recent lines that a host gives to the notice. The notice finds overused openings and endings in them. */
-export const INITIATIVE_RECENT_LINE_COUNT = 6
+/** The count of recent lines that a host gives to the notice. The notice finds overused openings, endings, and phrases in them. */
+export const INITIATIVE_RECENT_LINE_COUNT = 8
 /** The notice shows this many of them, the newest ones. The model reads them to avoid the same structure. */
 const SHOWN_RECENT_LINE_COUNT = 3
 
@@ -66,6 +66,8 @@ export interface InitiativeNoticeContext {
   readonly speechType?: SpeechType
   /** How this line talks. The host draws it with `drawLineAngle`. It is more exact than the speech type, so it replaces it. */
   readonly angle?: LineAngle
+  /** Where a line about the screen looks, so the lines do not all talk about the same thing. */
+  readonly focus?: ScreenFocus
   /** The topic that solo talk is on. It replaces the thread, the seeds, and the hint. */
   readonly segment?: TalkSegment
   /** The topics of the last lines, newest last. A new topic of solo talk leaves them behind. */
@@ -213,7 +215,7 @@ export function initiativeNoticeText(context: InitiativeNoticeContext): string {
   else if (context.screenTalk)
     lines.push(`- Mode: small talk while you see the owner's screen, ${context.screenTalk.app}, for ${durationSince(context.now, context.screenTalk.endsAt)} more. ${SCREEN_TALK_FOCUS}`)
   if (context.segment)
-    lines.push(...segmentLines(context.segment, context.thread?.topic, context.recentTopics ?? []))
+    lines.push(...segmentLines(context.segment, context.thread?.named ? context.thread.topic : undefined, context.recentTopics ?? []))
   else if (context.speechType && !context.angle)
     lines.push(`- Idea, only if it fits: ${SPEECH_TYPE_HINTS[context.speechType]}.`)
   if (context.speechType === 'recall' && context.recallMemory)
@@ -244,7 +246,7 @@ export function initiativeNoticeText(context: InitiativeNoticeContext): string {
     const topic = truncate(context.thread.topic, TOPIC_LIMITS.maxLabelLength)
     lines.push(context.thread.cold
       ? `- Your current topic "${topic}" is cold. Move to a new topic.`
-      : `- Your current topic: "${topic}". You can continue it or move to a related topic.`)
+      : `- Your current topic: "${topic}". You can move to a related topic. When you stay on it, say something new, and not the same opinion again.`)
   }
   // Seeds come from memories and earlier topics, which every character shares. A live check heard two characters drift
   // to the same night topics, so a new topic can also come from the character. Commentary and a video follow the screen instead.
@@ -267,6 +269,9 @@ export function initiativeNoticeText(context: InitiativeNoticeContext): string {
   // The angle stands near the end. In the middle of the notice, a replay mostly ignored it and reported the scene.
   if (context.angle && !context.segment)
     lines.push(`- What this line does: ${lineAngleText(context.angle)}.${isScreenAngle(context.angle) ? ' The moment on the screen is only the reason to speak, so give it a few words at most.' : ''}`)
+  if (context.focus && !context.segment)
+    lines.push(`- Look at this for the line: ${screenFocusText(context.focus)}. If the image does not show it well, take another thing that your last lines did not talk about.`)
+  lines.push(...overusedPhraseLines(recent))
   // A short line lost the voice of a lively character in a live check, so the notice asks for it in every length.
   lines.push(`${LINE_LENGTH_TEXT[context.lineLength]} Keep it natural, in your own voice and habits.`)
   lines.push('If you speak, end with <|TOPIC a few words|> that name your topic, in the language of your line. Nobody sees or hears it.')
@@ -337,9 +342,13 @@ function segmentLines(segment: TalkSegment, threadTopic: string | undefined, rec
   if (segment.line === 1) {
     const left = [...new Set(recentTopics)].slice(-SEGMENT_LEFT_TOPIC_COUNT).map(topic => `"${truncate(topic, TOPIC_LIMITS.maxLabelLength)}"`)
     // Without the rule, a replay read out a seed as it is, for example "It is December.", in the middle of Japanese.
-    lines.push(`- Start a new topic with this line: ${remembered ? 'something that you remember, ' : ''}"${seed}". This is a note for you, so do not read it out. Make the topic your own, with something concrete that only you can say.`)
-    // The angle opens the topic only. A replay with the angle in each line gave the same top three three times.
-    lines.push(`- How to talk about it: ${lineAngleText(segment.angle)}.`)
+    // The angle opens the topic only, because a replay with it in each line repeated itself. A topic from the web needs none.
+    lines.push(...segment.seed.source === 'web'
+      ? [`- Start a new topic with this line: look for "${seed}" with web_search first. This is a note for you, so do not read it out. Then tell one concrete thing from the results, in your own words, and what you think about it. When the results give nothing, talk about something that you like.`]
+      : [
+          `- Start a new topic with this line: ${remembered ? 'something that you remember, ' : ''}"${seed}". This is a note for you, so do not read it out. Make the topic your own, with something concrete that only you can say.`,
+          `- How to talk about it: ${lineAngleText(segment.angle)}.`,
+        ])
     if (left.length)
       lines.push(`- You talked enough about ${left.join(', ')}. Do not go back to them.`)
   }
@@ -361,6 +370,12 @@ function overusedEdgeLines(recentLines: readonly string[]) {
     ...(openings.length ? [`- You started too many lines with ${quoted(openings)}. Start this line with the main words, and not with a short call or cry.`] : []),
     ...(endings.length ? [`- You ended too many lines with ${quoted(endings)}. End this line in another way.`] : []),
   ]
+}
+
+/** The phrases that the last lines overused, as a rule for this line. It stands near the end, where the model follows it best. */
+function overusedPhraseLines(recentLines: readonly string[]) {
+  const phrases = overusedPhrases(recentLines)
+  return phrases.length ? [`- You said ${phrases.map(phrase => `"${phrase}"`).join(' and ')} again and again. Do not say ${phrases.length > 1 ? 'any of these words' : 'this word'} in this line.`] : []
 }
 
 function ownerAccountLines(ownerAccounts: readonly string[] | undefined) {

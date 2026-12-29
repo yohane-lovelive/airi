@@ -30,6 +30,7 @@ This ADR changes parts of [ADR 2026-10-28](2026-10-28-autonomous-character-perce
 - The owner counts as watching when the screen moves and no input comes for 30 seconds. Idle talk then takes two times longer, and each line is short.
 - A nudge after an unanswered line needs a conversation. The owner wrote in the last 5 minutes, or a mission runs.
 - No line continues a nudge that got no answer. Only a mission of the owner goes on.
+- The current topic follows the replies to the owner too. So she does not return to an old headline after the owner talked about something else.
 - A mission that the owner asked for, for example a commentary, does not wait for the owner's input.
 - The lines of a commentary do not count as lines without an answer. So the idle talk after it keeps its interval.
 
@@ -44,14 +45,18 @@ This ADR changes parts of [ADR 2026-10-28](2026-10-28-autonomous-character-perce
 - When the model names an app that has no window of its own and is not in front, the tool names the app in front. The model can then start again with it.
 - While a window of AIRI is in front and no other app came in front yet, the window behind it counts as the app in front. An excluded app does not count.
 - A commentary also sees its window while a window of AIRI is in front, when no other window is between them. So the owner can ask in the chat and watch without a click on the game.
-- The notice names the openings and endings that the last six lines share, and it rules them out. Short calls and cries count together.
+- The notice names the openings and endings that the last eight lines share, and it rules them out. Short calls and cries count together.
+- Code also draws where each commentary line looks, for example the place, one object, the other side, or something new. A focus rests for five lines.
+- The notice names the words that three or more of the last eight lines share. This rule stands near the end, after the focus.
 
 ### Solo talk
 
 - Code picks one topic and keeps it for 2 or 3 lines. The first line opens the topic, and the last line closes it. This topic segment replaces the thread, the seeds, and the hint of the speech type.
-- The seeds come from six sources: memories, the diary, recent screens, the calendar, the character herself, and about 70 everyday topics. Each source has a fixed share, so a long list does not push the others out.
+- The seeds come from seven sources: memories, the diary, recent screens, the calendar, the character herself, about 70 everyday topics, and the web. Each source has a fixed share, so a long list does not push the others out.
 - The first line also gets the recent topics, and it leaves them behind.
 - Player names of the owner are no topic of a talk.
+- A topic from the web needs a search. The first line searches, and it tells one thing from the results. Solo talk gets these topics only while the daily limit of its own searches is not used up.
+- A line without a topic label does not name the topic of the next line. The seed names it, because a whole line as the topic made the model repeat it.
 
 ### Memory
 
@@ -92,7 +97,7 @@ The measurements of 2026-12-26 compare the behavior before and after this ADR. T
 ## Test plan
 
 - `packages/core-agent/src/autonomy/initiative.test.ts`: the wait for a pause, the stop while the owner is away, and the slower pace during a video.
-- `packages/core-agent/src/autonomy/talk-ideas.test.ts`: the angles, the segments, and the overused openings and endings.
+- `packages/core-agent/src/autonomy/talk-ideas.test.ts`: the angles, the segments, the focus, and the overused openings, endings, and words.
 - `packages/core-agent/src/runtime/llm-marker-parser.test.ts`: the text after a marker with a wrong close, and the citation marks.
 - `packages/stage-ui/src/libs/memory-index.test.ts`: the weights of the search.
 - `packages/stage-ui/src/libs/memory-work.test.ts`: the strict schemas, the transcript, and the passes of a long conversation.
