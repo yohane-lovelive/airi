@@ -51,6 +51,7 @@ public static partial class Program
         TestActivity();
         TestCloth();
         TestPlaceShot();
+        TestWindow();
         TestChatPanel();
         TestSrDisplayFit();
         await TestSocketExchangesMessages();

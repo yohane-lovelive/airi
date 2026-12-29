@@ -1,6 +1,7 @@
 using System;
 using Airi.Stage.Core;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 
 namespace Airi.Stage
 {
@@ -24,6 +25,9 @@ namespace Airi.Stage
     /// At a place with a screen, the camera moves to a shot of <see cref="StagePlaceShot"/>, which shows her and the
     /// screen. The mouse then moves this shot, and a key or a double click returns to the usual camera. The saved camera
     /// does not change.
+    ///
+    /// The output also watches the size of the window. It saves the size for the next start, and it lowers the render
+    /// scale of a large window with <see cref="StageRenderScale"/>.
     /// </summary>
     public sealed class WindowOutput : IStageOutput
     {
@@ -31,6 +35,7 @@ namespace Airi.Stage
         private const double FitMargin = 1.1;
 
         internal const string SavedCameraKey = "airi.stage.camera";
+        private const string SavedSizeKey = "airi.stage.window-size";
         private const float DoubleClickSeconds = 0.3f;
         private const float DoubleClickPixels = 6f;
         private const float SaveDelaySeconds = 0.5f;
@@ -77,6 +82,12 @@ namespace Airi.Stage
         private Vector3 _lastClickPosition;
         private float _lastClickTime = float.NegativeInfinity;
         private float _saveTime = float.PositiveInfinity;
+
+        /// <summary>The render scale of the project, for a window that is not large.</summary>
+        private readonly float _usualRenderScale = UniversalRenderPipeline.asset.renderScale;
+
+        private StageWindowSize _windowSize;
+        private float _sizeSaveTime = float.PositiveInfinity;
 
         /// <summary>The place of the current shot, or null away from a place with a screen.</summary>
         private StagePlaceSubject? _shotSubject;
@@ -138,8 +149,28 @@ namespace Airi.Stage
             }
         }
 
+        /// <summary>Gives the size that the owner chose for the window. The first run saves the current size.</summary>
+        internal static StageWindowSize LoadSize()
+        {
+            StageWindowSize? saved = StageWindowSize.Parse(PlayerPrefs.GetString(SavedSizeKey, string.Empty));
+            if (saved == null)
+            {
+                saved = new StageWindowSize(Screen.width, Screen.height);
+                SaveSize(saved.Value);
+            }
+
+            return saved.Value;
+        }
+
+        private static void SaveSize(StageWindowSize size)
+        {
+            PlayerPrefs.SetString(SavedSizeKey, size.ToString());
+            PlayerPrefs.Save();
+        }
+
         public void Tick()
         {
+            WatchWindowSize();
             if (_avatarBounds == null)
             {
                 return;
@@ -445,6 +476,40 @@ namespace Airi.Stage
             _lastClickTime = isDouble ? float.NegativeInfinity : Time.unscaledTime;
             _lastClickPosition = mouse;
             return isDouble;
+        }
+
+        private void WatchWindowSize()
+        {
+            // The Game view of the Editor is no window of the owner, and a change of the scale there changes the asset.
+            if (Application.isEditor)
+            {
+                return;
+            }
+
+            var size = new StageWindowSize(Screen.width, Screen.height);
+            if (!size.Equals(_windowSize))
+            {
+                // The first size comes from the stage, for example a smaller size for a small display. So it does not replace
+                // the size of the owner.
+                bool changedByOwner = _windowSize.Width > 0;
+                _windowSize = size;
+                _sizeSaveTime = changedByOwner ? Time.unscaledTime + SaveDelaySeconds : float.PositiveInfinity;
+                float scale = (float)StageRenderScale.ForWindow(size.Width, size.Height, _usualRenderScale);
+                UniversalRenderPipeline.asset.renderScale = scale;
+                Debug.Log($"[Airi] The window has {size} pixels, and the render scale is {scale:F2}.");
+            }
+
+            if (Time.unscaledTime < _sizeSaveTime)
+            {
+                return;
+            }
+
+            _sizeSaveTime = float.PositiveInfinity;
+            // A full screen has the size of the monitor, and the owner did not choose this size for the window.
+            if (Screen.fullScreenMode == FullScreenMode.Windowed)
+            {
+                SaveSize(size);
+            }
         }
 
         /// <summary>Saves after the camera rests, so a drag does not write to the store in each frame.</summary>

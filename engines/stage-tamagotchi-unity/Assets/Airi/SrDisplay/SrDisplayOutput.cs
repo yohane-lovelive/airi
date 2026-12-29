@@ -32,6 +32,9 @@ namespace Airi.Stage.SrDisplay
         /// <summary>The plugin needs about a second to find the display. A display that does not answer here is gone.</summary>
         private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
 
+        /// <summary>Unity applies a change of the window in a later frame, so the way back to the window waits between its steps.</summary>
+        private static readonly TimeSpan WindowChangeWait = TimeSpan.FromSeconds(0.3);
+
         /// <summary>
         /// The near plane of the eye cameras, in world units at a scale of 1. The viewer sits about 30 cm from the panel,
         /// so this keeps the whole box in view at each scale.
@@ -40,6 +43,12 @@ namespace Airi.Stage.SrDisplay
 
         /// <summary>The log tells the frame rate and the tracking once in this many seconds.</summary>
         private const float ReportSeconds = 10f;
+
+        /// <summary>
+        /// The most pictures in a second. Without a limit, the stage draws up to 91, and a game beside it loses that time.
+        /// The cloth uses the same rate.
+        /// </summary>
+        private const int PicturesPerSecond = ClothPacing.PicturesPerSecond;
 
         /// <summary>The output asks the plugin once in this many seconds whether the head tracking runs.</summary>
         private const float TrackingCheckSeconds = 2f;
@@ -118,6 +127,9 @@ namespace Airi.Stage.SrDisplay
             manager.IsHighImageQualityMode = quality != "0" && quality != "off";
             Debug.Log($"[Airi] The High Image Quality Mode of the Sony plugin is {(manager.IsHighImageQualityMode ? "on" : "off")}.");
             PrepareWatcherCamera(root.transform, context.Camera);
+            // The plugin changes both before it connects, and a failed connection leaves them changed.
+            int queuedFrames = QualitySettings.maxQueuedFrames;
+            MainWindowFrame windowFrame = MainWindowFrame.Read();
             root.SetActive(true);
 
             Task<bool> connect = manager.ConnectAsync();
@@ -128,14 +140,30 @@ namespace Airi.Stage.SrDisplay
                     ? "[Airi] The Sony plugin could not connect to a spatial reality display."
                     : $"[Airi] The Sony plugin did not connect in {ConnectTimeout.TotalSeconds:F0} seconds.");
                 UnityEngine.Object.Destroy(root);
+                QualitySettings.maxQueuedFrames = queuedFrames;
+                await LeaveFullScreenAsync(windowFrame);
                 return null;
             }
 
             // The plugin draws the display, so the normal camera only costs time. Sony also turns VSync off for the
-            // display, because a wait for VSync delays the picture after a move of the head.
+            // display, because a wait for VSync delays the picture after a move of the head. So a timer holds the rate.
             context.Camera.enabled = false;
             QualitySettings.vSyncCount = 0;
+            Application.targetFrameRate = PicturesPerSecond;
             return new SrDisplayOutput(manager, ViewOf(context));
+        }
+
+        /// <summary>
+        /// Gives the window back as it was before the plugin started. The order counts: a full screen that still waits in
+        /// Unity must not come last, and Unity takes the title bar away when it leaves the full screen.
+        /// </summary>
+        private static async Task LeaveFullScreenAsync(MainWindowFrame windowFrame)
+        {
+            await Task.Delay(WindowChangeWait);
+            Screen.fullScreenMode = FullScreenMode.Windowed;
+            await Task.Delay(WindowChangeWait);
+            windowFrame.Restore();
+            await Task.Delay(WindowChangeWait);
         }
 
         /// <summary>

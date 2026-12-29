@@ -38,6 +38,11 @@ namespace Airi.Stage
         /// <summary>The space for the title bar and the borders of the window, in pixels. The picture is this much smaller.</summary>
         private const int WindowFrame = 40;
 
+        /// <summary>Unity applies a new size of the window in a later frame, and the stage reads the result after this time.</summary>
+        private static readonly TimeSpan WindowSizeWait = TimeSpan.FromSeconds(0.3);
+
+        private const int WindowSizeAttempts = 3;
+
         [SerializeField]
         private Camera _camera;
 
@@ -147,6 +152,8 @@ namespace Airi.Stage
                 _grade.PrepareStage(_light);
             }
 
+            // This comes before the output, because the Sony plugin makes the window as large as the display.
+            StageWindowSize windowSize = WindowOutput.LoadSize();
             // The output copies the settings of the camera, so it comes after the room and the grade set them.
             _output = await CreateOutputAsync();
             if (_lifetime.IsCancellationRequested)
@@ -156,7 +163,14 @@ namespace Airi.Stage
 
             if (_output == null)
             {
-                MoveToDisplay(StageLaunch.FindDisplay(arguments, Environment.GetEnvironmentVariable("AIRI_UNITY_STAGE_DISPLAY")));
+                await PlaceWindowAsync(
+                    windowSize,
+                    StageLaunch.FindDisplay(arguments, Environment.GetEnvironmentVariable("AIRI_UNITY_STAGE_DISPLAY")));
+                if (_lifetime.IsCancellationRequested)
+                {
+                    return;
+                }
+
                 _output = new WindowOutput(
                     _camera,
                     _room?.CameraLimits ?? StageCameraLimits.Free,
@@ -222,39 +236,61 @@ namespace Airi.Stage
         }
 
         /// <summary>
-        /// Moves the window to a display, for example a second monitor beside a game. The log lists the displays, so the
-        /// owner can find the number. In the Editor, the Game view has no window of its own, so nothing moves.
+        /// Gives the window its size and moves it to a display, for example a second monitor beside a game. The log lists
+        /// the displays, so the owner can find the number. In the Editor, the Game view has no window of its own, so nothing
+        /// moves.
         ///
-        /// The player starts with the size of its last run. A size from a larger display does not fit a smaller one, and
-        /// the bottom of the window, with the chat panel, is then off the display. So such a window gets smaller first.
+        /// A size from a larger display does not fit a smaller one, and the bottom of the window, with the chat panel, is
+        /// then off the display. So such a window gets smaller first.
         /// </summary>
-        private static void MoveToDisplay(int? number)
+        private static async Task PlaceWindowAsync(StageWindowSize size, int? number)
         {
             var displays = new List<DisplayInfo>();
             Screen.GetDisplayLayout(displays);
             Debug.Log($"[Airi] Displays: {string.Join(", ", displays.Select((display, index) => $"{index + 1} = {display.name} at ({display.workArea.x}, {display.workArea.y}), {display.width}x{display.height}"))}.");
-            if (number == null || Application.isEditor)
+            if (Application.isEditor)
             {
                 return;
             }
 
-            if (number.Value > displays.Count)
+            DisplayInfo? display = null;
+            if (number > displays.Count)
             {
-                Debug.LogWarning($"[Airi] Display {number.Value} does not exist, so the window stays.");
-                return;
+                Debug.LogWarning($"[Airi] Display {number} does not exist, so the window stays.");
+            }
+            else if (number != null)
+            {
+                RectInt area = displays[number.Value - 1].workArea;
+                display = displays[number.Value - 1];
+                size = size.Within(area.width - (2 * WindowMargin), area.height - (2 * WindowMargin) - WindowFrame);
             }
 
-            DisplayInfo display = displays[number.Value - 1];
-            int width = Mathf.Min(Screen.width, display.workArea.width - (2 * WindowMargin));
-            int height = Mathf.Min(Screen.height, display.workArea.height - (2 * WindowMargin) - WindowFrame);
-            if (width != Screen.width || height != Screen.height)
+            await ResizeWindowAsync(size);
+            if (display != null)
             {
-                Debug.Log($"[Airi] The window of {Screen.width}x{Screen.height} does not fit display {number.Value}, so it gets {width}x{height}.");
-                Screen.SetResolution(width, height, FullScreenMode.Windowed);
+                // The margin keeps the title bar on the display, so the owner can still drag the window.
+                Screen.MoveMainWindowTo(display.Value, new Vector2Int(WindowMargin, WindowMargin));
             }
+        }
 
-            // The margin keeps the title bar on the display, so the owner can still drag the window.
-            Screen.MoveMainWindowTo(display, new Vector2Int(WindowMargin, WindowMargin));
+        /// <summary>
+        /// Gives the window its size. A move of the window in the same frame can drop the new size, so this waits for the
+        /// result and asks again.
+        /// </summary>
+        private static async Task ResizeWindowAsync(StageWindowSize size)
+        {
+            for (int attempt = 1; attempt <= WindowSizeAttempts; attempt++)
+            {
+                var current = new StageWindowSize(Screen.width, Screen.height);
+                if (size.Equals(current) && Screen.fullScreenMode == FullScreenMode.Windowed)
+                {
+                    return;
+                }
+
+                Debug.Log($"[Airi] The window of {current} gets {size}.");
+                Screen.SetResolution(size.Width, size.Height, FullScreenMode.Windowed);
+                await Task.Delay(WindowSizeWait);
+            }
         }
 
         /// <summary>

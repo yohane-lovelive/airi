@@ -59,7 +59,7 @@ Move the camera with the mouse in the Unity window:
 - Keys 1, 2, and 3: the full body, the upper body, and the face.
 - Double click: back to the full body.
 
-The player keeps the last camera for the next start. The argument `--airi-camera=full|upper|face|custom:...` fixes the camera, for example for captures.
+The player keeps the last camera and the last window size for the next start. A window larger than about 1060x1550 gets fewer pixels for each picture, so a game beside it keeps its speed. The argument `--airi-camera=full|upper|face|custom:...` fixes the camera, for example for captures.
 
 In a room, the camera stops in front of walls and doors. When a wall leaves too little room, or furniture hides the legs of the character, the camera moves around her, and it returns to your angle later. Furniture does not stop the camera.
 
