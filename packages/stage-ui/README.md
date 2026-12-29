@@ -400,8 +400,10 @@ The desktop app also offers **MCP** as a search service, without an API key. Add
 ```
 
 The `web_search` tool then calls `ddg-search::search`, so its prompt, limits, and cards stay the same. While this service is selected, `builtIn_mcpCallTool` cannot reach that server, because a direct call would skip the limits.
-Hits in the `1. title`, `URL:`, `Summary:` format become cards. Other text reaches the model as data, without cards.
+Hits in the `1. title`, `URL:`, `Summary:` format become cards, and so do hits in the `Title:`, `Description:`, `URL:` format. Other text reaches the model as data, without cards.
 This server reads the HTML page of DuckDuckGo, not an official API, so a change of that page or a block can stop it. A block returns the same text as no results.
+
+[SearXNG](https://docs.searxng.org/) on your own computer has no limit and needs no key. Start it with the `json` format on, add the `mcp-searxng` server with its `SEARXNG_URL`, and set the tool name to `searxng::searxng_web_search`. Each device needs its own server entry and tool name, because these settings do not sync.
 
 ## Solo talk
 

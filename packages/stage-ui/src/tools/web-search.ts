@@ -317,20 +317,34 @@ export function parseWebSearchResults(text: string): { query: string, links: Web
 
 /**
  * Words in the no-results text of an MCP search tool that a search engine turned away.
- * The ddg-search server names bot detection when DuckDuckGo answers with its challenge page.
+ * The ddg-search server names bot detection when DuckDuckGo answers with its challenge page. The mcp-searxng server
+ * names the engines that did not answer.
  */
-const MCP_SEARCH_TURNED_AWAY = /bot detection|captcha|rate limit|too many requests/i
+const MCP_SEARCH_TURNED_AWAY = /bot detection|captcha|rate limit|too many requests|engines were unavailable/i
+/** The start of a no-results text. The mcp-searxng server puts a picture before it. */
+const MCP_NO_RESULTS = /^\P{L}*no results/iu
 
 /**
- * Reads the numbered text of an MCP search tool: a title, then its `URL:` line, then its `Summary:` line.
+ * Reads the text of an MCP search tool. Two forms are known, and each value stands on one line:
+ *
+ * - The ddg-search server writes a numbered title, then its `URL:` line, then its `Summary:` line.
+ * - The mcp-searxng server writes a `Title:`, a `Description:`, and a `URL:` line, then more lines about the hit.
+ *
  * A hit without a web address is left out, because the chat links each hit.
  *
  * @example
  * parseMcpSearchText('1. Title\n   URL: https://example.com\n   Summary: Words.')
  * // => [{ title: 'Title', url: 'https://example.com', snippet: 'Words.' }]
+ * @example
+ * parseMcpSearchText('Title: Title\nDescription: Words.\nURL: https://example.com')
+ * // => [{ title: 'Title', url: 'https://example.com', snippet: 'Words.' }]
  */
 function parseMcpSearchText(text: string): SearchResult[] {
   const results: SearchResult[] = []
+  for (const [, title, snippet, url, rest] of text.matchAll(/^Title: (.*)\r?\nDescription: ?(.*)\r?\nURL: (https?:\/\/\S+)((?:\r?\n.+)*)/gm)) {
+    const published = /^Published Date: (\S+)/m.exec(rest!)?.[1]
+    results.push({ title: title!.trim(), url: url!, snippet: snippet!.trim().slice(0, DEFAULT_RESULT_CHARS), ...(published ? { ageHint: published } : {}) })
+  }
   const lines = text.split(/\r?\n/)
   for (const [index, line] of lines.entries()) {
     const title = /^\s*\d+\.\s+(\S.*)$/.exec(line)?.[1]
@@ -353,10 +367,10 @@ async function searchMcp(mcp: WebSearchMcp, query: string, maxResults: number, s
   const text = (result.content ?? []).map(part => typeof part.text === 'string' ? part.text : '').join('\n').trim()
   // A search engine can turn the server away and the server still answers "no results".
   // Then the empty list does not show that the web has nothing, so the call fails.
-  if (result.isError || (/^no results/i.test(text) && MCP_SEARCH_TURNED_AWAY.test(text)))
+  if (result.isError || (MCP_NO_RESULTS.test(text) && MCP_SEARCH_TURNED_AWAY.test(text)))
     throw new Error(`web search failed: mcp: ${text.slice(0, 200) || 'the tool reported an error'}`)
 
-  if (!text || /^no results/i.test(text))
+  if (!text || MCP_NO_RESULTS.test(text))
     return formatResults(query, [])
 
   const results = parseMcpSearchText(text)
