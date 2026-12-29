@@ -181,7 +181,7 @@ Step 2-4 built the prompt budget as follows. It covers every chat request, not o
 ### Perception
 
 - Capture runs on the device and costs nothing. A ring buffer holds frames at up to 2 frames per second for the last 60 seconds. It lives in memory only.
-- A mission with a target window captures that window only. If the target window is not in front, perception pauses.
+- A mission with a target window captures that window only. If the target window is not in front, perception pauses. A window of AIRI in front of it does not count.
 - On the web, a share of one window or one tab is the recommended choice.
 - Detectors run in code without a model call. They report a screen change, a motion amount, a loud sound, an app switch, and a long still period.
 - No detector knows a game. Each detector event has a salience value.

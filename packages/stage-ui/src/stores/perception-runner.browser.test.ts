@@ -23,7 +23,7 @@ const timers: ReturnType<typeof setInterval>[] = []
  * window that the runner names, or else the window in front, as the desktop does. `matchOf` tells how the captured
  * window matches the app.
  */
-function canvasSource(options: { foreground?: () => ForegroundWindow, needsGesture?: boolean, steady?: boolean, windowOpen?: () => boolean, canCaptureApp?: () => boolean, matchOf?: (windowId: number | undefined) => AppWindowMatch } = {}) {
+function canvasSource(options: { foreground?: () => ForegroundWindow, needsGesture?: boolean, steady?: boolean, windowOpen?: () => boolean, windowMatch?: () => AppWindowMatch | undefined, behindOwn?: () => ForegroundWindow | undefined, canCaptureApp?: () => boolean, matchOf?: (windowId: number | undefined) => AppWindowMatch } = {}) {
   const canvas = document.createElement('canvas')
   canvas.width = 320
   canvas.height = 180
@@ -46,6 +46,8 @@ function canvasSource(options: { foreground?: () => ForegroundWindow, needsGestu
     }),
     ...(options.foreground ? { foreground: async () => options.foreground!() } : {}),
     ...(options.windowOpen ? { windowOpen: async () => options.windowOpen!() } : {}),
+    ...(options.windowMatch ? { windowMatch: async () => options.windowMatch!() } : {}),
+    ...(options.behindOwn ? { behindOwn: async () => options.behindOwn!() } : {}),
     onInterrupt: (listener) => {
       interrupt = listener
       return () => {
@@ -226,6 +228,49 @@ describe('usePerceptionRunnerStore', { timeout: 60_000 }, () => {
     expect(runner.requestedApp('Game')).toBe('Game')
   })
 
+  // ROOT CAUSE:
+  //
+  // After the start of AIRI and after each commentary, the runner forgot the app in front. While the owner then wrote in
+  // the chat, a request for the app in front found none.
+  //
+  // We fixed this by taking the window behind the ones of AIRI.
+  it('takes the window behind AIRI as the app in front until another app comes in front', async () => {
+    let window: ForegroundWindow = { id: 2, title: 'Chat', app: 'Electron', own: true }
+    const { runner, perception } = await createLeader(canvasSource({ foreground: () => window, behindOwn: () => ({ id: 1, title: 'Match', app: 'Game' }) }).source)
+    perception.enabled = true
+
+    await expect.poll(() => runner.foregroundApp(), { timeout: 15_000 }).toBe('Game')
+    window = { id: 3, title: 'Page', app: 'Browser' }
+    await expect.poll(() => runner.foregroundApp(), { timeout: 15_000 }).toBe('Browser')
+    window = { id: 2, title: 'Chat', app: 'Electron', own: true }
+    const frames = runner.frames().length
+    await expect.poll(() => runner.frames().length, { timeout: 15_000 }).toBeGreaterThan(frames + 2)
+    expect(runner.foregroundApp()).toBe('Browser')
+  })
+
+  // ROOT CAUSE:
+  //
+  // The owner watched a match in a browser, and the model named the game. A minimized tab with that name counted as open.
+  //
+  // We fixed this by asking for a window of the app itself, or for the name in the window in front.
+  it('names the app in front when a mission asks for an app without a window of its own', async () => {
+    let window: ForegroundWindow = { id: 1, title: 'Match - Browser', app: 'Browser' }
+    let match: AppWindowMatch | undefined = 'title'
+    const { runner, perception } = await createLeader(canvasSource({ foreground: () => window, windowMatch: () => match }).source)
+    expect(await runner.frontInsteadOf('Demo Arena')).toBeUndefined()
+    perception.enabled = true
+    await expect.poll(() => runner.foregroundApp(), { timeout: 15_000 }).toBe('Browser')
+
+    expect(await runner.frontInsteadOf('Demo Arena')).toBe('Browser')
+    match = undefined
+    expect(await runner.frontInsteadOf('Demo Arena')).toBe('Browser')
+    match = 'app'
+    expect(await runner.frontInsteadOf('Demo Arena')).toBeUndefined()
+    match = 'title'
+    window = { id: 1, title: 'Demo Arena final - Browser', app: 'Browser' }
+    await expect.poll(() => runner.frontInsteadOf('Demo Arena'), { timeout: 15_000 }).toBeUndefined()
+  })
+
   it('captures the target window of a commentary, sees it only in front, and reports its close after the grace time', async () => {
     let window: ForegroundWindow = { id: 1, title: 'Match', app: 'Game' }
     let open = true
@@ -258,6 +303,27 @@ describe('usePerceptionRunnerStore', { timeout: 60_000 }, () => {
     // The grace time is 5 minutes. Only the clock moves past it, and the search ticks stay real.
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 10 * 60_000 })
     await expect.poll(() => closed, { timeout: 15_000 }).toEqual(['Game'])
+  })
+
+  // ROOT CAUSE:
+  //
+  // The owner asked in the chat of AIRI and watched the match beside it. The chat was in front, so the commentary took no
+  // frame until a click on the match.
+  //
+  // We fixed this by reading the window behind AIRI as the one in front.
+  it('sees the target behind a window of AIRI, but not behind another app', async () => {
+    let behind: ForegroundWindow = { id: 1, title: 'Match', app: 'Game' }
+    const chat: ForegroundWindow = { id: 9, title: 'Chat', app: 'Electron', own: true }
+    const { runner, perception, status } = await createLeader(canvasSource({ foreground: () => chat, behindOwn: () => behind, windowOpen: () => true }).source)
+    perception.enabled = true
+    await expect.poll(() => status.status.state, { timeout: 15_000 }).toBe('running')
+    runner.setTarget('Game')
+
+    await expect.poll(() => runner.targetInView(), { timeout: 15_000 }).toBe(true)
+    await expect.poll(() => runner.frames().length, { timeout: 15_000 }).toBeGreaterThan(0)
+
+    behind = { id: 2, title: 'Notes', app: 'Editor' }
+    await expect.poll(() => runner.targetInView(), { timeout: 15_000 }).toBe(false)
   })
 
   it('moves the capture to another window of the target app that stays in front, and keeps the commentary', async () => {

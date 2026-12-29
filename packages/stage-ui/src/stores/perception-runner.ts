@@ -1,6 +1,7 @@
 import type { ScreenEvent } from '@proj-airi/stage-shared/perception'
 import type { SyncedPiniaRuntime } from 'pinia-plugin-synced'
 
+import type { ForegroundWindow } from '../libs/perception/exclusion'
 import type { PerceptionRecorderSink, RecorderEvent, RecorderRequestStart } from '../libs/perception/recorder'
 import type { AppWindowMatch, ScreenSource } from '../libs/perception/screen-source'
 import type { PerceptionState } from './perception-status'
@@ -24,6 +25,8 @@ import { usePerceptionStatusStore } from './perception-status'
 const PUBLISH_INTERVAL_MS = 1_000
 /** The status keeps this many recent screen events for the inspector. */
 const RECENT_EVENT_COUNT = 20
+/** A read of all open windows costs more than a read of the window in front, so it runs this rarely. */
+const BEHIND_OWN_READ_INTERVAL_MS = 5_000
 /**
  * How a commentary keeps the window of its app. A game can open a new window for each match, and it can show its lobby
  * in another window between matches. A live check on 2026-11-12 with League of Legends found a commentary that ended
@@ -96,8 +99,13 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
   let failure: string | undefined
   let excluded = 0
   let excludedNow = false
-  /** The app in front at the last frame. A window of AIRI itself leaves it as it was. */
-  let foregroundApp: string | undefined
+  /**
+   * The window in front at the last frame. While a window of AIRI itself is in front, it is the one before or behind it.
+   * It stays in this store, because a title can hold private words.
+   */
+  let frontWindow: ForegroundWindow | undefined
+  /** When the runner last asked for the window behind AIRI. */
+  let behindOwnReadAt = 0
   /** The app names and titles of the windows of AIRI itself that came in front. A mission takes no name of them. */
   const ownNames = new Set<string>()
   let lastPublished: { state: PerceptionState, at: number } | undefined
@@ -182,7 +190,7 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
       canRecord: Boolean(recorder),
       activity: stream ? detector.activity : 0,
       events: recentEvents,
-      ...(foregroundApp ? { foregroundApp } : {}),
+      ...(frontWindow ? { foregroundApp: frontWindow.app } : {}),
       ...(failure ? { error: failure } : {}),
       updatedAt: now,
     })
@@ -244,7 +252,8 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
     ring.clear()
     detector = createDetector()
     excludedNow = false
-    foregroundApp = undefined
+    frontWindow = undefined
+    behindOwnReadAt = 0
     targetInFront = false
     capturedWindowId = undefined
     capturedMatch = undefined
@@ -428,9 +437,15 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
         if (window?.own) {
           ownNames.add(window.app)
           ownNames.add(window.title)
+          // After a start, no app came in front yet. During a commentary, the owner can move another window behind AIRI.
+          if ((!frontWindow || target) && source.behindOwn && at - behindOwnReadAt >= BEHIND_OWN_READ_INTERVAL_MS) {
+            behindOwnReadAt = at
+            const behind = await source.behindOwn()
+            frontWindow = behind && !exclusionMatch(behind, perception.exclusions) ? behind : undefined
+          }
         }
         else {
-          foregroundApp = window?.app
+          frontWindow = window
         }
         excludedNow = Boolean(window && exclusionMatch(window, perception.exclusions))
         if (excludedNow) {
@@ -440,12 +455,13 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
         }
         // A commentary sees its window only while the owner has it in front, as the ADR asks. Another window of the app,
         // for example the next match of a game, is not the captured window. Until the capture moves, frames show the old one.
-        const frontMatch = target && window ? appWindowMatch(window, target) : undefined
-        const other = frontMatch !== undefined && window?.id !== undefined && capturedWindowId !== undefined && window.id !== capturedWindowId
+        // The chat of AIRI in front does not count, because the owner talks there and still looks at the window behind it.
+        const frontMatch = target && frontWindow ? appWindowMatch(frontWindow, target) : undefined
+        const other = frontMatch !== undefined && frontWindow?.id !== undefined && capturedWindowId !== undefined && frontWindow.id !== capturedWindowId
         // A window of another app with the name in its title, for example a browser tab, does not take the capture
         // from a window of the app.
         const titleOverApp = frontMatch === 'title' && capturedMatch === 'app'
-        const otherId = other && !titleOverApp ? window?.id : undefined
+        const otherId = other && !titleOverApp ? frontWindow?.id : undefined
         targetInFront = frontMatch !== undefined && !other
         if (otherId === undefined) {
           otherInFront = undefined
@@ -472,7 +488,7 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
       ring.push(frame)
       if (recording) {
         recording.frames += 1
-        const app = foregroundApp
+        const app = frontWindow?.app
         record(async (id) => {
           const result = await recorder!.appendFrame(id, { at, image: new Uint8Array(await frame.image.arrayBuffer()), thumbnail: encodeBase64(frame.thumbnail), ...(app ? { app } : {}) })
           // The main process stops a recording at its time or size limit.
@@ -483,7 +499,7 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
           }
         })
       }
-      const events = detector.observe({ at, thumbnail: frame.thumbnail, ...(foregroundApp ? { app: foregroundApp } : {}) })
+      const events = detector.observe({ at, thumbnail: frame.thumbnail, ...(frontWindow ? { app: frontWindow.app } : {}) })
       if (events.length) {
         recordEvents(events.map(event => ({ kind: 'screen', at: event.at, type: event.type, salience: event.salience, ...(event.app ? { app: event.app } : {}) })))
         recentEvents = [...recentEvents, ...events].slice(-RECENT_EVENT_COUNT)
@@ -507,6 +523,17 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
    */
   function requestedApp(name: string) {
     return [...ownNames].some(own => own.trim() && windowOfApp({ app: own, title: '' }, name)) ? '' : name
+  }
+
+  /**
+   * The app in front, when a mission names an app that has no window of its own and is not in front, for example a game
+   * that the owner watches in a browser. Undefined otherwise, and where the device cannot tell it.
+   */
+  async function frontInsteadOf(app: string) {
+    const front = frontWindow
+    if (!front || !source?.windowMatch || windowOfApp(front, app))
+      return undefined
+    return await source.windowMatch(app) === 'app' ? undefined : front.app
   }
 
   /** Whether the watched window is in view now, as {@link targetInView} tells the other stores. */
@@ -645,8 +672,9 @@ export const usePerceptionRunnerStore = defineStore('perception-runner', () => {
     /** Whether frames come in on this renderer now. */
     running: () => Boolean(stream),
     /** The app in front at the last frame, other than AIRI itself, where the device can tell it. */
-    foregroundApp: () => foregroundApp,
+    foregroundApp: () => frontWindow?.app,
     requestedApp,
+    frontInsteadOf,
     /** Whether the last frame was skipped, because the window in front is excluded. */
     excludedNow: () => excludedNow,
     /**

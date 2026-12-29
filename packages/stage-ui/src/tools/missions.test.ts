@@ -45,9 +45,10 @@ async function createHarness() {
     return result
   })
   const stop = vi.fn(async (id: string) => missions.some(mission => mission.id === id))
-  const tools = await createMissionTools({ missions: () => missions, addReminder, addSmallTalk, addCommentary, addScreenTalk, addWatch, stop })
+  const frontInsteadOf = vi.fn(async (_app: string): Promise<string | undefined> => undefined)
+  const tools = await createMissionTools({ missions: () => missions, addReminder, addSmallTalk, addCommentary, addScreenTalk, addWatch, stop, frontInsteadOf })
   const run = (name: string, input: unknown) => tools.find(tool => tool.name === name)!.execute(input, { callId: 'call-1' })
-  return { missions, addReminder, addSmallTalk, addCommentary, addScreenTalk, addWatch, stop, run }
+  return { missions, addReminder, addSmallTalk, addCommentary, addScreenTalk, addWatch, stop, frontInsteadOf, run }
 }
 
 describe('mission tools', () => {
@@ -149,6 +150,27 @@ describe('mission tools', () => {
     expect(await harness.run(START_MISSION_TOOL_NAME, { template: 'small-talk', values: { app: 'Game', minutes: 30 } })).toContain('do not match the template')
   })
 
+  // ROOT CAUSE:
+  //
+  // The owner asked for a commentary of a match in a browser, and the model named the game. The game was not open, so
+  // the commentary stayed silent.
+  //
+  // We fixed this by telling the model which app is in front, so it can start again with that one.
+  it('tells the model when the named app is not open and another app is in front', async () => {
+    const harness = await createHarness()
+    harness.frontInsteadOf.mockResolvedValue('Browser')
+
+    const missing = await harness.run('builtIn_startMission', { template: 'commentary', values: { app: 'Demo Arena', minutes: 60 } })
+    harness.frontInsteadOf.mockResolvedValue(undefined)
+    const open = await harness.run('builtIn_startMission', { template: 'commentary', values: { app: 'Demo Arena', minutes: 60 } })
+
+    expect(harness.frontInsteadOf).toHaveBeenCalledWith('Demo Arena')
+    // The capture starts again for a new commentary, and it then forgets the app in front.
+    expect(harness.frontInsteadOf.mock.invocationCallOrder[0]).toBeLessThan(harness.addCommentary.mock.invocationCallOrder[0]!)
+    expect(missing).toContain('The app "Demo Arena" has no window of its own now, and the app in front is "Browser".')
+    expect(open).not.toContain('the app in front is')
+  })
+
   it('starts screen talk with the values of commentary, and keeps it apart from commentary', async () => {
     const harness = await createHarness()
 
@@ -171,7 +193,7 @@ describe('mission tools', () => {
 
   it('offers every value shape in the parameter schema', async () => {
     const harness = await createHarness()
-    const tools = await createMissionTools({ missions: () => harness.missions, addReminder: harness.addReminder, addSmallTalk: harness.addSmallTalk, addCommentary: harness.addCommentary, addScreenTalk: harness.addScreenTalk, addWatch: harness.addWatch, stop: harness.stop })
+    const tools = await createMissionTools({ missions: () => harness.missions, addReminder: harness.addReminder, addSmallTalk: harness.addSmallTalk, addCommentary: harness.addCommentary, addScreenTalk: harness.addScreenTalk, addWatch: harness.addWatch, stop: harness.stop, frontInsteadOf: harness.frontInsteadOf })
     const parameters = tools.find(tool => tool.name === START_MISSION_TOOL_NAME)!.inputSchema.schema
 
     expect(parameters).toMatchObject({ properties: { values: { anyOf: [

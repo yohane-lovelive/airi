@@ -1047,6 +1047,7 @@ export const useChatStore = defineStore('chat', () => {
               return missions.addWatch({ ...request, app: perceptionRunner.requestedApp(request.app) }, sessionId, perceptionRunner.foregroundApp())
             },
             stop: id => missions.stop(id),
+            frontInsteadOf: perceptionRunner.frontInsteadOf,
           })
         : []),
       // Intentions and the talk level shape autonomous speech, so only an app that runs it offers them.

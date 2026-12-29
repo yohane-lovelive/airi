@@ -98,6 +98,10 @@ export interface ScreenSource {
   start: (options?: { app?: string, windowId?: number }) => Promise<ScreenCapture>
   /** Whether a window of the app is still open. Undefined where the device cannot tell it. */
   windowOpen?: (app: string) => Promise<boolean>
+  /** How the best open window matches the app, as {@link pickWindowOfApp} picks it. Undefined without one. */
+  windowMatch?: (app: string) => Promise<AppWindowMatch | undefined>
+  /** The front window of another app, while a window of AIRI itself is in front. Undefined without one. */
+  behindOwn?: () => Promise<ForegroundWindow | undefined>
   /** The window in front. Undefined where the device cannot tell it, for example on the web. */
   foreground?: () => Promise<ForegroundWindow | undefined>
   /**

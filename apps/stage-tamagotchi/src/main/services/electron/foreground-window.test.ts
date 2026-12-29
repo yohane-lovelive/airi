@@ -96,4 +96,23 @@ describe('the open windows of the foreground window service', () => {
     expect(await defineInvoke(context, electronOpenWindows)()).toEqual([CHAT, GAME])
     expect(await defineInvoke(context, electronForegroundWindow)()).toEqual(CHAT)
   })
+
+  // A click on the desktop or on the taskbar brings the Windows shell in front. Perception took it for an app.
+  it('counts the desktop and the taskbar as no window, and a folder as one', async () => {
+    const shell = 'C:\\Windows\\explorer.exe'
+    const taskbar: DesktopWindowInfo = { id: 300, title: '', app: 'Windows Explorer', path: shell, own: false }
+    const desktop: DesktopWindowInfo = { id: 301, title: 'Program Manager', app: 'Windows Explorer', path: shell, own: false }
+    const folder: DesktopWindowInfo = { id: 302, title: 'Documents', app: 'Windows Explorer', path: shell, own: false }
+    const context = createContext()
+    createForegroundWindowService({ context: context as never })
+    const inFront = defineInvoke(context, electronForegroundWindow)
+
+    const seen: (DesktopWindowInfo | undefined)[] = []
+    for (const window of [taskbar, desktop, folder]) {
+      activeWindow.mockResolvedValueOnce(listedWindow(window))
+      seen.push(await inFront())
+    }
+
+    expect(seen).toEqual([undefined, undefined, folder])
+  })
 })

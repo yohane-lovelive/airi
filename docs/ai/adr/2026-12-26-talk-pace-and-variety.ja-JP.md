@@ -37,6 +37,9 @@ Status: accepted
 - コードは、1 行ごとに話し方の角度を引きます。例は `tease`、`predict`、`voice`、`look-back`、`ask` です。発話の型が候補を絞り、使った角度は 5 行休みます。
 - 角度は、通知の終わり近くに置きます。通知の中ほどに置くと、モデルは従いませんでした。
 - 実況の行は、得点、キル数、そのほかの数字を言いません。
+- モデルが指定したアプリに自身のウィンドウがなく、手前にもない場合、ツールは手前のアプリの名前を伝えます。モデルは、そのアプリで始め直せます。
+- AIRI のウィンドウが手前にあり、ほかのアプリがまだ手前に来ていない間は、その後ろのウィンドウを手前のアプリとみなします。除外したアプリは数えません。
+- 実況は、AIRI のウィンドウが手前にあっても、対象との間にほかのウィンドウがなければ対象を見ます。そのため、チャットで頼んだまま、ゲームをクリックせずに見ていられます。
 - 通知は、直近の 6 行に共通する始まりと終わりを示し、それを禁じます。短い呼びかけや声は、まとめて数えます。
 
 ### 一人雑談
@@ -91,4 +94,5 @@ Status: accepted
 - `packages/stage-ui/src/libs/memory-work.test.ts`: strict のスキーマ、書き起こし、長い会話の分割。
 - `packages/stage-ui/src/stores/memory-work.browser.test.ts`: ほかの会話。
 - `packages/stage-ui/src/stores/initiative-runner.browser.test.ts`: オーナーの様子と、一人雑談の話題。
+- `packages/stage-ui/src/stores/perception-runner.browser.test.ts`: ウィンドウのないアプリの代わりに、手前のアプリを伝えること。
 - `evals/autonomy-replay`: 記録した試合の再生で、実況の数値を測ります。

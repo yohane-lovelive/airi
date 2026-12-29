@@ -37,6 +37,9 @@ This ADR changes parts of [ADR 2026-10-28](2026-10-28-autonomous-character-perce
 - Code draws an angle for each line, for example `tease`, `predict`, `voice`, `look-back`, or `ask`. The speech type limits the choice, and an angle rests for five lines.
 - The angle stands near the end of the notice. In the middle of the notice, the model ignored it.
 - A commentary line says no score, no kill count, and no other number.
+- When the model names an app that has no window of its own and is not in front, the tool names the app in front. The model can then start again with it.
+- While a window of AIRI is in front and no other app came in front yet, the window behind it counts as the app in front. An excluded app does not count.
+- A commentary also sees its window while a window of AIRI is in front, when no other window is between them. So the owner can ask in the chat and watch without a click on the game.
 - The notice names the openings and endings that the last six lines share, and it rules them out. Short calls and cries count together.
 
 ### Solo talk
@@ -91,4 +94,5 @@ The measurements of 2026-12-26 compare the behavior before and after this ADR. T
 - `packages/stage-ui/src/libs/memory-work.test.ts`: the strict schemas, the transcript, and the passes of a long conversation.
 - `packages/stage-ui/src/stores/memory-work.browser.test.ts`: the other conversations.
 - `packages/stage-ui/src/stores/initiative-runner.browser.test.ts`: the attention of the owner and the topics of solo talk.
+- `packages/stage-ui/src/stores/perception-runner.browser.test.ts`: the app in front in place of an app without a window.
 - `evals/autonomy-replay`: the replay of a recorded match gives the numbers of the commentary.

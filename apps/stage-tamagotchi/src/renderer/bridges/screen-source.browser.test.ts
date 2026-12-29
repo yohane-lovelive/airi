@@ -117,6 +117,20 @@ describe('electron screen source', () => {
     expect(capture.match).toBe('title')
   })
 
+  it('tells how an open window matches an app, and which app is behind the windows of AIRI', async () => {
+    openWindows = [
+      { id: 1, title: 'Chat', app: 'Electron', path: '', own: true },
+      { id: 77, title: 'Game guide - Browser', app: 'Browser', path: '', own: false },
+      { id: 4242, title: 'Launcher', app: '', path: '', own: false },
+    ]
+    const source = screenSource()
+
+    expect(await source.windowMatch?.('Game')).toBe('title')
+    expect(await source.windowMatch?.('Browser')).toBe('app')
+    expect(await source.windowMatch?.('Other')).toBeUndefined()
+    expect(await source.behindOwn?.()).toMatchObject({ app: 'Browser' })
+  })
+
   it('reads the window sources with no thumbnail', async () => {
     // ROOT CAUSE:
     //

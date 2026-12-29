@@ -66,6 +66,8 @@ interface CreateMissionToolsOptions {
   addScreenTalk: (request: ScreenTalkRequest) => Promise<{ ok: true, mission: MissionInstance } | { ok: false, reason: string }>
   addWatch: (request: WatchRequest) => Promise<{ ok: true, mission: MissionInstance } | { ok: false, reason: string }>
   stop: (id: string) => Promise<boolean>
+  /** The app in front, when the named app has no window of its own and is not in front. Otherwise undefined. */
+  frontInsteadOf: (app: string) => Promise<string | undefined>
 }
 
 function startOf(input: { kind: 'after' | 'at', at: string, minutes: number }): ReminderStart {
@@ -127,6 +129,9 @@ export async function createMissionTools(options: CreateMissionToolsOptions): Pr
         const { template, values } = parsed.output
         if (!templatesOfValues(values).includes(template))
           return `Mission not started: the values do not match the template "${template}".`
+        const app = 'app' in values ? values.app.trim() : ''
+        // The capture starts again for a new mission, and it then forgets the app in front. So this read comes first.
+        const front = app ? await options.frontInsteadOf(app) : undefined
         const result = 'text' in values
           ? await options.addReminder({ text: values.text, start: startOf(values.start), repeat: repeatOf(values.repeat) })
           : 'condition' in values
@@ -141,6 +146,8 @@ export async function createMissionTools(options: CreateMissionToolsOptions): Pr
         // A live check heard a first reply of about 5 minutes, before any line of the solo talk. The talk has its own turns.
         if (result.mission.template === 'small-talk' && result.mission.values.solo)
           return `Started mission:\n${describeMission(result.mission)}\nSay one short sentence now. Your solo talk comes in the next turns, so do not start it in this reply.`
+        if (front)
+          return `Started mission:\n${describeMission(result.mission)}\nThe app "${app}" has no window of its own now, and the app in front is "${front}". When the owner means what is on the screen now, stop this mission and start it again with an empty app. Otherwise it waits for the window.`
         return `Started mission:\n${describeMission(result.mission)}`
       },
     }),

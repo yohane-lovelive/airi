@@ -21,6 +21,11 @@ function infoOf(window: Result): DesktopWindowInfo {
   return { id: window.id, title: window.title, app: window.owner.name, path: window.owner.path, own: window.owner.processId === process.pid }
 }
 
+/** Whether a window is the desktop or the taskbar of Windows. A folder window has the same program, but its own title. */
+function isWindowsShell(window: DesktopWindowInfo) {
+  return /\\explorer\.exe$/i.test(window.path) && ['', 'Program Manager'].includes(window.title.trim())
+}
+
 /**
  * Adds the windows that Electron can capture and the window list does not hold. An added window has its title only,
  * and it comes after the listed windows.
@@ -65,7 +70,8 @@ export function createForegroundWindowService(params: { context: ReturnType<type
       const window = await activeWindow({ accessibilityPermission: false, screenRecordingPermission: false })
       if (!window)
         return undefined
-      return infoOf(window)
+      const info = infoOf(window)
+      return isWindowsShell(info) ? undefined : info
     }
     catch (error) {
       if (!warned)
@@ -80,7 +86,7 @@ export function createForegroundWindowService(params: { context: ReturnType<type
       reader ??= import('get-windows')
       const { openWindows } = await reader
       const windows = await openWindows({ accessibilityPermission: false, screenRecordingPermission: false })
-      const listed = windows.map(infoOf)
+      const listed = windows.map(infoOf).filter(window => !isWindowsShell(window))
       // NOTICE:
       // On Windows, `get-windows` 9.3.0 skips a window without a caption or the popup style, for example the
       // launcher of a game. Root cause: `EnumDekstopWindowsProc` in its `Sources/windows/main.cc`.

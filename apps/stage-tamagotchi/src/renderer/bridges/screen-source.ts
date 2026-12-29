@@ -62,6 +62,9 @@ export function createElectronScreenSource(context: ReturnType<typeof useElectro
           ),
         },
     windowOpen: async app => (await openWindows()).some(window => windowOfApp(window, app)),
+    windowMatch: async app => pickWindowOfApp(await openWindows(), app)?.match,
+    // A window without an app name comes from the list of window sources, and that list has no order.
+    behindOwn: async () => (await openWindows()).find(window => !window.own && window.app),
     foreground: async () => {
       const window = await foregroundWindow()
       return window ? { id: window.id, title: window.title, app: window.app, path: window.path, own: window.own } : undefined
