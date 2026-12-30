@@ -8,7 +8,8 @@ import { is, looseObject, string } from 'valibot'
 
 import { characterMemories, characterMemoryFields } from '../../../schemas/character-memories'
 import { characterMemoryVectors } from '../../../schemas/memory-vectors'
-import { EMBEDDER_BATCH_LIMIT } from '../../adapters/embedder'
+/** A refresh stores its vectors after this many memories, so a slow embedder answers before its time limit. */
+export const REFRESH_BATCH = 8
 
 /** The parts of a stored memory that the embedder reads. The memory service checked the whole value at the write. */
 const memoryTextSchema = looseObject({ description: string(), body: string() })
@@ -54,10 +55,11 @@ async function currentMemories(db: Database, ownerId: string, documentIds: reado
  * Brings the vectors of some documents to their stored memories.
  *
  * - A memory whose text and model did not change keeps its vector. Only its revision changes.
- * - A new or changed memory is embedded, in batches of the embedder. One call embeds at most `limit` of them.
+ * - A new or changed memory is embedded. One call embeds at most `limit` of them, and stores each batch at once.
+ * - After the caller left, no other batch starts. The next search goes on with the rest.
  * - A vector whose memory is gone goes too, so the search never finds a removed memory.
  */
-export async function refreshVectors(db: Database, embedder: EmbedderClient, ownerId: string, documentIds: readonly string[], limit: number) {
+export async function refreshVectors(db: Database, embedder: EmbedderClient, ownerId: string, documentIds: readonly string[], { limit, signal }: { limit: number, signal?: AbortSignal }) {
   const inDocuments = and(eq(characterMemoryVectors.ownerId, ownerId), inArray(characterMemoryVectors.documentId, [...documentIds]))
   const memories = await currentMemories(db, ownerId, documentIds)
   const keyOf = (row: { documentId: string, key: string }) => JSON.stringify([row.documentId, row.key])
@@ -87,11 +89,14 @@ export async function refreshVectors(db: Database, embedder: EmbedderClient, own
       toEmbed.push({ ...memory, hash })
   }
 
+  await storeVectors(db, rows)
+
   const chosen = toEmbed.slice(0, limit)
-  for (let start = 0; start < chosen.length; start += EMBEDDER_BATCH_LIMIT) {
-    const batch = chosen.slice(start, start + EMBEDDER_BATCH_LIMIT)
+  for (let start = 0; start < chosen.length && !signal?.aborted; start += REFRESH_BATCH) {
+    const batch = chosen.slice(start, start + REFRESH_BATCH)
+    // The batch that runs ignores the signal, because its vectors help the next search.
     const embeddings = await embedder.embed(batch.map(item => item.text), 'document')
-    rows.push(...batch.map((item, index) => ({
+    await storeVectors(db, batch.map((item, index) => ({
       ownerId,
       documentId: item.documentId,
       key: item.key,
@@ -102,7 +107,9 @@ export async function refreshVectors(db: Database, embedder: EmbedderClient, own
       updatedAt: new Date(),
     })))
   }
+}
 
+async function storeVectors(db: Database, rows: (typeof characterMemoryVectors.$inferInsert)[]) {
   if (!rows.length)
     return
   await db.insert(characterMemoryVectors).values(rows).onConflictDoUpdate({

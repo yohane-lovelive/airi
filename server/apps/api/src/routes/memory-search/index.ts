@@ -40,11 +40,11 @@ export function createMemorySearchRoutes(memorySearchService: MemorySearchServic
 
     .post('/search', async (c) => {
       const user = c.get('user')!
-      return ok(c, await memorySearchService.search(user.id, parseBody(SearchRequestSchema, await readJsonBody(c.req))))
+      return ok(c, await memorySearchService.search(user.id, parseBody(SearchRequestSchema, await readJsonBody(c.req)), c.req.raw.signal))
     })
 
     .post('/embed', async (c) => {
       const { texts } = parseBody(EmbedRequestSchema, await readJsonBody(c.req))
-      return ok(c, await memorySearchService.embed(texts))
+      return ok(c, await memorySearchService.embed(texts, c.req.raw.signal))
     })
 }

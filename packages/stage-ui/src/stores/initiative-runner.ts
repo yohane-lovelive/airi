@@ -177,8 +177,6 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
   const memorySync = useMemorySyncStore()
   const deviceFloor = useDeviceFloorStore()
   const memoryRecall = useMemoryRecallStore()
-  // Topic labels and seeds compare by meaning while the memory sync is active, and by character pairs otherwise.
-  const topicVectors = new TopicVectors({ embed: (texts, signal) => memoryRecall.embedTexts(texts, signal) })
   const missions = useMissionsStore()
   const moods = useMoodStore()
   const diary = useDiaryStore()
@@ -186,6 +184,12 @@ export const useInitiativeRunnerStore = defineStore('initiative-runner', () => {
   const perceptionRunner = usePerceptionRunnerStore()
   const timeline = useTimelineStore()
   const speechControl = useSpeechOutputControlStore()
+  // Topic labels and seeds compare by meaning while the memory sync is active, and by character pairs otherwise.
+  const topicVectors = new TopicVectors({
+    embed: (texts, signal) => memoryRecall.embedTexts(texts, signal),
+    // One small PC can run the voice and the memory server, and then a computation delays the next sentence.
+    busy: () => speaking.nowSpeaking || speechControl.activeTurns.length > 0,
+  })
   const decisionModel = useDecisionModelStore()
   const screenLook = new ScreenLook((input, questions, signal) => decisionModel.decide(input, questions, signal))
   /** What the looks know about a roster screen. See `observeRosterLook`. */

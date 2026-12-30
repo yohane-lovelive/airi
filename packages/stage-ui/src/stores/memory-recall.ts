@@ -1,11 +1,12 @@
 import type { MemoryRecallHit, MemoryRecallMode, MemoryRecallResult } from '../libs/memory-recall'
 
+import { chunk } from 'es-toolkit'
 import { defineStore } from 'pinia'
 import { array, number, object, parse, string } from 'valibot'
 import { ref } from 'vue'
 
 import { authedFetch } from '../libs/auth-fetch'
-import { recallMemories } from '../libs/memory-recall'
+import { EMBED_STEP_TEXTS, recallMemories } from '../libs/memory-recall'
 import { SERVER_URL } from '../libs/server'
 import { useMemoryStore } from './memory'
 import { useMemorySyncStore } from './memory-sync'
@@ -83,22 +84,28 @@ export const useMemoryRecallStore = defineStore('memory-recall', () => {
   /**
    * Vectors of short texts, for example topic labels, in order. The server keeps no text of them. It throws while the
    * memory sync is not active, and on every failure, so the caller compares by shared characters.
+   *
+   * It sends small requests one after the other, so the server can answer a search of a reply between them.
    */
   async function embedTexts(texts: readonly string[], signal: AbortSignal): Promise<number[][]> {
     if (!memorySync.active)
       throw new Error('Memory sync is not active')
-    const response = await authedFetch(routeUrl(EMBED_PATH), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ texts }),
-      signal,
-    })
-    if (!response.ok)
-      throw new Error(`Memory embed answered ${response.status}`)
-    const { records } = parse(EmbedResponseSchema, await response.json())
-    if (records.length !== texts.length)
-      throw new Error('Memory embed answered a wrong count')
-    return records.map(record => record.embedding)
+    const vectors: number[][] = []
+    for (const step of chunk(texts, EMBED_STEP_TEXTS)) {
+      const response = await authedFetch(routeUrl(EMBED_PATH), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ texts: step }),
+        signal,
+      })
+      if (!response.ok)
+        throw new Error(`Memory embed answered ${response.status}`)
+      const { records } = parse(EmbedResponseSchema, await response.json())
+      if (records.length !== step.length)
+        throw new Error('Memory embed answered a wrong count')
+      vectors.push(...records.map(record => record.embedding))
+    }
+    return vectors
   }
 
   return {

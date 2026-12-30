@@ -11,6 +11,7 @@ import { mockDB } from '../../libs/mock-db'
 import { createEmbedderUnavailableError } from '../../services/adapters/embedder'
 import { createCharacterMemoryService, GENERAL_MEMORY_DOCUMENT_ID } from '../../services/domain/character-memories'
 import { createMemorySearchService } from '../../services/domain/memory-search'
+import { REFRESH_BATCH } from '../../services/domain/memory-search/vectors'
 
 import * as schema from '../../schemas'
 
@@ -144,6 +145,31 @@ describe('memorySearchRoutes', () => {
     expect(found.records[0].id).toBe('m1')
   })
 
+  // ROOT CAUSE:
+  //
+  // The search stored all new vectors at its end. When a slow embedder failed before it, all of them were lost, and
+  // the next search started again.
+  //
+  // We fixed this by storing each batch. The search stops after a batch when the client left.
+  it('keeps the vectors of a batch when the caller leaves, and goes on with the rest at the next search', async () => {
+    const service = createMemorySearchService(db, embedder)
+    for (let index = 0; index < REFRESH_BATCH + 2; index++)
+      await write('owner', `m${index}`, { body: `ラーメン ${index}`, persona: 'airi' })
+    const caller = new AbortController()
+    const embed = embedder.embed.getMockImplementation()!
+    embedder.embed.mockImplementationOnce(async (...args) => {
+      caller.abort()
+      return embed(...args)
+    })
+    const documents = () => embedder.embed.mock.calls.filter(([, task]) => task === 'document').map(([texts]) => texts.length)
+
+    await service.search('owner', { query: '食べ物', personaId: 'airi', limit: 5 }, caller.signal).catch(() => {})
+    expect(documents()).toEqual([REFRESH_BATCH])
+
+    await service.search('owner', { query: '食べ物', personaId: 'airi', limit: 5 })
+    expect(documents()).toEqual([REFRESH_BATCH, 2])
+  })
+
   it('answers 503 for a search and an embed without an embedder', async () => {
     const app = appWith(undefined)
 
@@ -158,7 +184,7 @@ describe('memorySearchRoutes', () => {
 
     const embedded = await jsonOf<{ records: unknown[] }>(await requestAs(app, 'owner', '/embed', 'POST', { texts: ['ラーメン', '旅行'] }))
     expect(embedded.records).toHaveLength(2)
-    expect(embedder.embed).toHaveBeenCalledWith(['ラーメン', '旅行'], 'query')
+    expect(embedder.embed).toHaveBeenCalledWith(['ラーメン', '旅行'], 'query', expect.any(AbortSignal))
     expect((await requestAs(app, 'owner', '/search', 'POST', { query: '', personaId: 'airi' })).status).toBe(400)
     expect((await requestAs(app, 'owner', '/search', 'POST', { query: 'x', personaId: 'airi', limit: 50 })).status).toBe(400)
   })

@@ -20,6 +20,7 @@ Add `server/home`, a second compose file over `server/docker-compose.yaml`. The 
 - A `restore` service puts one backup back. It has a profile, so `up` does not start it.
 - A `voice` service runs [irodori-cpu](https://github.com/nyosegawa/irodori-cpu) for a PC without a GPU. It has a profile, because a PC with a GPU speaks with Irodori-TTS-Server on the same port.
 - The devices sync the chosen voice. So the `voice` service answers to the model name and the voice id that AIRI uses with Irodori-TTS-Server. It has no list of its voices, and AIRI then sends only the id of the voice.
+- The `embedder` service uses one thread and few processor shares. With all cores, ONNX Runtime took the processor from the voice, and each embedding was slower too.
 
 ## Scope
 
@@ -39,6 +40,8 @@ Add `server/home`, a second compose file over `server/docker-compose.yaml`. The 
 | --- | --- | --- |
 | Backup rhythm | 6 hours | The database is small, and the loss after a defect stays short. |
 | Copies of the database | One for each day, 14 days | The owner has time to see a mistake. |
+| Threads of the embedder | 1 | On an Intel N100, one text takes 0.6 seconds with one thread, and 1.6 to 2.5 seconds with all cores. |
+| Processor shares of the embedder | 128, and 1024 for the other services | A search of a memory can wait. A voice that waits makes a pause between sentences. |
 
 ## Module dependency graph
 
@@ -97,4 +100,5 @@ sequenceDiagram
 - Live check with new volumes: sign up, sign in as the desktop app does, upload and download a file, and refuse a changed signature.
 - Unit test of the Irodori-TTS provider: a server without a voice list gets the id of the voice, and no `irodori` object.
 - Live check of the voice on an Intel N100: AIRI speaks on the phone page.
+- Live measurement on an Intel N100: a long reply while the embedder works, with the time until the first sound and the pauses.
 - Live check of the backup: delete all volumes, restore, sign in, and download the same file.

@@ -94,6 +94,8 @@ The devices share the chosen voice of AIRI. This PC needs the same voice under t
 
 6. If you add a voice later, restart the service with `docker compose restart voice`.
 
+The voice goes before the memory search when the processor is busy. The `embedder` service uses one thread, so three cores of an Intel N100 stay free for the voice. On a PC with more cores, set `EMBEDDER_THREADS` in `server/home/.env`.
+
 The caption and the sampling steps of the Irodori-TTS settings have no effect on this PC. The model sets them.
 
 The voice files are in `server/home/voices`. Keep a copy of them, because the backup does not hold them.

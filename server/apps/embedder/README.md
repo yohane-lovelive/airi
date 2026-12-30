@@ -23,6 +23,9 @@ pnpm -F @proj-airi/embedder-server start
 | `EMBEDDER_MODEL` | `onnx-community/embeddinggemma-2-ONNX` | The Hugging Face repository of the ONNX weights. |
 | `EMBEDDER_DTYPE` | `q8` | The weights: `fp32`, `q8`, or `q4`. |
 | `EMBEDDER_CACHE_DIR` | `./models` | The folder of the downloaded files. |
+| `EMBEDDER_THREADS` | Each core | The threads of one step. On an Intel N100, 1 is faster than each core, and it leaves the other cores free. |
+
+A request can hold 32 texts. The service embeds them in steps of 4, and requests take turns between the steps. When a caller leaves, its next step does not start.
 
 `pnpm -F @proj-airi/embedder-server check:model` loads the real model and ranks Japanese memories for questions that share no words with them. Run it after a change of the model or of Transformers.js.
 

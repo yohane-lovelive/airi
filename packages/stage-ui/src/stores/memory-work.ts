@@ -42,8 +42,11 @@ const TICK_INTERVAL_MS = 60_000
 const CALL_TIMEOUT_MS = 60_000
 /** After a failed pass, the next try of the same conversation waits this long, so a broken provider costs little. */
 const RETRY_AFTER_MS = 30 * 60_000
-/** The vectors of a merge give up after this time. The merge then compares by shared characters. */
-const EMBED_TIMEOUT_MS = 10_000
+/**
+ * The vectors of a merge give up after this time. The merge then compares by shared characters. A home server on an
+ * Intel N100 needs about 15 seconds for the 50 texts of a merge.
+ */
+const EMBED_TIMEOUT_MS = 30_000
 
 /** What the last pass did, for Settings. It holds no memory text. */
 export interface LastMemoryWork {

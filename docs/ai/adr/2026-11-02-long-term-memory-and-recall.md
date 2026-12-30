@@ -95,7 +95,7 @@ Step M2b built the recall as follows.
 
 Step M3 built the autonomous readers as follows.
 
-- `TopicVectors` in `libs/initiative/topic-vectors.ts` embeds the labels and seeds of a turn that have no vector yet, in one request, and keeps about 500 of them. The policy still compares with a synchronous function. A pair without two vectors compares by character pairs.
+- `TopicVectors` in `libs/initiative/topic-vectors.ts` embeds the labels and seeds of a turn that have no vector yet, in requests of 8 texts, and keeps about 500 of them. A turn waits 1.5 seconds at most. A slower request goes on for the next turn. No request starts while the character speaks. The policy still compares with a synchronous function. A pair without two vectors compares by character pairs.
 - Cosines of short labels sit high: a check with Japanese pairs gave 0.80 to 0.92 for one topic, 0.69 to 0.86 for near topics, and 0.64 to 0.79 for other topics. `scaledCosine` maps 0.70 to 0.90 onto 0 to 1, so the thresholds of character pairs fit vectors too. The thread threshold of 0.5 falls at a cosine of 0.80. The ADR did not say how vectors meet the thresholds, so this is an addition. The check had 14 pairs. Labels from real turns can move the range.
 - The embed route uses the query prefix. It separated the groups better than the prefix for sentence similarity, which put same and other topics between 0.79 and 0.96.
 - While a thread is warm, the seeds add the five memories that fit its topic. A cold thread asks for a new topic, so it adds none.

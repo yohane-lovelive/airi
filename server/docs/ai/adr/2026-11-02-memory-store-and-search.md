@@ -32,7 +32,7 @@ Add a `memories` feature to the resource API, and a separate `embedder` service 
 
 - After an accepted push, the route embeds the document again when the hash of `description` and `body` changed. It writes the vector in the same request.
 - If the embedder fails, the push still succeeds. The text is the truth, and the vector row stays old or missing.
-- A search first embeds the stale or missing documents of the account, at most 64 in one batch. Then it searches. A first search after an import can therefore take longer, and later searches are fast.
+- A search first embeds the stale or missing documents of the account, at most 64, and stores them after each 8. When the caller leaves, it stops after the running 8. Then it searches. A first search after an import can therefore take longer, and later searches are fast.
 - A document deletion also deletes its vector row.
 
 ### Search
@@ -49,7 +49,7 @@ Add a `memories` feature to the resource API, and a separate `embedder` service 
 - It downloads the model once into a Docker volume. It listens only after the model loads, so its health check also tells that the model is ready.
 - `POST /embed` takes `{ texts, task }` and returns `{ records: [{ embedding }] }`. Each embedding has 256 dimensions and is normalized.
 - `task` selects the prefix: `query` gives `task: search result | query: `, `document` gives `title: none | text: `, and `similarity` gives `task: sentence similarity | query: `.
-- It runs one batch at a time, so a large import does not starve a search of CPU for long. A batch holds 32 texts at most.
+- It runs one step of 4 texts at a time, and callers take turns between steps. So a large import does not starve a search of CPU for long. A batch holds 32 texts at most. No step starts for a caller that left.
 - It listens only on the internal network of Docker Compose. Caddy does not route to it.
 - The API reads its address from `EMBEDDER_URL`. Without the variable, the search and embed routes answer `503 EMBEDDER_UNAVAILABLE`, and the client recalls by character pairs. The hosted deployment does not run an embedder.
 

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 
 import { storage } from '../database/storage'
+import { EMBED_STEP_TEXTS } from '../libs/memory-recall'
 import { useAuthStore } from './auth'
 import { useMemoryStore } from './memory'
 import { useMemoryRecallStore } from './memory-recall'
@@ -90,5 +91,27 @@ describe('memory recall store', () => {
     authedFetch.mockImplementation(async url => String(url).endsWith('/api/v1/memory-search/embed') ? Response.json({ records: [{ embedding: [1, 0] }] }) : new Response(null, { status: 404 }))
 
     expect(await useMemoryRecallStore().embedTexts(['ラーメン'], signal)).toEqual([[1, 0]])
+  })
+
+  // ROOT CAUSE:
+  //
+  // A merge of memories compares up to 50 texts, but the server takes 32 in one request. So the server refused it.
+  //
+  // We fixed this with several small requests.
+  it('embeds many texts with several small requests, in order', async () => {
+    useAuthStore().user = { id: 'user-1', name: 'user-1', email: 'user-1@example.test', emailVerified: true, createdAt: new Date(), updatedAt: new Date() }
+    sync.active = true
+    const sizes: number[] = []
+    authedFetch.mockImplementation(async (_url, init) => {
+      const { texts } = JSON.parse(String(init?.body)) as { texts: string[] }
+      sizes.push(texts.length)
+      return Response.json({ records: texts.map(text => ({ embedding: [Number(text)] })) })
+    })
+    const texts = Array.from({ length: EMBED_STEP_TEXTS + 2 }, (_, index) => String(index))
+
+    const vectors = await useMemoryRecallStore().embedTexts(texts, new AbortController().signal)
+
+    expect(vectors).toEqual(texts.map(text => [Number(text)]))
+    expect(sizes).toEqual([EMBED_STEP_TEXTS, 2])
   })
 })

@@ -40,6 +40,9 @@ export interface MemoryRecallResult {
 /** A recall gives up on the server after this time, so a slow server delays a reply by this much at most. */
 export const MEMORY_RECALL_TIMEOUT_MS = 1_500
 
+/** One request embeds this many texts at most. An Intel N100 needs about 2 seconds for them. */
+export const EMBED_STEP_TEXTS = 8
+
 /**
  * Finds the entries that best fit a query, best first.
  *

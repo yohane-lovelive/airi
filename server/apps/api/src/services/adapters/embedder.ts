@@ -10,7 +10,8 @@ export const EMBEDDER_BATCH_LIMIT = 32
 export interface EmbedderClient {
   /** The name of the model that made the vectors. A stored vector of another model is stale. */
   readonly model: string
-  embed: (texts: readonly string[], task: EmbeddingTask) => Promise<number[][]>
+  /** The signal of the caller stops the work of a request that nobody waits for. */
+  embed: (texts: readonly string[], task: EmbeddingTask, signal?: AbortSignal) => Promise<number[][]>
 }
 
 export interface EmbedderClientOptions {
@@ -44,12 +45,13 @@ export function createEmbedderClient(options: EmbedderClientOptions): EmbedderCl
 
   return {
     model: 'embeddinggemma-2/256',
-    async embed(texts, task) {
+    async embed(texts, task, signal) {
+      const timeout = AbortSignal.timeout(options.timeoutMs ?? 10_000)
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ texts, task }),
-        signal: AbortSignal.timeout(options.timeoutMs ?? 10_000),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       }).catch(() => undefined)
       if (!response?.ok)
         throw createEmbedderUnavailableError()

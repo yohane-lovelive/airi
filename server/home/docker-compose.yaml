@@ -45,6 +45,11 @@ services:
 
   embedder:
     <<: *always
+    # The voice and the replies go first when the processor is busy.
+    cpu_shares: 128
+    environment:
+      # One thread is faster here than all cores, because ONNX Runtime waits on each core with full load.
+      EMBEDDER_THREADS: ${EMBEDDER_THREADS:-1}
 
   auth:
     <<: *always
@@ -75,8 +80,6 @@ services:
     <<: *always
     profiles: [voice]
     build: ./home/voice
-    # The other programs of this PC go first when the processor is busy.
-    cpu_shares: 256
     ports:
       - '127.0.0.1:8088:8088'
     volumes:
