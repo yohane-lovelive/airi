@@ -454,6 +454,7 @@ await response.finish()
 ```
 
 Producers can synthesize concurrently. Playback follows their reservation order.
+One producer synthesizes 4 segments at the same time. Set `maxRequests: 1` on the output for a server that makes one at a time.
 A producer streams its text to TTS by segments. `MarkdownSegmenter` ends a segment after a sentence or a line, only where no formula, code, link, emphasis, or table is open. Then `toSpeechText` reads the segment and removes markdown that has no sound, for example emphasis delimiters, link URLs, and code blocks.
 So an answer starts to speak after its first sentence, and a formula that later writes complete is still read as one formula.
 Symbols that markdown keeps as text, for example `2 * 3` and `x ~= 3`, stay in the speech text.

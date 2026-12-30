@@ -246,7 +246,44 @@ describe('voiceController output', () => {
     await controller.close()
   })
 
-  it('holds a synthesis slot until playback reads the streamed segment to its end', async () => {
+  // ROOT CAUSE:
+  //
+  // A reply sent its first 4 sentences at once. A voice server that makes one sentence at a time took them in a random
+  // order, so the first sentence came after the others.
+  //
+  // We fixed this with `maxRequests` of the output.
+  it('asks for the next segment only after the last one ends, when the voice takes one request at a time', async () => {
+    const requested: string[] = []
+    const sources: ReadableStreamDefaultController<PcmBlock>[] = []
+    // The first clip plays to the end of the test, so playback does not read the second one.
+    const first = Promise.withResolvers<{ throughMs: number }>()
+    const playback = new Playback({ nowMs: () => 0, play: () => ({ done: first.promise, stop: async () => ({ throughMs: 0 }) }) })
+    const controller = new VoiceController({ speech: () => ({ playback, maxRequests: 1, synthesize: async (request) => {
+      requested.push(request.text.trim())
+      return new ReadableStream<PcmBlock>({ start(output) {
+        sources.push(output)
+      } })
+    } }) })
+    const response = controller.openResponse({ sessionId: 'alice', turnId: 'one-request' })
+    const speech = response.openSpeech({ purpose: 'answer' })
+    await speech.write('One.\n\nTwo.\n\nThree.\n\n')
+    speech.end()
+
+    await expect.poll(() => requested).toEqual(['One.'])
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(requested).toEqual(['One.'])
+    sources[0]!.close()
+    await expect.poll(() => requested).toEqual(['One.', 'Two.'])
+    sources[1]!.close()
+    await expect.poll(() => requested).toEqual(['One.', 'Two.', 'Three.'])
+    sources[2]!.close()
+
+    first.resolve({ throughMs: 1 })
+    expect((await speech.done).status).toBe('finished')
+    await controller.close()
+  })
+
+  it('holds a synthesis slot until the server ends the streamed segment', async () => {
     const requested: string[] = []
     const sources: ReadableStreamDefaultController<PcmBlock>[] = []
     const playback = new Playback({ nowMs: () => 0, play: clip => ({

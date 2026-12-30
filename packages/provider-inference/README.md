@@ -48,6 +48,9 @@ The caption, the sampling steps, and the speed come from `voiceSettings`. Zero s
 
 [irodori-cpu](https://github.com/nyosegawa/irodori-cpu) speaks without a GPU. It has no `GET /v1/audio/voices`, and it takes its voices by name at its start.
 For such a server, a request sends the id of the reference voice in `voice`, without the caption and the steps. [`server/home`](../../server/home/README.md#speak-without-a-gpu) runs it with these names.
+With `outputFormat: 'pcm'`, this server sends the samples of a sentence while it makes them. The answer has the media type `audio/pcm;rate=48000`. Irodori-TTS-Server still answers with a WAV file.
+
+Both servers make one sentence at a time, so the provider declares `maxRequests: 1`.
 
 ## Generation protocols
 

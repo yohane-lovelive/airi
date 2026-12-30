@@ -49,6 +49,12 @@ export type SpeechOutput = {
 } & ({
   /** The provider synthesizes each text segment. A PCM stream starts playback before the segment audio is complete. */
   readonly synthesize: SpeechPipelineOptions<SpeechAudio['audio']>['tts']
+  /**
+   * The segments that the provider synthesizes at the same time. A server that makes one at a time needs 1, because
+   * it can take waiting requests in any order.
+   * @default 4
+   */
+  readonly maxRequests?: number
 } | {
   /** The provider consumes text and emits audio parts concurrently. Its adapter owns decoding and source coordinates. */
   readonly stream: (text: ReadableStream<string>, signal: AbortSignal) => Promise<ReadableStream<SpeechAudio>>
@@ -60,7 +66,7 @@ export type SpeechOutput = {
  */
 const controlMarker = '\uE000'
 
-/** The synthesis requests that one speech stream runs at the same time. A streamed segment holds its slot until its audio ends. */
+/** The synthesis requests that one speech stream runs at the same time, unless the output sets `maxRequests`. */
 const SYNTHESIS_SLOTS = 4
 
 /** Callbacks of {@link holdStreamedAudio}. */
@@ -74,9 +80,10 @@ interface StreamedAudioHooks {
 }
 
 /**
- * Holds a synthesis slot while playback reads a streamed segment, and ends the segment early when its source fails.
+ * Holds a synthesis slot until a streamed segment has all its audio, and ends the segment early when its source fails.
  *
  * A server can send the response headers before it finishes synthesis, so the slot stays held until the body ends.
+ * It reads the body at once, also when an earlier segment still plays. So the next segment gets the slot early.
  * When a body fails after some audio, the played part stays and the next segments still play.
  */
 function holdStreamedAudio(audio: ReadableStream<PcmBlock>, signal: AbortSignal, hooks: StreamedAudioHooks): ReadableStream<PcmBlock> {
@@ -120,7 +127,7 @@ function holdStreamedAudio(audio: ReadableStream<PcmBlock>, signal: AbortSignal,
       end()
       return reader.cancel(reason).catch(() => {})
     },
-  })
+  }, { highWaterMark: Number.POSITIVE_INFINITY })
 }
 
 /**
@@ -235,9 +242,10 @@ export class SpeechStream {
     }
     const pending = new Set<PlaybackItem<SpeechAudio['audio']>>()
 
-    const slots = new Semaphore(SYNTHESIS_SLOTS)
+    const maxRequests = output.maxRequests ?? SYNTHESIS_SLOTS
+    const slots = new Semaphore(maxRequests)
     const pipeline = createSpeechPipeline<SpeechAudio['audio']>({
-      ttsMaxConcurrent: SYNTHESIS_SLOTS,
+      ttsMaxConcurrent: maxRequests,
       tts: async (request, signal) => {
         const { segmentId } = request
         response.emit({ type: 'tts-request', segmentId, text: request.text, reason: request.reason })

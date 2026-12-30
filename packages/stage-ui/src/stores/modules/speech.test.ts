@@ -1,4 +1,5 @@
 import type { PcmBlock } from '@proj-airi/pipelines-audio'
+import type { SpeechModelOptions } from '@xsai/audio'
 import type { Session, User } from 'better-auth'
 
 import { createOpenAICompatibleProvider } from '@proj-airi/provider-inference'
@@ -892,6 +893,64 @@ describe('vOICEVOX provider defaults', () => {
       rejectActive?.(new Error('test cleanup'))
       await active
     }
+  })
+})
+
+describe('irodori-TTS speech', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  const request = { streamId: 'stream-1', intentId: 'intent-1', segmentId: 'segment-1', sequence: 0, text: 'こんにちは', special: null, reason: 'flush', priority: 0, createdAt: 0 } as const
+
+  /** Creates the output of an Irodori-TTS selection whose server gives `answer`. */
+  function createIrodoriOutput(answer: (options: SpeechModelOptions) => Response, provider = 'irodori-tts') {
+    vi.spyOn(useProviderConfigStore(), 'getProviderConfig').mockReturnValue({})
+    vi.spyOn(useProviderStore(), 'getProviderInstance').mockResolvedValue({ speech: () => answer })
+    const output = useSpeechStore().createOutput(
+      { sessionId: 'session-1', turnId: 'turn-1' },
+      { provider, model: 'irodori-tts', voice_id: 'reference:mio' },
+      { playback: {} as never },
+      {} as AudioContext,
+    )
+    if (!('synthesize' in output))
+      throw new Error('Irodori-TTS must synthesize each segment')
+    return output
+  }
+
+  it('plays the samples of a sentence while the server makes them', async () => {
+    const formats: unknown[] = []
+    const output = createIrodoriOutput((options) => {
+      formats.push(options.providerOptions?.speech?.outputFormat)
+      // 0x4000 is 0.5. The stream stays open, so the block must arrive before the complete sentence.
+      const body = new ReadableStream<Uint8Array>({ start: stream => stream.enqueue(new Uint8Array([0x00, 0x40])) })
+      return new Response(body, { headers: { 'Content-Type': 'audio/pcm;rate=48000' } })
+    })
+
+    const audio = await output.synthesize(request, new AbortController().signal)
+
+    expect(formats).toEqual(['pcm'])
+    const block = await (audio as ReadableStream<PcmBlock>).getReader().read()
+    expect(block.value?.sampleRate).toBe(48_000)
+    expect(Array.from(block.value!.channels[0])).toEqual([0.5])
+  })
+
+  it('keeps the complete file of a server that does not stream', async () => {
+    const output = createIrodoriOutput(() => new Response(new Uint8Array([82, 73, 70, 70]), { headers: { 'Content-Type': 'audio/wav' } }))
+
+    const audio = await output.synthesize(request, new AbortController().signal)
+
+    expect((audio as Blob).type).toBe('audio/wav')
+  })
+
+  it('asks for one sentence at a time, because the server makes one at a time', () => {
+    expect(createIrodoriOutput(() => new Response()).maxRequests).toBe(1)
+  })
+
+  it('uses the same rule for a second connection with its own ID', () => {
+    useProviderConfigStore().ensureProvider('my-second-voice', 'irodori-tts')
+
+    expect(createIrodoriOutput(() => new Response(), 'my-second-voice').maxRequests).toBe(1)
   })
 })
 

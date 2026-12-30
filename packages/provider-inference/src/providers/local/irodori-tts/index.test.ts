@@ -1,7 +1,7 @@
 import type { IrodoriTtsConfig } from '.'
 import type { ProviderTranslator, SpeechProvider } from '../../../types'
 
-import { generateSpeech } from '@xsai/audio'
+import { generateSpeech, streamSpeech } from '@xsai/audio'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
@@ -54,8 +54,11 @@ function installServerWithNamedVoices(): ServerCall[] {
 
     if (url.pathname !== '/v1/audio/speech')
       return Response.json({ error: { message: 'Unknown endpoint' } }, { status: 404 })
-    if ('irodori' in JSON.parse(init!.body as string))
+    const body = JSON.parse(init!.body as string) as Record<string, unknown>
+    if ('irodori' in body)
       return Response.json({ error: { message: 'a nested object or array' } }, { status: 400 })
+    if (body.response_format === 'pcm')
+      return new Response(new Uint8Array([0, 64]), { headers: { 'Content-Type': 'audio/pcm', 'X-Sample-Rate': String(body.sample_rate) } })
     return new Response(new Uint8Array([82, 73, 70, 70]), { headers: { 'Content-Type': 'audio/wav' } })
   })
 
@@ -78,6 +81,11 @@ const config: IrodoriTtsConfig = {
 async function speak(voice: string, overrides: Partial<IrodoriTtsConfig> = {}) {
   const provider = await providerIrodoriTts.createProvider({ ...config, ...overrides }) as SpeechProvider
   return await generateSpeech(provider.speech('irodori-tts'), { input: 'こんにちは', voice })
+}
+
+async function stream(voice: string) {
+  const provider = await providerIrodoriTts.createProvider(config) as SpeechProvider
+  return await streamSpeech(provider.speech('irodori-tts'), { input: 'こんにちは', providerOptions: { speech: { outputFormat: 'pcm' } }, voice })
 }
 
 function speechBody(calls: ServerCall[]) {
@@ -149,6 +157,30 @@ describe('irodori-tts provider', () => {
       speed: 1.1,
       voice: 'mio',
     })
+  })
+
+  // ROOT CAUSE:
+  //
+  // Each sentence came as one WAV file, so it played only when the whole sentence was ready.
+  //
+  // We fixed this by asking `irodori-cpu` for samples while it makes them.
+  it('streams the samples of a server without a voice list when the caller takes PCM', async () => {
+    const calls = installServerWithNamedVoices()
+
+    const response = await stream('reference:mio')
+
+    expect(speechBody(calls)).toMatchObject({ response_format: 'pcm', sample_rate: 48_000, voice: 'mio' })
+    expect(response.headers.get('Content-Type')).toBe('audio/pcm;rate=48000')
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([0, 64]))
+  })
+
+  it('keeps the WAV file of a server with a voice list when the caller takes PCM', async () => {
+    const calls = installServer()
+
+    const response = await stream('reference:mio')
+
+    expect(speechBody(calls)).toMatchObject({ response_format: 'wav' })
+    expect(response.headers.get('Content-Type')).toBe('audio/wav')
   })
 
   it('offers the reference voices on a server without a voice list', async () => {

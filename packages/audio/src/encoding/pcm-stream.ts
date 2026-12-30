@@ -86,6 +86,21 @@ export function detectEncodedAudio(head: Uint8Array, contentType?: string | null
 }
 
 /**
+ * Reads the sample rate of a raw PCM media type. Returns `undefined` for another type, or without a rate.
+ *
+ * @example
+ * pcmSampleRateOf('audio/pcm;rate=48000')
+ * // => 48000
+ */
+export function pcmSampleRateOf(contentType?: string | null): number | undefined {
+  const [mediaType, ...parameters] = (contentType ?? '').toLowerCase().split(';').map(part => part.trim())
+  if (mediaType !== 'audio/pcm')
+    return undefined
+  const rate = Number(parameters.find(parameter => parameter.startsWith('rate='))?.slice('rate='.length))
+  return Number.isInteger(rate) && rate > 0 ? rate : undefined
+}
+
+/**
  * Reads at least `size` bytes from the start of `bytes`, or all of them when the stream is shorter.
  *
  * The returned stream yields the read bytes again, then the rest. Cancelling it cancels `bytes`.

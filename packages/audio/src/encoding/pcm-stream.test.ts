@@ -3,7 +3,7 @@ import type { PcmBlock } from '@proj-airi/pipelines-audio'
 import { createPushStream } from '@proj-airi/stream-kit'
 import { expect, it, vi } from 'vitest'
 
-import { decodePcm16, detectEncodedAudio, Pcm16Encoder, readHead } from './pcm-stream'
+import { decodePcm16, detectEncodedAudio, Pcm16Encoder, pcmSampleRateOf, readHead } from './pcm-stream'
 
 it('converts stereo PCM incrementally and drains the resampler tail at source completion', async () => {
   const source = createPushStream<PcmBlock>()
@@ -98,4 +98,13 @@ it('reads the head of a byte stream across chunks and replays it before the rest
   const short = await readHead(new Response(new Uint8Array([7])).body!, 4)
   expect(Array.from(short.head)).toEqual([7])
   expect(Array.from(new Uint8Array(await new Response(short.bytes).arrayBuffer()))).toEqual([7])
+})
+
+it('reads the sample rate of a PCM media type', () => {
+  expect(pcmSampleRateOf('audio/pcm;rate=48000')).toBe(48_000)
+  expect(pcmSampleRateOf('Audio/PCM; channels=1; rate=24000')).toBe(24_000)
+  expect(pcmSampleRateOf('audio/pcm')).toBeUndefined()
+  expect(pcmSampleRateOf('audio/pcm;rate=0')).toBeUndefined()
+  expect(pcmSampleRateOf('audio/wav;rate=48000')).toBeUndefined()
+  expect(pcmSampleRateOf(null)).toBeUndefined()
 })

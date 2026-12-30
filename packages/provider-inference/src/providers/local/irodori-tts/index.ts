@@ -122,10 +122,13 @@ export const providerIrodoriTts = defineProvider<IrodoriTtsConfig, 'irodori-tts'
   tasks: ['text-to-speech'],
   icon: 'i-lobe-icons:speaker',
   requiresCredentials: false,
+  capabilities: {
+    speech: { transport: 'rest', maxRequests: 1, streamsPcm: true },
+  },
   createProviderConfig: () => irodoriConfigSchema,
   createProvider(config) {
     return {
-      speech: (model?: string): SpeechModel => async ({ input, signal, voice }) => {
+      speech: (model?: string): SpeechModel => async ({ input, providerOptions, signal, voice }) => {
         if (!voice)
           throw new Error('No voice selected. Pick a voice in the speech settings.')
         const resolved = await resolveIrodoriVoice(config, voice, signal)
@@ -135,7 +138,11 @@ export const providerIrodoriTts = defineProvider<IrodoriTtsConfig, 'irodori-tts'
           model: model || DEFAULT_MODEL,
           speed: config.voiceSettings?.speed ?? 1,
           ...resolved,
-        }, { signal })
+        }, {
+          signal,
+          // A server without a voice list is `irodori-cpu`. It sends the samples of a sentence while it makes them.
+          stream: providerOptions?.speech?.outputFormat === 'pcm' && !resolved.irodori,
+        })
       },
     }
   },

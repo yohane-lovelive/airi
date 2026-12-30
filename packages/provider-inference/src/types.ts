@@ -412,6 +412,17 @@ export interface ProviderDefinition<TConfig = Record<string, unknown>, TId exten
        * A caller that needs every voice, such as the settings search, asks `listVoices` once for each model.
        */
       voicesByModel?: boolean
+      /**
+       * The segments that a caller synthesizes at the same time. Set 1 for a server that makes one at a time, because
+       * it can take waiting requests in any order.
+       */
+      maxRequests?: number
+      /**
+       * Whether `outputFormat: 'pcm'` asks for the samples while the server makes them.
+       * The media type of the answer tells what came. `audio/pcm;rate=48000` is a stream of mono PCM16 samples.
+       * A server that cannot stream still sends a complete file.
+       */
+      streamsPcm?: boolean
     }
   }
   /**

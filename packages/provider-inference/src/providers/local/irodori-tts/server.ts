@@ -127,18 +127,30 @@ export function irodoriClipPaths(voices: IrodoriServerVoice[], clipIds: string[]
   })
 }
 
-/** Sends one synthesis request. The server answers with one WAV file. */
-export async function synthesizeIrodoriSpeech(config: IrodoriServerConfig, request: IrodoriSpeechRequest, options: IrodoriRequestOptions = {}) {
+/** The rate of the streamed samples. It is the native rate of the model, and `irodori-cpu` sends 24 kHz without it. */
+const STREAM_SAMPLE_RATE = 48_000
+
+/**
+ * Sends one synthesis request. The server answers with one WAV file.
+ *
+ * With `stream`, the answer is a stream of mono PCM16 samples with the media type `audio/pcm;rate=48000`. Only
+ * `irodori-cpu` streams. Irodori-TTS-Server sends its audio when the whole sentence is ready.
+ */
+export async function synthesizeIrodoriSpeech(config: IrodoriServerConfig, request: IrodoriSpeechRequest, options: IrodoriRequestOptions & { stream?: boolean } = {}) {
+  const format = options.stream ? { response_format: 'pcm', sample_rate: STREAM_SAMPLE_RATE } : { response_format: 'wav' }
   const response = await fetch(endpoint(config, 'audio/speech'), {
-    body: JSON.stringify({ ...request, response_format: 'wav' }),
+    body: JSON.stringify({ ...request, ...format }),
     headers: headers(config, { 'Content-Type': 'application/json' }),
     method: 'POST',
     signal: options.signal,
   })
   if (!response.ok)
     throw await failure(response, 'speech')
+  if (!options.stream)
+    return response
 
-  return response
+  // A browser hides the rate header of the server, so the media type names the rate.
+  return new Response(response.body, { headers: { 'Content-Type': `audio/pcm;rate=${STREAM_SAMPLE_RATE}` } })
 }
 
 /**

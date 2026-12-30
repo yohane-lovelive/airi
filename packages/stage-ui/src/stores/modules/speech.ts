@@ -7,7 +7,7 @@ import type { AiriExtension } from '../../types/airiCard'
 import type { VoiceCatalogConfiguration, VoiceCatalogIdentity, VoiceInfo } from '../providers/provider'
 
 import { errorMessageFrom } from '@moeru/std'
-import { decodePcm16, detectEncodedAudio, ENCODED_AUDIO_HEADER_BYTES, readHead } from '@proj-airi/audio/encoding'
+import { decodePcm16, detectEncodedAudio, ENCODED_AUDIO_HEADER_BYTES, pcmSampleRateOf, readHead } from '@proj-airi/audio/encoding'
 import { defineProfileSetting, useProfileSetting } from '@proj-airi/stage-shared/storage'
 import { refManualReset } from '@vueuse/core'
 import { generateSpeech, streamSpeech as streamSpeechResponse } from '@xsai/audio'
@@ -791,7 +791,8 @@ export const useSpeechStore = defineStore('speech', () => {
     if (!model || !voiceId)
       throw new Error('Speech requires a model and voice')
     const provider = providersStore.getProviderInstance<SpeechProvider>(providerId)
-    return { ...output, language, synthesize: async (request, signal) => {
+    const capability = providersStore.findProviderDefinition(providerId)?.capabilities?.speech
+    return { ...output, language, maxRequests: capability?.maxRequests, synthesize: async (request, signal) => {
       signal = AbortSignal.any([signal, synthesisSignal])
       signal.throwIfAborted()
       const client = await provider
@@ -803,13 +804,11 @@ export const useSpeechStore = defineStore('speech', () => {
       const { extraOptions, providerOptions } = toSpeechRequestOptions(settings)
       const model$ = client.speech(model, extraOptions)
       const speechOptions = { input, providerOptions, signal, voice: voiceId }
+      const pcmOptions = { ...speechOptions, providerOptions: { ...providerOptions, speech: { ...providerOptions?.speech, outputFormat: 'pcm' as const } } }
       if (streamPcm && !pcmRejected) {
         try {
           // Playback of this segment starts at its first bytes, not after its complete file arrives.
-          const response = await streamSpeechResponse(model$, {
-            ...speechOptions,
-            providerOptions: { ...providerOptions, speech: { ...providerOptions?.speech, outputFormat: 'pcm' } },
-          })
+          const response = await streamSpeechResponse(model$, pcmOptions)
           const { head, bytes } = await readHead(response.body!, ENCODED_AUDIO_HEADER_BYTES)
           signal.throwIfAborted()
           // Some servers ignore `pcm` and send their default format without a media type. Played as samples, an MP3 file is loud noise.
@@ -828,7 +827,12 @@ export const useSpeechStore = defineStore('speech', () => {
           pcmRejected = true
         }
       }
-      const blob = await generateSpeech(model$, speechOptions)
+      const response = await streamSpeechResponse(model$, capability?.streamsPcm ? pcmOptions : speechOptions)
+      signal.throwIfAborted()
+      const sampleRate = pcmSampleRateOf(response.headers.get('Content-Type'))
+      if (sampleRate)
+        return decodePcm16(response.body!, { sampleRate })
+      const blob = await response.blob()
       signal.throwIfAborted()
       return blob
     } }
